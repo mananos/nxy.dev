@@ -14,7 +14,7 @@ Arriba van las cuatro secciones (**Inicio**, **Memoria**, **Gasto**, **Config**)
 
 ### Inicio
 
-Tus features en tres grupos: **Te necesita** (hay que decidir algo), **En curso** y **Listo hoy**. Cada tarjeta dice el título, el id (`F7K2`), el tiempo, el costo, lo último que pasó, una barra de avance y la fase (`lote 3/4`, `diseño 2/4`, `review`). Un `*` junto al costo quiere decir que un modelo todavía no está en la tabla de precios y se estimó por familia ([Gasto](gasto.md)). Debajo, una línea de worktrees (`3 activos · 1 huérfano`). Si no hay ninguna feature abierta, Inicio dice cómo arrancar una: en Claude Code, `/nxy:feature <lo que querés hacer>` (o `/nxy:engineer`).
+Tus features en tres grupos: **Te necesita** (hay que decidir algo), **En curso** y **Listo hoy**. **En curso** muestra también las features que corren en un worktree, abras la TUI desde el checkout principal o desde el propio worktree: no hace falta ir a la carpeta de cada una para verlas. Cada tarjeta dice el título, el id (`F7K2`), el tiempo, el costo, lo último que pasó, una barra de avance y la fase (`lote 3/4`, `diseño 2/4`, `review`). Un `*` junto al costo quiere decir que un modelo todavía no está en la tabla de precios y se estimó por familia ([Gasto](gasto.md)). Debajo, una línea de worktrees (`3 activos · 1 huérfano`). Si no hay ninguna feature abierta, Inicio dice cómo arrancar una: en Claude Code, `/nxy:feature <lo que querés hacer>` (o `/nxy:engineer`).
 
 Con `enter` abrís la feature: sus lotes con el modelo, el tiempo y el costo de cada uno, y los errores del lote que falló. Si la feature está en el diseño, abre el [modo ingeniero](ingeniero.md). Desde la feature:
 

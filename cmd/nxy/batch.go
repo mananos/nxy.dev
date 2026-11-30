@@ -49,6 +49,9 @@ func runBatch(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case res.Exit == 0:
 		fmt.Fprintln(stdout, "green recorded")
+		if res.Advanced {
+			fmt.Fprintf(stdout, "batch %d closed (its implementer was lost); next step %s\n", res.Batch, res.Next)
+		}
 		return 0
 	default:
 		fmt.Fprintf(stdout, "green failed (exit %d): fix and run green again\n", res.Exit)

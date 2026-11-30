@@ -127,6 +127,7 @@ func TestForDecisions(t *testing.T) {
 		title  string
 	}{
 		{domain.PhaseBatchFailed, KindBatchFailed, "Lote", "Lote 0 fallido"},
+		{domain.PhaseBatchPause, KindBatchPause, "Lote", "Lote 0 en verde"},
 		{domain.PhaseAffectedFailed, KindAffectedFailed, "Afectados", "Afectados fallidos"},
 		{domain.PhaseAffectedUnverified, KindAffectedUnverified, "Afectados", "Afectados sin verificar"},
 		{domain.PhaseFixesFailed, KindFixesFailed, "Arreglos", "Arreglos fallidos"},

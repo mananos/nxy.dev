@@ -631,6 +631,45 @@
           "planned": false
         }
       ]
+    },
+    {
+      "id": "batches.pause",
+      "label": "Frenar entre lotes",
+      "value": false,
+      "source": "default",
+      "options": [
+        true,
+        false
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "batches.pause",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "batches.pause",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
     }
   ],
   "statusline": {

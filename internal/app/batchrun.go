@@ -30,6 +30,11 @@ type BatchRun struct {
 	Refused  string
 	// Warn is a notice for a recorded red that came after code was written.
 	Warn string
+	// Advanced is true when the green closed a batch whose implementer was lost; Next is the step
+	// that follows and Batch the batch that was closed.
+	Advanced bool
+	Batch    int
+	Next     string
 }
 
 // RunBatchCheck runs the Accept command of the current batch and records it as the red or
@@ -142,6 +147,16 @@ func (h Hooks) RunBatchCheck(ctx context.Context, featureID string, kind RunKind
 		return out, nil
 	}
 	out.Recorded = true
+	if kind == RunGreen && res.Exit == 0 {
+		// A batch whose implementer was lost has nobody left to return it: judge it now.
+		if cur, err := h.Store.Feature(ctx, featureID); err == nil && cur.State.Phase == domain.PhaseRunningBatch &&
+			slices.Contains(unlaunchedBatches(cur), n) && len(cur.Lanes) == 0 {
+			nf, _, err := h.judgeBatch(ctx, featureID, n, false)
+			if err == nil && !slices.Contains(runningBatches(nf), n) {
+				out.Advanced, out.Batch, out.Next = true, n, nf.Next.Label()
+			}
+		}
+	}
 	return out, nil
 }
 

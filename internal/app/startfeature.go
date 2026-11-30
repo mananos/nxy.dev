@@ -179,6 +179,7 @@ func (h Hooks) createFeature(ctx context.Context, ev HookEvent, dir, request str
 			return HookResponse{}
 		}
 		f.Holds = nil
+		f.InWorktree = true // its own worktree: the branch question comes when the plan is approved
 		id, err = h.Store.CreateFeature(ctx, f)
 	}
 	if err != nil {

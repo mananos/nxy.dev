@@ -63,7 +63,7 @@ func StageOf(p domain.Phase) string {
 	switch p {
 	case domain.PhaseDesigning:
 		return StageDesign
-	case domain.PhaseRunningBatch, domain.PhaseVerifyingBatch, domain.PhaseBatchFailed,
+	case domain.PhaseRunningBatch, domain.PhaseVerifyingBatch, domain.PhaseBatchFailed, domain.PhaseBatchPause,
 		domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified:
 		return StageBatches
 	case domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings,
@@ -180,6 +180,8 @@ func failureOf(f domain.Feature) string {
 	switch f.State.Phase {
 	case domain.PhaseBatchFailed:
 		return fmt.Sprintf("el lote %d falló", f.State.Batch)
+	case domain.PhaseBatchPause:
+		return fmt.Sprintf("el lote %d pasó en verde", f.State.Batch)
 	case domain.PhaseAffectedFailed:
 		return "los afectados fallaron"
 	case domain.PhaseAffectedUnverified:

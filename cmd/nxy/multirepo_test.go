@@ -441,16 +441,13 @@ func TestMultiRepoBusyCheckoutOpensAWorktree(t *testing.T) {
 	id := mrOtherSession(t, "s2", repo, first)
 	mrAgentPre(t, "s2", repo, "nxy:planner", "feature "+id)
 	code, out, errb := runCmd(t, batchPlan("test -f done.txt"), "plan", "save", "--feature", id)
-	if code != 1 || !strings.Contains(out+errb, first) {
+	if code != 0 {
 		t.Fatalf("plan save on a busy repo: code %d, out %q, err %q", code, out, errb)
 	}
+	// A busy folder goes straight to its worktree: no repo-busy question.
 	out = mrAgentPost(t, "s2", repo, "nxy:planner")
-	if !strings.Contains(out, "Abrir en un worktree") || !strings.Contains(out, "Pausar la feature "+first) {
-		t.Fatalf("no repo-busy question: %s", out)
-	}
-	out = mrAnswersAs(t, "s2", repo, map[string]any{plan.ClashQuestion(id): plan.ClashWorktree})
-	if !strings.Contains(out, "¿Aprobás el plan "+id) {
-		t.Fatalf("the waiting plan did not reach the approval: %s", out)
+	if strings.Contains(out, "Abrir en un worktree") || !strings.Contains(out, "¿Aprobás el plan "+id) {
+		t.Fatalf("the plan did not reach the approval directly: %s", out)
 	}
 	out = mrAnswersAs(t, "s2", repo, map[string]any{"¿Aprobás el plan " + id + " r1 de nxy?": "Aprobar"})
 	if !strings.Contains(out, "¿en qué rama trabajamos?") {

@@ -235,6 +235,9 @@ func branchAsk(f domain.Feature, stop bool) string {
 	if len(a.Context) > 0 {
 		b.WriteString(". The last try failed: " + a.Context[0] + ". Tell the user that in one line and ask again")
 	}
+	if f.WantsWorktrees() {
+		b.WriteString(". The feature opens its own worktree in <repo>.worktrees/<branch>")
+	}
 	if stop {
 		b.WriteString(". The user already sees this above: do not repeat it; ask with AskUserQuestion, copying the questions and their options as they are, with exactly this input.\nInput:\n")
 	} else {

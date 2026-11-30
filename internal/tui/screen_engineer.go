@@ -91,7 +91,8 @@ func engAgenda(e *views.Engineer, w int, sel int) []line {
 
 // engDiagram draws a diagram in d2 color; without drawn lines it shows the source.
 func engDiagram(d views.Diagram, w int) []line {
-	if len(d.Lines) > 0 {
+	wide := diagWidth(d)
+	if len(d.Lines) > 0 && wide <= w {
 		out := make([]line, len(d.Lines))
 		for i, s := range d.Lines {
 			out[i] = fit(L(T(s, tD2)), w)
@@ -103,13 +104,26 @@ func engDiagram(d views.Diagram, w int) []line {
 		out = append(out, fit(L(T(s, tMu)), w))
 	}
 	msg := "d2 no está: instalalo desde Config o poné su ruta en NXY_D2_PATH"
-	switch d.Problem {
-	case "error":
+	switch {
+	case len(d.Lines) > 0:
+		msg = fmt.Sprintf("el dibujo pide %d columnas y hay %d: se muestra su código d2", wide, w)
+	case d.Problem == "error":
 		msg = "el dibujo tiene un error: " + strings.Join(strings.Fields(d.Error), " ")
-	case "slow":
+	case d.Problem == "slow":
 		msg = "d2 tardó: se reintenta solo"
 	}
 	return append(out, nil, fit(L(T(msg, tSb)), w))
+}
+
+// diagWidth is the width of the widest drawn line of a diagram.
+func diagWidth(d views.Diagram) int {
+	m := 0
+	for _, s := range d.Lines {
+		if n := lw(L(T(s, tD2))); n > m {
+			m = n
+		}
+	}
+	return m
 }
 
 func (engineerScreen) view(st *state, r route, w int) ([]line, int) {
@@ -162,6 +176,16 @@ func (engineerScreen) view(st *state, r route, w int) ([]line, int) {
 	if two {
 		lwid = 46
 		rwid = aw - lwid - 2
+		if cur < len(e.Options) {
+			d := e.Options[cur].Diagram
+			if st.engFlag(r, "h") {
+				d = e.Today
+			}
+			if diagWidth(d) > rwid-6 {
+				two = false
+				lwid, rwid = aw, aw
+			}
+		}
 	}
 	li := lwid - 6
 

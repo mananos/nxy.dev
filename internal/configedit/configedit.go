@@ -36,7 +36,8 @@ func init() {
 	}
 	fields = append(fields,
 		Field{ID: "modules.filter", Path: []string{"modules", "filter"}, Options: []any{true, false}},
-		Field{ID: "filter.engine", Path: []string{"filter", "engine"}, Options: []any{"auto", "rtk", "off"}})
+		Field{ID: "filter.engine", Path: []string{"filter", "engine"}, Options: []any{"auto", "rtk", "off"}},
+		Field{ID: "batches.pause", Path: []string{"batches", "pause"}, Options: []any{true, false}})
 }
 
 func toAny(s []string) []any {

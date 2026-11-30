@@ -176,9 +176,27 @@ func ready(ss []domain.Step, st domain.Step) bool {
 // not launched yet, wait for the launched ones, ask about a failed batch once nothing runs or
 // starts, or go to the affected tests when every batch is done.
 func schedule(s state, ss []domain.Step) (state, []action) {
-	for i := range ss {
-		if ss[i].Status == domain.StepPending && ready(ss, ss[i]) {
-			ss[i].Status, ss[i].Launched, ss[i].Attempt = domain.StepRunning, false, 0
+	return scheduleAfter(s, ss, 0)
+}
+
+// scheduleAfter is schedule; with pausedAfter > 0 (the batch that just went green with batches.pause
+// on) it starts nothing: once no batch runs or is verified and one is ready to start, it asks first.
+func scheduleAfter(s state, ss []domain.Step, pausedAfter int) (state, []action) {
+	hold := pausedAfter > 0 || s.Held
+	if pausedAfter == 0 {
+		pausedAfter = s.Batch
+	}
+	if !hold {
+		for i := range ss {
+			if ss[i].Status == domain.StepPending && ready(ss, ss[i]) {
+				ss[i].Status, ss[i].Launched, ss[i].Attempt = domain.StepRunning, false, 0
+			}
+		}
+	}
+	readyNext := false
+	for _, st := range ss {
+		if st.Status == domain.StepPending && ready(ss, st) {
+			readyNext = true
 		}
 	}
 	var unlaunched, running []int
@@ -199,6 +217,7 @@ func schedule(s state, ss []domain.Step) (state, []action) {
 		}
 	}
 	s.Steps, s.Attempt = ss, 0
+	s.Held = hold && readyNext
 	switch {
 	case len(unlaunched) > 0:
 		s.Phase, s.Batch = domain.PhaseRunningBatch, unlaunched[0]
@@ -223,6 +242,9 @@ func schedule(s state, ss []domain.Step) (state, []action) {
 	case failed > 0:
 		s.Phase, s.Batch = domain.PhaseBatchFailed, failed
 		return s, acts(domain.AskDecision, domain.Notify)
+	case hold && readyNext:
+		s.Phase, s.Batch = domain.PhaseBatchPause, pausedAfter
+		return s, acts(domain.AskDecision, domain.Notify)
 	}
 	s.Phase = domain.PhaseAffected
 	return s, acts(domain.RunAffected)
@@ -241,9 +263,8 @@ func mark(f func(*domain.Step)) func(state, Event) (state, []action) {
 
 var (
 	// launched: the implementer of the batch is up; what is still not launched is asked again.
-	launched = mark(func(st *domain.Step) { st.Launched = true })
-	// batchGreen: the proof is green.
-	batchGreen = mark(func(st *domain.Step) { st.Status = domain.StepGreen })
+	launched  = mark(func(st *domain.Step) { st.Launched = true })
+	greenMark = mark(func(st *domain.Step) { st.Status = domain.StepGreen })
 	// batchRed: the first red retries the batch; a second one (counted per batch) fails it.
 	batchRed = mark(func(st *domain.Step) {
 		if st.Attempt == 0 {
@@ -255,6 +276,19 @@ var (
 	retryBatch  = mark(func(st *domain.Step) { st.Status, st.Attempt, st.Launched = domain.StepRunning, 0, false })
 	acceptBatch = mark(func(st *domain.Step) { st.Status = domain.StepAccepted })
 )
+
+// batchGreen: the proof is green. With batches.pause on, the batches that follow wait for the answer.
+func batchGreen(s state, ev Event) (state, []action) {
+	if !ev.Pause {
+		return greenMark(s, ev)
+	}
+	ss := steps(s)
+	n := batchOf(s, ev)
+	if st := findStep(ss, n); st != nil {
+		st.Status = domain.StepGreen
+	}
+	return scheduleAfter(s, ss, n)
+}
 
 // batchReturned sends the batch to its proof.
 func batchReturned(s state, ev Event) (state, []action) {
@@ -425,6 +459,11 @@ var table = map[domain.Phase][]row{
 	domain.PhaseBatchFailed: {
 		{Decided, and(decided(DecisionRetry), hasStep(domain.StepFailed)), retryBatch},
 		{Decided, and(decided(DecisionContinue), hasStep(domain.StepFailed)), acceptBatch},
+		{Decided, decided(DecisionStop), stop},
+	},
+	// batches.pause: the next batches wait; Seguir starts them, Parar ends like in a failed batch.
+	domain.PhaseBatchPause: {
+		{Decided, decided(DecisionContinue), func(s state, _ Event) (state, []action) { s.Held = false; return schedule(s, steps(s)) }},
 		{Decided, decided(DecisionStop), stop},
 	},
 	domain.PhaseAffected: {

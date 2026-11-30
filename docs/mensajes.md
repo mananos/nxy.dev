@@ -52,6 +52,8 @@ Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) 
 | **¿Aprobás el plan `<id>` r`<n>` de nxy?** | Hay un plan esperando tu aprobación | Leelo (**Ver completo** lo abre entero) y elegí **Aprobar** o **Cambiar** |
 | **nxy feature `<id>`: repo ocupado — ¿qué hacemos?** (encabezado «Repo ocupado») | Un repo que el plan necesita lo tiene otra feature | **Abrir en un worktree**, sacarlo del plan, o **Parar esta feature** |
 | **nxy feature `<id>`: ¿en qué rama trabajamos?** / **¿desde qué base se crea la rama?** | Al aprobar, nxy pregunta la rama y su base de cada repo | Elegí; nxy crea la rama o el worktree |
+| `nxy: la feature <id> corre en otra sesión; esta no la toca (para seguirla, cerrá la otra)` | Abriste otra terminal de Claude Code en una carpeta cuya feature corre en otra sesión viva. nxy no relanza ni toca sus lotes | Nada: seguí en la sesión que la corre, o cerrala para retomar la feature desde esta |
+| `batch <n> closed (its implementer was lost); next step …` (al correr `nxy batch green`) | Un lote con su verde guardado se había trabado porque su implementer se perdió (por ejemplo, tras reabrir Claude Code); el verde lo cierra y el flujo avanza | Nada: seguí con el paso siguiente que muestra |
 | **Lote `<n>` fallido** (pregunta: «el lote `<n>` falló dos veces — ¿qué hacemos?») | El lote falló después del reintento automático | **Reintentar** si es del cambio; **Seguir** si ya fallaba antes; **Parar** para mirarlo vos |
 | **Afectados fallidos** / **Afectados sin verificar** | Los tests afectados fallaron dos veces, o no hubo ninguno que correr | **Reintentar**; **Seguir** (queda marcado «sin verificar», nunca como verde); **Parar** |
 | **nxy feature `<id>`: ¿qué hallazgos arreglamos?** | Hallazgos `H1`, `H2`… de la review | Marcá los que querés arreglar antes del PR, o ninguno. Los preexistentes son informativos |
@@ -102,6 +104,7 @@ Más en [Decidir desde la TUI](decidir.md) y [La TUI](tui.md).
 | `nxy action decide is the user's answer from the TUI; ask with AskUserQuestion` | Claude intentó contestarse solo una pregunta; nxy lo rechaza | Nada: la respuesta es siempre tuya |
 | `nxy se actualizó: cerrá y volvé a abrir` (arriba en la TUI) | Actualizaste nxy con la TUI abierta | Cerrala y abrila de nuevo |
 | `nxy tui: la db es de un nxy más nuevo: abrí la TUI de esa versión` | La base la escribió un nxy más nuevo que este binario | Actualizá nxy o abrí la TUI de la versión nueva |
+| `nxy: el plugin cargado es 2.2.2, lo atiende nxy 2.3.0; reiniciá Claude Code` (al abrir la sesión) | Actualizaste nxy, pero Claude Code sigue con el plugin viejo cargado: los hooks llamaban al binario viejo y nxy los pasó al más nuevo instalado | Reiniciá Claude Code para que cargue el plugin nuevo; mientras tanto todo lo atiende la versión nueva |
 
 ## Datos de la 1.x
 

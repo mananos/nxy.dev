@@ -171,6 +171,54 @@ func TestBranchInWorktreeHoldsOnlyTheWorktree(t *testing.T) {
 	}
 }
 
+func TestParallelFeatureAsksBranchForItsWorktree(t *testing.T) {
+	h, st, ss := sessionHooks()
+	fb := &fakeBranches{info: BranchInfo{Branches: []string{"main", "dev", "feature/a"}, Default: "main", Current: "feature/a"}}
+	h.Branches = fb
+	h.Changes = fakeChanges{head: "sha1"}
+	ctx := context.Background()
+	a := h.Handle(ctx, promptFrom("s1", "/p", "/nxy:feature one"))
+	if a.Next == nil {
+		t.Fatalf("A = %+v", a)
+	}
+	b := h.Handle(ctx, promptFrom("s2", "/p", "/nxy:feature two"))
+	if b.Next == nil || b.Deny != "" {
+		t.Fatalf("B = %+v", b)
+	}
+	id := b.Next.Feature.ID
+	if !st.feats[id].InWorktree {
+		t.Fatalf("B is not in a worktree: %+v", st.feats[id])
+	}
+	res, err := h.SavePlan(ctx, id, planReader(t, validPlan()))
+	if err != nil || res.Blocked != "" {
+		t.Fatalf("res = %+v err = %v", res, err)
+	}
+	g := st.feats[id]
+	if g.State.Phase != domain.PhaseApproval || len(g.Holds) != 0 {
+		t.Fatalf("phase = %s holds = %v", g.State.Phase, g.Holds)
+	}
+	ev := askPost(g, plan.ApprovalQuestion(id, 1), plan.Approve)
+	ev.SessionID = "s2"
+	h.Handle(ctx, ev)
+	g = st.feats[id]
+	if g.State.Phase != domain.PhaseBranch || g.BranchOffer == nil {
+		t.Fatalf("after approve: %s offer=%+v", g.State.Phase, g.BranchOffer)
+	}
+	if hasString(g.BranchOffer.Suggest, "feature/a") {
+		t.Errorf("suggests the busy branch: %v", g.BranchOffer.Suggest)
+	}
+	ev = branchAnswers(g, "feature/b", "main")
+	ev.SessionID = "s2"
+	h.Handle(ctx, ev)
+	got := st.feats[id]
+	if got.State.Phase != domain.PhaseRunningBatch || len(fb.added) != 1 || len(fb.switches) != 0 {
+		t.Fatalf("state = %+v added = %q switches = %q", got.State, fb.added, fb.switches)
+	}
+	if ss.rows["s2"].FeatureID != id {
+		t.Errorf("link = %q", ss.rows["s2"].FeatureID)
+	}
+}
+
 func TestBranchWorktreeFailureAsksAgain(t *testing.T) {
 	h, st, fb, f := branchHooks(t)
 	g := st.feats[f.ID]

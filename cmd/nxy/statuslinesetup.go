@@ -13,6 +13,7 @@ import (
 
 	nxydev "github.com/mananos/nxy.dev/v2"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/version"
 )
 
 // The statusline runs a stable copy of the shim, ~/.nxy/bin/nxy.cmd (about 13 KB), never the one
@@ -213,6 +214,12 @@ func ensureStableShim(userDir string) error {
 	cur, err := os.ReadFile(p)
 	if err == nil && bytes.Equal(cur, nxydev.Shim) {
 		return nil
+	}
+	// A hook served by an older binary (stale plugin) must not put an older shim back.
+	if err == nil {
+		if m := shimVersionRe.FindSubmatch(cur); m != nil && version.Compare(string(m[1]), version.Version) > 0 {
+			return nil
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

@@ -136,6 +136,13 @@ func decision(f domain.Feature, a *Ask) bool {
 			Option{Label: plan.Retry, Description: "Correr el lote de nuevo"},
 			Option{Label: plan.Continue, Description: "Aceptarlo como está y pasar al lote siguiente"},
 			Option{Label: plan.Stop, Description: "Terminar la feature"})
+	case domain.PhaseBatchPause:
+		a.Kind = KindBatchPause
+		a.Title = fmt.Sprintf("Lote %d en verde", f.State.Batch)
+		a.Body = pauseBody(f)
+		a.Questions = one(plan.PauseQuestion(f.ID, f.State.Batch), "Lote",
+			Option{Label: plan.Continue, Description: "Lanzar los lotes que siguen"},
+			Option{Label: plan.Stop, Description: "Terminar la feature acá"})
 	case domain.PhaseAffectedFailed:
 		a.Kind = KindAffectedFailed
 		a.Title = "Afectados fallidos"
@@ -175,6 +182,30 @@ func decision(f domain.Feature, a *Ask) bool {
 		return false
 	}
 	return true
+}
+
+// pauseBody says what is left and that nxy does not commit: the user reviews and commits by hand.
+func pauseBody(f domain.Feature) string {
+	var left []string
+	for _, st := range f.State.Steps {
+		if st.Status != domain.StepPending {
+			continue
+		}
+		s := fmt.Sprintf("lote %d", st.N)
+		if f.Plan != nil {
+			for _, b := range f.Plan.Batches {
+				if b.N == st.N && strings.TrimSpace(b.Title) != "" {
+					s += " (" + strings.TrimSpace(b.Title) + ")"
+				}
+			}
+		}
+		left = append(left, s)
+	}
+	b := fmt.Sprintf("El lote %d pasó su prueba en verde.", f.State.Batch)
+	if len(left) > 0 {
+		b += " Siguen: " + strings.Join(left, ", ") + "."
+	}
+	return b + " nxy no commitea: revisá el código y commiteá a mano si querés antes de seguir."
 }
 
 func one(question, header string, opts ...Option) []Question {

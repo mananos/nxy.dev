@@ -201,6 +201,8 @@ type Hooks struct {
 	Permissions PermissionRules
 	// Roles gives the model and effort the user chose per role; nil leaves every role as its frontmatter.
 	Roles Roles
+	// Pause says whether to ask between batches (batches.pause); nil is off.
+	Pause BatchPause
 	// Store, Repos, Legacy and Viewer serve the feature flow; a nil Store answers nothing there.
 	Store  Store
 	Repos  Repos
@@ -214,6 +216,8 @@ type Hooks struct {
 	Files Files
 	// Exe is the path of the nxy binary, with forward slashes.
 	Exe string
+	// ForwardedFrom is the version of the older binary that handed this call over; empty when none did.
+	ForwardedFrom string
 	// Changes, Graph, Runners and Trees serve `nxy affected`; nil ones degrade to plan paths,
 	// no graph, the embedded table and no files.
 	Changes Changes

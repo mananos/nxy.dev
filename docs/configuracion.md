@@ -176,6 +176,7 @@ Cómo se cambia, de lo más cómodo a lo más manual:
 | --- | --- |
 | `modules.filter` | `true` o `false` |
 | `filter.engine` | `auto`, `rtk` u `off` |
+| `batches.pause` | `true` o `false` (por defecto `false`): frena entre tandas de lotes, ver [Plan y lotes](plan-y-lotes.md#frenar-entre-lotes). Aparece en la pestaña Config como «Frenar entre lotes» |
 | `roles.<rol>.model` | `haiku`, `sonnet`, `opus` o `fable` |
 | `roles.<rol>.effort` | `low`, `medium`, `high`, `xhigh` o `max` |
 

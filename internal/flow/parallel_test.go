@@ -206,3 +206,97 @@ func TestOldStateWithoutSteps(t *testing.T) {
 		t.Fatalf("end: %s %+v", s.Phase, as)
 	}
 }
+
+// While a green batch holds the next ones, a late Launched or a Red of another running batch must not
+// start the held batch.
+func TestPauseHoldSurvivesOtherBatchEvents(t *testing.T) {
+	start := func() domain.State {
+		return domain.State{Phase: domain.PhaseRunningBatch, Batch: 2, Batches: 4, Steps: []domain.Step{
+			{N: 1, Status: domain.StepGreen},
+			{N: 2, After: []int{1}, Status: domain.StepVerifying, Launched: true},
+			{N: 3, After: []int{1}, Status: domain.StepRunning},
+			{N: 4, After: []int{2}},
+		}}
+	}
+	check := func(s domain.State, what string) {
+		t.Helper()
+		if st := findStep(s.Steps, 4); st.Status != domain.StepPending {
+			t.Fatalf("%s: batch 4 started: %+v", what, st)
+		}
+	}
+	s, _, err := Next(start(), Event{Kind: Green, Batch: 2, Pause: true})
+	if err != nil || !s.Held {
+		t.Fatalf("green 2: held=%v err=%v", s.Held, err)
+	}
+	check(s, "green")
+	l, _, err := Next(s, Event{Kind: Launched, Batch: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(l, "launched")
+	r, _, err := Next(s, Event{Kind: Relaunch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(r, "relaunch")
+	// 3 returns and goes red: it retries, 4 still waits.
+	v, _, _ := Next(s, Event{Kind: BatchReturned, Batch: 3})
+	rd, _, err := Next(v, Event{Kind: Red, Batch: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(rd, "red")
+	// 3 goes green: nothing runs, so it asks.
+	g, as, err := Next(v, Event{Kind: Green, Batch: 3, Pause: true})
+	if err != nil || g.Phase != domain.PhaseBatchPause || !reflect.DeepEqual(as, acs(domain.AskDecision, domain.Notify)) {
+		t.Fatalf("green 3: %s %+v %v", g.Phase, as, err)
+	}
+}
+
+// With the pause on, a green batch does not start the next ones: nxy asks first (the user reviews and
+// commits by hand), once nothing else is running or being verified.
+func TestPauseBetweenBatches(t *testing.T) {
+	green := func(n int) Event { return Event{Kind: Green, Batch: n, Pause: true} }
+	s, _ := feed(t, atBranch(), Event{Kind: BranchReady}, ev(Launched, 1), ev(BatchReturned, 1))
+	s, as := feed(t, s, green(1))
+	if s.Phase != domain.PhaseBatchPause || s.Batch != 1 || !reflect.DeepEqual(as, acs(domain.AskDecision, domain.Notify)) {
+		t.Fatalf("green 1: %s batch %d %+v", s.Phase, s.Batch, as)
+	}
+	if got := s.Running(); len(got) != 0 {
+		t.Fatalf("nothing may start while paused: %v", got)
+	}
+
+	// Seguir launches what follows.
+	c, as := feed(t, s, Event{Kind: Decided, Decision: DecisionContinue})
+	if c.Phase != domain.PhaseRunningBatch || !reflect.DeepEqual(as, one(disp(2, false, 2, 3))) {
+		t.Fatalf("continue: %s %+v", c.Phase, as)
+	}
+
+	// Parar ends the feature.
+	p, as := feed(t, s, Event{Kind: Decided, Decision: DecisionStop})
+	if p.Phase != domain.PhaseDone || p.Outcome != domain.OutcomeStopped || !reflect.DeepEqual(as, acs(domain.Close)) {
+		t.Fatalf("stop: %s %s %+v", p.Phase, p.Outcome, as)
+	}
+
+	// In a parallel round it pauses when the last one of the round is green, not before.
+	c, _ = feed(t, c, ev(Launched, 2), ev(Launched, 3), ev(BatchReturned, 3))
+	c, as = feed(t, c, green(3))
+	if c.Phase != domain.PhaseRunningBatch || !reflect.DeepEqual(as, one(await(2))) {
+		t.Fatalf("green 3 with 2 running: %s %+v", c.Phase, as)
+	}
+	c, as = feed(t, c, ev(BatchReturned, 2))
+	c, as = feed(t, c, green(2))
+	if c.Phase != domain.PhaseBatchPause || c.Batch != 2 || !reflect.DeepEqual(as, acs(domain.AskDecision, domain.Notify)) {
+		t.Fatalf("green 2: %s batch %d %+v", c.Phase, c.Batch, as)
+	}
+	c, as = feed(t, c, Event{Kind: Decided, Decision: DecisionContinue})
+	if !reflect.DeepEqual(as, one(disp(4, false))) {
+		t.Fatalf("continue 2: %+v", as)
+	}
+
+	// The last batch has nothing after it: no pause, it goes to the affected tests.
+	c, as = feed(t, c, ev(Launched, 4), ev(BatchReturned, 4), green(4))
+	if c.Phase != domain.PhaseAffected || !reflect.DeepEqual(as, acs(domain.RunAffected)) {
+		t.Fatalf("last: %s %+v", c.Phase, as)
+	}
+}

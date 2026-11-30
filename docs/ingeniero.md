@@ -63,6 +63,8 @@ Cuando no hay dibujo, el aviso debajo de la fuente dice por qué:
 - `el dibujo tiene un error: <mensaje>`: `d2` no pudo dibujar esa fuente; Claude recibe el mismo error y la corrige.
 - `d2 tardó: se reintenta solo`: `d2` no terminó a tiempo; la TUI lo vuelve a intentar en la próxima carga, sin que hagas nada.
 
+Un dibujo más ancho que la columna derecha ya no se corta: la TUI pasa a una sola columna (las opciones arriba y el dibujo abajo, con todo el ancho) para que lo veas entero, sin tener que achicar la letra. Si ni así entra en la pantalla, ves su código `d2` con el aviso `el dibujo pide N columnas y hay M: se muestra su código d2`. Para verlo dibujado, agrandá la ventana o la terminal hasta que haya al menos N columnas.
+
 ## Comandos y config
 
 | Comando | Qué hace |

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
+	"github.com/mananos/nxy.dev/v2/internal/plan"
 )
 
 // runningFeature stores a feature in running_batch (batch 1 of n, all TDD) and returns its id.
@@ -294,6 +295,26 @@ func TestParallelBatchesUnnumberedStop(t *testing.T) {
 	}
 }
 
+func TestImplementerStopWithLostLaneJudges(t *testing.T) {
+	h, st := flowHooks(false)
+	ctx := context.Background()
+	id := parallelFeature(t, h, st)
+	h.Handle(ctx, laneEv("PreToolUse", id, "t2", 2))
+	h.Handle(ctx, laneEv("PreToolUse", id, "t3", 3))
+	h.Handle(ctx, HookEvent{Name: "SessionStart", Source: "startup", ProjectDir: "/p", Cwd: "/p"})
+	if got := st.feats[id]; len(got.Lanes) != 0 || !reflect.DeepEqual(got.State.Unlaunched(), []int{2, 3}) {
+		t.Fatalf("not relaunched: %+v", got.State)
+	}
+	setProof(st, id, domain.Proof{Batch: 2, Red: redRun, Green: greenRun})
+	stop := implStop()
+	stop.AgentID, stop.AgentPrompt = "a2", "feature "+id+" batch 2"
+	h.Handle(ctx, stop)
+	got := st.feats[id]
+	if !reflect.DeepEqual(got.State.Running(), []int{3}) {
+		t.Fatalf("batch 2 still running: %+v", got.State)
+	}
+}
+
 func TestParallelBatchesRelaunchOnNewProcess(t *testing.T) {
 	h, st := flowHooks(false)
 	ctx := context.Background()
@@ -304,5 +325,41 @@ func TestParallelBatchesRelaunchOnNewProcess(t *testing.T) {
 	got := st.feats[id]
 	if len(got.Lanes) != 0 || !reflect.DeepEqual(got.State.Unlaunched(), []int{2, 3}) || got.Next.Kind != domain.DispatchImplementer {
 		t.Fatalf("stored = %+v next %+v", got.State, got.Next)
+	}
+}
+
+type fakePause bool
+
+func (p fakePause) Pause(string) bool { return bool(p) }
+
+func TestBatchGreenPausesWhenConfigured(t *testing.T) {
+	h, st := flowHooks(false)
+	h.Pause = fakePause(true)
+	ctx := context.Background()
+	id := runningFeature(t, h, 2)
+	setProof(st, id, domain.Proof{Batch: 1, Red: redRun, Green: greenRun})
+	r := h.Handle(ctx, agentEv("PostToolUse", roleImplementer))
+	got := st.feats[id]
+	if got.State.Phase != domain.PhaseBatchPause || got.State.Batch != 1 || r.Next == nil || r.Next.Feature.Next.Kind != domain.AskDecision {
+		t.Fatalf("stored = %+v response = %+v", got.State, r)
+	}
+	// Seguir launches the next batch.
+	r = h.answerDecision(ctx, got, plan.Continue)
+	if r.Next == nil || r.Next.Feature.Next.Kind != domain.DispatchImplementer || r.Next.Feature.Next.Batch != 2 {
+		t.Fatalf("continue = %+v", r)
+	}
+	if g := st.feats[id]; g.State.Phase != domain.PhaseRunningBatch || g.State.Batch != 2 {
+		t.Errorf("after continue = %+v", g.State)
+	}
+}
+
+func TestBatchGreenNoPauseByDefault(t *testing.T) {
+	h, st := flowHooks(false)
+	ctx := context.Background()
+	id := runningFeature(t, h, 2)
+	setProof(st, id, domain.Proof{Batch: 1, Red: redRun, Green: greenRun})
+	h.Handle(ctx, agentEv("PostToolUse", roleImplementer))
+	if got := st.feats[id]; got.State.Phase != domain.PhaseRunningBatch || got.State.Batch != 2 {
+		t.Fatalf("stored = %+v", got.State)
 	}
 }

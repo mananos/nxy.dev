@@ -114,6 +114,11 @@ func DecisionQuestion(featureID string, batch int) string {
 	return fmt.Sprintf("nxy feature %s: el lote %d falló dos veces — ¿qué hacemos?", featureID, batch)
 }
 
+// PauseQuestion is the exact text asked when batch passed and batches.pause is on.
+func PauseQuestion(featureID string, batch int) string {
+	return fmt.Sprintf("nxy feature %s: el lote %d pasó en verde — ¿seguimos con los siguientes?", featureID, batch)
+}
+
 // AffectedFailedQuestion is the exact text asked when the affected tests failed twice.
 func AffectedFailedQuestion(featureID string) string {
 	return fmt.Sprintf("nxy feature %s: los tests afectados fallaron dos veces — ¿qué hacemos?", featureID)

@@ -17,6 +17,7 @@ const (
 	PhaseRunningBatch       Phase = "running_batch"
 	PhaseVerifyingBatch     Phase = "verifying_batch"
 	PhaseBatchFailed        Phase = "batch_failed"
+	PhaseBatchPause         Phase = "batch_pause"
 	PhaseAffected           Phase = "affected"
 	PhaseAffectedFix        Phase = "affected_fix"
 	PhaseAffectedFailed     Phase = "affected_failed"
@@ -37,7 +38,7 @@ const (
 // Phases lists every internal phase (not the empty initial one).
 var Phases = []Phase{
 	PhaseDesigning, PhasePlanning, PhaseQuestions, PhaseNoTests, PhaseApproval, PhaseChangeNote,
-	PhasePlannerFailed, PhaseRepoClash, PhaseBranch, PhaseRunningBatch, PhaseVerifyingBatch, PhaseBatchFailed,
+	PhasePlannerFailed, PhaseRepoClash, PhaseBranch, PhaseRunningBatch, PhaseVerifyingBatch, PhaseBatchFailed, PhaseBatchPause,
 	PhaseAffected, PhaseAffectedFix, PhaseAffectedFailed, PhaseAffectedUnverified, PhaseReviewing,
 	PhaseRefuting, PhaseChoosingFindings, PhaseFixing,
 	PhaseFixVerify, PhaseFixesFailed, PhaseDocsCheck, PhaseDocs, PhaseDocumenting, PhaseRules, PhaseDone,
@@ -71,6 +72,7 @@ var phaseTable = map[Phase]phaseInfo{
 	PhaseRunningBatch:       {Working, "Ejecutando lote"},
 	PhaseVerifyingBatch:     {Verifying, "Verificando lote"},
 	PhaseBatchFailed:        {NeedsYou, "Lote fallido"},
+	PhaseBatchPause:         {NeedsYou, "Pausa entre lotes"},
 	PhaseAffected:           {Verifying, "Tests afectados"},
 	PhaseAffectedFix:        {Working, "Arreglando afectados"},
 	PhaseAffectedFailed:     {NeedsYou, "Afectados fallidos"},
@@ -119,6 +121,7 @@ type State struct {
 	Attempt int     `json:"attempt,omitempty"` // retries used in the current step
 	Outcome Outcome `json:"outcome,omitempty"`
 	Steps   []Step  `json:"steps,omitempty"` // one per batch; empty in a state saved before parallel batches
+	Held    bool    `json:"held,omitempty"`  // batches.pause: ready batches wait for the answer while others finish
 }
 
 // StepStatus is where one batch is.

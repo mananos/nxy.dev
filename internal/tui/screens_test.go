@@ -795,6 +795,37 @@ func TestEngineerDiagramProblemNotices(t *testing.T) {
 	}
 }
 
+func TestEngineerWideDiagram(t *testing.T) {
+	m := testModel(t)
+	m.st.width = 120
+	m.st.stack = m.st.targetStack("ingeniero", "F7K9")
+	e := m.st.data.Engineer["F7K9"]
+	if len(e.Options) == 0 {
+		t.Fatal("no options")
+	}
+	cur := m.st.engCursor(m.st.top(), e)
+	mk := func(n int) views.Diagram {
+		rows := []string{"[" + strings.Repeat("=", n-2) + "]", "|" + strings.Repeat(" ", n-2) + "|", "[" + strings.Repeat("=", n-2) + "]"}
+		return views.Diagram{Lines: rows, Source: "wide_a -> wide_b"}
+	}
+	e.Options[cur].Diagram = mk(90)
+	got := m.st.frame(true)
+	if !strings.Contains(got, strings.Repeat("=", 88)) {
+		t.Fatalf("a 90 column drawing is cut:\n%s", got)
+	}
+	if strings.Contains(got, "…") && strings.Contains(got, "===…") {
+		t.Fatalf("the drawing has an ellipsis:\n%s", got)
+	}
+	e.Options[cur].Diagram = mk(200)
+	got = m.st.frame(true)
+	if !strings.Contains(got, "wide_a -> wide_b") {
+		t.Fatalf("a 200 column drawing must show its d2 code:\n%s", got)
+	}
+	if !strings.Contains(got, "200") {
+		t.Fatalf("the notice does not say the width it asks:\n%s", got)
+	}
+}
+
 func TestEngineerNoAnchor(t *testing.T) {
 	m := testModel(t)
 	m.st.stack = m.st.targetStack("ingeniero", "F7K9")
