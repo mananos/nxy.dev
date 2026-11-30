@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -24,6 +25,9 @@ import (
 func runTui(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "where" {
 		return tuiWhere(stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "split" {
+		return tuiSplit(stdout, stderr, startDetached)
 	}
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -123,6 +127,64 @@ func runTui(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(stdout, strings.TrimRight(out, "\n"))
+	return 0
+}
+
+// splitArgv is the command that opens launcher in a pane beside the current one, by the terminal
+// the env says; nil when the terminal cannot split.
+func splitArgv(getenv func(string) string, launcher []string, dir string) []string {
+	var head []string
+	switch {
+	case getenv("WT_SESSION") != "":
+		head = []string{"wt", "-w", "0", "sp", "-V", "-d", dir}
+	case getenv("TMUX") != "":
+		head = []string{"tmux", "split-window", "-h", "-c", dir}
+	case getenv("WEZTERM_PANE") != "":
+		head = []string{"wezterm", "cli", "split-pane", "--right", "--cwd", dir, "--"}
+	default:
+		return nil
+	}
+	return append(head, launcher...)
+}
+
+// startDetached starts argv without waiting for it.
+func startDetached(argv []string) error {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// tuiSplit is `nxy tui split`: it opens the TUI in a pane beside Claude Code when the terminal can
+// split; otherwise it prints the command like `nxy tui where`.
+func tuiSplit(stdout, stderr io.Writer, start func([]string) error) int {
+	u, err := platform.UserDir()
+	if err == nil {
+		err = ensureStableShim(u)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "nxy tui split: %v\n", err)
+		return 1
+	}
+	launcher := []string{"nxy", "tui"}
+	if nxyOnPath() == "" {
+		shim := filepath.ToSlash(stableShimPath(u))
+		if runtime.GOOS == "windows" {
+			launcher = []string{shim, "tui"}
+		} else {
+			launcher = []string{"sh", shim, "tui"}
+		}
+	}
+	argv := splitArgv(os.Getenv, launcher, resolveCwd(setupArgs{}))
+	if argv == nil {
+		return tuiWhere(stdout, stderr)
+	}
+	if err := start(argv); err != nil {
+		fmt.Fprintf(stdout, "No pude abrir el panel (%v).\n", err)
+		return tuiWhere(stdout, stderr)
+	}
+	fmt.Fprintln(stdout, "Abrí la TUI en un panel al lado.")
 	return 0
 }
 

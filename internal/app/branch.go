@@ -68,7 +68,8 @@ func (h Hooks) branchOffer(ctx context.Context, f domain.Feature) *domain.Branch
 		title = f.Plan.Title
 	}
 	o.Suggest = worktree.SuggestBranch(title, pool)
-	if cur := o.Repos[0].Current; cur != "" && len(o.Suggest) < 3 && !hasString(o.Suggest, cur) {
+	// git refuses a branch that another worktree has checked out: with worktrees the current one is not offered
+	if cur := o.Repos[0].Current; cur != "" && !f.WantsWorktrees() && len(o.Suggest) < 3 && !hasString(o.Suggest, cur) {
 		o.Suggest = append(o.Suggest, cur)
 	}
 	for _, fallback := range []string{"feature/" + f.ID, "feature/nxy_" + f.ID} {

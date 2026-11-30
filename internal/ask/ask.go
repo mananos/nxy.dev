@@ -15,6 +15,7 @@ const (
 	KindRepoClash          Kind = "repo_clash"
 	KindBranch             Kind = "branch"
 	KindBatchFailed        Kind = "batch_failed"
+	KindBatchPause         Kind = "batch_pause"
 	KindAffectedFailed     Kind = "affected_failed"
 	KindAffectedUnverified Kind = "affected_unverified"
 	KindFixesFailed        Kind = "fixes_failed"

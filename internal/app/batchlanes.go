@@ -176,6 +176,11 @@ func (h Hooks) implementerStop(ctx context.Context, ev HookEvent, f domain.Featu
 	if !ok {
 		return
 	}
+	if _, hasLane := f.LaneOf(n); !hasLane && f.ProofOf(n).Green != nil && slices.Contains(unlaunchedBatches(f), n) {
+		// Its launch was lost (a new process relaunched it): nobody else will judge it.
+		_, _, _ = h.judgeBatch(ctx, f.ID, n, true)
+		return
+	}
 	if l, _ := f.LaneOf(n); l.Background != laneRunning {
 		_, _, _ = h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
 			l, _ := g.LaneOf(n)
@@ -205,7 +210,15 @@ func (h Hooks) judgeBatch(ctx context.Context, id string, n int, deliver bool) (
 			}
 		}
 		g.Lanes = lanes
-		evs := h.withCandidates(g, batchReturnedN(g, n))
+		evs := batchReturnedN(g, n)
+		if h.Pause != nil && h.Pause.Pause(g.ProjectDir) {
+			for i := range evs {
+				if evs[i].Kind == flow.Green {
+					evs[i].Pause = true
+				}
+			}
+		}
+		evs = h.withCandidates(g, evs)
 		if deliver {
 			st, as := g.State, []domain.Action(nil)
 			for _, e := range evs {

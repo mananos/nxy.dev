@@ -58,6 +58,8 @@ func TestKnownD2Locations(t *testing.T) {
 		want := []string{
 			filepath.Join(home, ".local", "bin", "d2"), filepath.Join(home, "go", "bin", "d2"),
 			"/usr/local/bin/d2", "/opt/homebrew/bin/d2",
+			"/usr/bin/d2", "/home/linuxbrew/.linuxbrew/bin/d2", filepath.Join(home, ".linuxbrew", "bin", "d2"),
+			"/snap/bin/d2", filepath.Join(home, ".nix-profile", "bin", "d2"),
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %v", goos, got)

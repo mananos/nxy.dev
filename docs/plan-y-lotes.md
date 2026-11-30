@@ -55,6 +55,14 @@ Un lote que sólo se prueba a mano (sin `Accept:`) no pide nada. Si el lote qued
 ### Lotes en paralelo
 
 Un repo va de a un lote por vez. Con dos o más repos, un lote cuyas dependencias ya están hechas corre en paralelo con los lotes de otros repos; un lote sin `Depende de:` espera al anterior. Por eso el contrato (lo que comparten los repos) va primero, en su propio lote, y el de cada repo depende de él.
+### Frenar entre lotes
+
+Por defecto nxy corre todos los lotes seguidos. Si prendés `batches.pause` (`nxy config set batches.pause true`, o la fila «Frenar entre lotes» de la pestaña Config), cada vez que una tanda de lotes termina en verde y quedan lotes por hacer, nxy frena y te pregunta antes de lanzar los siguientes.
+
+- **Qué ves:** la feature queda en «Pausa entre lotes» (necesita tu decisión) con el título «Lote N en verde», qué lotes siguen y dos opciones: **Seguir** o **Parar**. En una tanda en paralelo, la pregunta llega cuando termina el último lote de la tanda, no antes. Con el último lote no frena: pasa directo a los tests afectados.
+- **Qué significa:** el lote N ya pasó su prueba, así que podés revisar el código con calma. **nxy nunca commitea**: el commit es siempre tuyo.
+- **Qué hacer:** revisá el diff y, si querés, commiteá a mano; después elegí **Seguir** para lanzar los lotes que siguen, o **Parar** para terminar la feature acá (igual que **Parar** en un lote fallido).
+
 ### Tests afectados
 
 Con todos los lotes en verde, nxy mira qué archivos cambiaron desde que aprobaste y elige qué probar, en este orden:

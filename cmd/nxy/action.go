@@ -19,6 +19,9 @@ func runAction(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "pick" {
 		return runActionPick(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "reopen" {
+		return runActionReopen(args[1:], stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "decide" {
 		fmt.Fprintln(stderr, actionUsage)
 		return 1
@@ -112,6 +115,50 @@ func runActionPick(rest []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(stdout, "guardada")
+	return 0
+}
+
+const reopenUsage = "uso: nxy action reopen --feature <id> --fork <B>"
+
+// runActionReopen is `nxy action reopen`: the user reopens a decided fork from the TUI. Like pick,
+// only the TUI runs it; Claude reopens with `nxy design reopen` when the user asks in the chat.
+func runActionReopen(rest []string, stdout, stderr io.Writer) int {
+	var feature, fork string
+	for i := 0; i < len(rest); i += 2 {
+		if i+1 >= len(rest) {
+			fmt.Fprintln(stderr, reopenUsage)
+			return 1
+		}
+		switch rest[i] {
+		case "--feature":
+			feature = rest[i+1]
+		case "--fork":
+			fork = rest[i+1]
+		default:
+			fmt.Fprintln(stderr, reopenUsage)
+			return 1
+		}
+	}
+	if feature == "" || fork == "" {
+		fmt.Fprintln(stderr, reopenUsage)
+		return 1
+	}
+	if !tuiProof(os.Getenv(platform.NonceEnv)) {
+		fmt.Fprintln(stderr, "nxy action reopen: sólo lo corre la TUI de nxy (abrila con nxy tui y reabrí ahí)")
+		return 1
+	}
+	h, st := newHooksStore()
+	defer st.Close()
+	res, err := h.ReopenFork(context.Background(), feature, fork)
+	if err != nil {
+		fmt.Fprintf(stderr, "nxy action reopen: %s\n", oneLine(err.Error()))
+		return 1
+	}
+	if len(res.Problems) > 0 {
+		fmt.Fprintf(stderr, "nxy action reopen: %s: %s\n", res.Problems[0].Where, oneLine(res.Problems[0].Msg))
+		return 1
+	}
+	fmt.Fprintln(stdout, "reabierta")
 	return 0
 }
 

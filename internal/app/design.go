@@ -30,6 +30,7 @@ func cloneDesign(src *domain.Design) domain.Design {
 	d.Agenda = append([]domain.Fork(nil), d.Agenda...)
 	d.Decisions = append([]domain.Decision(nil), d.Decisions...)
 	d.Refs = append([]string(nil), d.Refs...)
+	d.Reopened = append([]domain.ForkReopen(nil), d.Reopened...)
 	if d.Pick != nil {
 		p := *d.Pick
 		d.Pick = &p
@@ -127,6 +128,22 @@ func (h Hooks) PickFork(ctx context.Context, id, fork, label string) (DesignResu
 	})
 }
 
+// ReopenFork drops the decision of a decided fork while designing; Claude is told in the next turn.
+func (h Hooks) ReopenFork(ctx context.Context, id, fork string) (DesignResult, error) {
+	return h.designChange(ctx, id, func(d *domain.Design) []plan.Problem {
+		return design.Reopen(d, fork)
+	})
+}
+
+// ReopenFromJSON is `nxy design reopen`: {"fork":"B1"} on r, for when the user asks in the chat.
+func (h Hooks) ReopenFromJSON(ctx context.Context, id string, r io.Reader) (DesignResult, error) {
+	fork, err := design.DecodeReopen(r)
+	if err != nil {
+		return DesignResult{}, err
+	}
+	return h.ReopenFork(ctx, id, fork)
+}
+
 // withPick adds to the answer of a prompt what the user chose in the TUI, once; a choice that no
 // longer fits the fork is forgotten.
 func (h Hooks) withPick(ctx context.Context, ev HookEvent, resp HookResponse) HookResponse {
@@ -134,27 +151,40 @@ func (h Hooks) withPick(ctx context.Context, ev HookEvent, resp HookResponse) Ho
 		return resp
 	}
 	f, ok := h.activeFeature(ctx, ev)
-	if !ok || f.State.Phase != domain.PhaseDesigning || f.Design == nil || f.Design.Pick == nil {
+	if !ok || f.State.Phase != domain.PhaseDesigning || f.Design == nil {
 		return resp
 	}
-	var line string
+	untold := slices.ContainsFunc(f.Design.Reopened, func(r domain.ForkReopen) bool { return !r.Told })
+	if f.Design.Pick == nil && !untold {
+		return resp
+	}
+	var lines []string
 	_, _ = h.mutateDesign(ctx, f.ID, func(d *domain.Design) bool {
+		changed := false
+		for i, r := range d.Reopened {
+			if !r.Told {
+				d.Reopened[i].Told = true
+				lines = append(lines, fmt.Sprintf("The user reopened %s (%s dropped): debate it again.", r.Fork, r.Decision))
+				changed = true
+			}
+		}
 		if d.Pick == nil {
-			return false
+			return changed
 		}
 		if !design.ValidPick(d) {
 			d.Pick = nil
 			return true
 		}
 		if d.Pick.Told {
-			return false
+			return changed
 		}
 		p := *d.Pick
 		p.Told = true
 		d.Pick = &p
-		line = fmt.Sprintf("The user chose %s for %s in the TUI: propose it with design propose.", p.Label, p.Fork)
+		lines = append(lines, fmt.Sprintf("The user chose %s for %s in the TUI: propose it with design propose.", p.Label, p.Fork))
 		return true
 	})
+	line := strings.Join(lines, "\n")
 	if line == "" {
 		return resp
 	}
@@ -258,7 +288,7 @@ func (h Hooks) answerDesign(ctx context.Context, f domain.Feature, answers map[s
 		return HookResponse{}
 	}
 	if f.Design.Pending != nil {
-		if a, ok := answers[design.ProposeQuestion(f.ID, len(f.Design.Decisions)+1)]; ok {
+		if a, ok := answers[design.ProposeQuestion(f.ID, design.NextDecision(f.Design))]; ok {
 			return h.answerProposal(ctx, f, a)
 		}
 	}

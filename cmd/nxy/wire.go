@@ -46,6 +46,15 @@ func (roleConfig) Role(projectDir, role string) (string, string, string) {
 	return model, effort, configedit.InvalidOf(cfg, role)
 }
 
+// batchPause reads batches.pause of the merged config.
+type batchPause struct{}
+
+func (batchPause) Pause(projectDir string) bool {
+	cfg := platform.LoadConfig(projectDir, os.Getenv)
+	b, _ := lookupPath(cfg, []string{"batches", "pause"}).(bool)
+	return b
+}
+
 type permissionRules struct{}
 
 func (permissionRules) Rules(projectDir string) filter.Rules {
@@ -861,7 +870,7 @@ func exePath() string {
 func newHooksStore() (app.Hooks, *lazyStore) {
 	st := &lazyStore{}
 	return app.Hooks{
-		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{},
+		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{},
 		Store: st, Repos: repoKeys{}, Legacy: legacyPlugin{}, Viewer: planViewer{}, Shell: shellRunner{}, Format: gofmtCheck{}, Files: fileProbe{}, Exe: exePath(),
 		Changes: gitChanges{}, Graph: &codegraphGraph{}, Runners: runnerRows{}, Trees: fileTrees{},
 		Lenses: lensDirs{}, Diffs: gitDiffs{}, ReviewLog: st, ReviewFiles: reviewDocs{}, Docs: docsFinder{},
@@ -870,5 +879,6 @@ func newHooksStore() (app.Hooks, *lazyStore) {
 		LegacyData: legacyFiles{}, LegacyStore: st,
 		AgentFiles: claudecode.AgentFile{}, Runs: st,
 		Asks: st, TUI: tuiLive{}, D2: d2Check,
+		ForwardedFrom: os.Getenv("NXY_FORWARDED_FROM"),
 	}, st
 }

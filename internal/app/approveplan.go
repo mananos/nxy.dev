@@ -22,7 +22,7 @@ func isNxyQuestion(f domain.Feature, q string) bool {
 	if _, ok := plan.ApprovalRev(f.ID, q); ok {
 		return true
 	}
-	if q == plan.DecisionQuestion(f.ID, f.State.Batch) || q == plan.PlannerFailedQuestion(f.ID) ||
+	if q == plan.DecisionQuestion(f.ID, f.State.Batch) || q == plan.PauseQuestion(f.ID, f.State.Batch) || q == plan.PlannerFailedQuestion(f.ID) ||
 		q == plan.AffectedFailedQuestion(f.ID) || q == plan.UnverifiedQuestion(f.ID) ||
 		q == plan.FixesFailedQuestion(f.ID) || q == plan.ClashQuestion(f.ID) || strings.HasPrefix(q, review.FixQuestionPrefix(f.ID)) ||
 		q == plan.BranchQuestion(f.ID) || strings.HasPrefix(q, plan.BasePrefix(f.ID)) {
@@ -54,6 +54,8 @@ func decisionAnswer(f domain.Feature, answers map[string]string) (string, bool) 
 	switch f.State.Phase {
 	case domain.PhaseBatchFailed:
 		q = plan.DecisionQuestion(f.ID, f.State.Batch)
+	case domain.PhaseBatchPause:
+		q = plan.PauseQuestion(f.ID, f.State.Batch)
 	case domain.PhasePlannerFailed:
 		q = plan.PlannerFailedQuestion(f.ID)
 	case domain.PhaseAffectedFailed:
@@ -76,7 +78,7 @@ func (h Hooks) answerDecision(ctx context.Context, f domain.Feature, answer stri
 		d = flow.DecisionRetry
 	case plan.Continue:
 		switch f.State.Phase {
-		case domain.PhaseBatchFailed, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified, domain.PhaseFixesFailed:
+		case domain.PhaseBatchFailed, domain.PhaseBatchPause, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified, domain.PhaseFixesFailed:
 			d = flow.DecisionContinue
 		}
 	case plan.Stop:
@@ -383,9 +385,6 @@ func (h Hooks) answerQuestions(ctx context.Context, f domain.Feature, answers ma
 			}
 			design.AddForks(x.Design, titles, domain.SourceOffer)
 			for i, pq := range x.Plan.Questions {
-				if a := strings.TrimSpace(answers[pq.Question]); a != "" {
-					x.Design.Agenda[start+i].Answer = a
-				}
 				for _, o := range pq.Options {
 					x.Design.Agenda[start+i].Options = append(x.Design.Agenda[start+i].Options, domain.ForkOption{Label: o.Label})
 				}

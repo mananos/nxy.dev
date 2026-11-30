@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/ask"
+	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
 
@@ -24,6 +25,28 @@ func waitingOf(t *testing.T, f domain.Feature, id string) []domain.PendingAsk {
 		row.Questions = append(row.Questions, aq)
 	}
 	return []domain.PendingAsk{row}
+}
+
+func TestOfferOpensEngineer(t *testing.T) {
+	f := baseFeature(domain.PhaseApproval)
+	f.Next = domain.Action{Kind: domain.AskApproval}
+	d, _ := BuildDecision(f, 0, nil)
+	for _, o := range d.Options {
+		if o.OpensEngineer {
+			t.Errorf("approval option %q opens engineer", o.Label)
+		}
+	}
+	f.Next = domain.Action{Kind: domain.AskQuestions}
+	f.Plan.Questions = []domain.Question{{Question: "Which?", Header: "H", Options: []domain.Option{{Label: "A"}}}}
+	d, ok := BuildDecision(f, 0, nil)
+	if !ok || d.Question != design.OfferQuestion(f.ID) || len(d.Options) != 2 {
+		t.Fatalf("offer = %+v, %v", d, ok)
+	}
+	for _, o := range d.Options {
+		if o.OpensEngineer != (o.Label == design.LabelToEngineer) {
+			t.Errorf("option %q OpensEngineer = %v", o.Label, o.OpensEngineer)
+		}
+	}
 }
 
 func TestBuildDecision(t *testing.T) {

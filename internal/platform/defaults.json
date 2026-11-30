@@ -1,5 +1,6 @@
 {
   "modules": { "filter": true, "metrics": true },
+  "batches": { "pause": false },
   "filter": {
     "engine": "auto",
     "excludeCommands": [],

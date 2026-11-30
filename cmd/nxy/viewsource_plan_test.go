@@ -281,6 +281,36 @@ func TestD2CacheMissing(t *testing.T) {
 	}
 }
 
+func TestD2CacheRetriesMissing(t *testing.T) {
+	old := viewTools
+	t.Cleanup(func() { viewTools = old })
+	finds, installed := 0, false
+	viewTools.FindD2 = func() (string, string, bool) {
+		finds++
+		return "d2bin", "0.7.1", installed
+	}
+	viewTools.RenderD2 = func(_ context.Context, _, s string) ([]string, error) { return []string{s}, nil }
+	now := time.Unix(1000, 0)
+	c := &d2Cache{now: func() time.Time { return now }}
+	if d := c.draw(context.Background(), "a"); d.Problem != "missing" {
+		t.Fatalf("%+v", d)
+	}
+	installed = true
+	now = now.Add(9 * time.Second)
+	if d := c.draw(context.Background(), "a"); d.Problem != "missing" || finds != 1 {
+		t.Fatalf("within 10 s no new search: finds %d, %+v", finds, d)
+	}
+	now = now.Add(2 * time.Second)
+	d := c.draw(context.Background(), "a")
+	if finds != 2 || d.Problem != "" || len(d.Lines) != 1 {
+		t.Fatalf("after 10 s it searches again: finds %d, %+v", finds, d)
+	}
+	c.draw(context.Background(), "a")
+	if finds != 2 {
+		t.Fatalf("a found d2 is kept: %d", finds)
+	}
+}
+
 func TestD2CacheDoesNotCacheCancel(t *testing.T) {
 	old := viewTools
 	t.Cleanup(func() { viewTools = old })

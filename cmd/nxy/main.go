@@ -57,6 +57,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "nxy: no conozco el comando %q\n%s\n", args[0], usage)
 		return 1
 	}
+	if code, ok := forwardIfNewer(args, stdin, stdout, stderr); ok {
+		return code
+	}
 	return cmd(args[1:], platform.SkipBOM(stdin), stdout, stderr)
 }
 

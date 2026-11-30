@@ -292,6 +292,7 @@ func TestOutOfOrderIsExhaustive(t *testing.T) {
 		domain.PhaseRunningBatch:       {BatchReturned, Launched, Relaunch, Green, Red},
 		domain.PhaseVerifyingBatch:     {Green, Red},
 		domain.PhaseBatchFailed:        {Decided},
+		domain.PhaseBatchPause:         {Decided},
 		domain.PhaseAffected:           {Green, Red, Unverified},
 		domain.PhaseAffectedUnverified: {Decided},
 		domain.PhaseAffectedFix:        {FixesReturned},

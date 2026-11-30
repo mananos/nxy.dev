@@ -45,4 +45,6 @@ type Option struct {
 	Description string `json:"description"`
 	Recommended bool   `json:"recommended"`
 	Action      Action `json:"action"`
+	// OpensEngineer: choosing it takes the TUI to the Ingeniero screen of the feature.
+	OpensEngineer bool `json:"opens_engineer"`
 }

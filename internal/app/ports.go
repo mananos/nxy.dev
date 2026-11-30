@@ -429,6 +429,12 @@ type Roles interface {
 	Role(projectDir, role string) (model, effort, warn string)
 }
 
+// BatchPause tells whether batches.pause is on for the project: after a batch goes green nxy asks
+// before starting the next ones.
+type BatchPause interface {
+	Pause(projectDir string) bool
+}
+
 // ShellResult is the outcome of a command run by Shell: Output is the tail of stdout and stderr.
 type ShellResult struct {
 	Exit   int

@@ -6,9 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/views"
 )
+
+// d2RetryAfter is how long a "d2 not found" is remembered before searching again.
+const d2RetryAfter = 10 * time.Second
 
 // d2Cache draws d2 sources once: it finds d2 on first use and keeps each drawing by the hash of its
 // source and the version of d2. Without d2, or when a render fails, a diagram keeps its source and no lines.
@@ -17,6 +21,8 @@ type d2Cache struct {
 	mu     sync.Mutex
 	looked bool
 	found  bool
+	missAt time.Time        // when d2 was last not found: searched again after d2RetryAfter
+	now    func() time.Time // nil: time.Now
 	bin    string
 	ver    string
 	lines  map[string][]string
@@ -31,10 +37,17 @@ func (c *d2Cache) draw(ctx context.Context, src string) views.Diagram {
 	if c.tools != nil {
 		ts = c.tools()
 	}
-	if !c.looked {
+	now := time.Now
+	if c.now != nil {
+		now = c.now
+	}
+	if !c.found && (!c.looked || now().Sub(c.missAt) >= d2RetryAfter) {
 		c.looked = true
 		if ts.FindD2 != nil {
 			c.bin, c.ver, c.found = ts.FindD2()
+		}
+		if !c.found {
+			c.missAt = now()
 		}
 	}
 	if !c.found || ts.RenderD2 == nil {

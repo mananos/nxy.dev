@@ -36,7 +36,7 @@ func TestBuildConfig(t *testing.T) {
 	if got := p.Actions[2].Argv; !reflect.DeepEqual(got, []string{"nxy", "config", "set", "roles.planner.model", "{value}", "--repo"}) {
 		t.Errorf("model_repo %v", got)
 	}
-	if len(c.Settings) != 2 || c.Settings[0].ID != "modules.filter" || c.Settings[0].Source != "env" || c.Settings[0].Value != false {
+	if len(c.Settings) != 3 || c.Settings[2].ID != "batches.pause" || c.Settings[2].Label != "Frenar entre lotes" || c.Settings[0].ID != "modules.filter" || c.Settings[0].Source != "env" || c.Settings[0].Value != false {
 		t.Fatalf("settings %+v", c.Settings)
 	}
 	if c.Settings[1].Source != "default" || len(c.Settings[1].Options) != 3 {

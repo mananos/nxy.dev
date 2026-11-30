@@ -361,6 +361,21 @@ func TestRunBatchRunsInRepoCheckout(t *testing.T) {
 	}
 }
 
+func TestRunBatchGreenJudgesLostBatch(t *testing.T) {
+	h, st := flowHooks(false)
+	sh := &fakeShell{res: ShellResult{Exit: 0}}
+	h.Shell = sh
+	id := runningFeature(t, h, 2)
+	setProof(st, id, domain.Proof{Batch: 1, Red: redRun})
+	r, err := runBatch(h, id, RunGreen)
+	if err != nil || !r.Recorded || !r.Advanced {
+		t.Fatalf("r = %+v err = %v", r, err)
+	}
+	if got := st.feats[id]; got.State.Batch != 2 || got.State.Phase != domain.PhaseRunningBatch {
+		t.Errorf("stored = %+v", got.State)
+	}
+}
+
 func TestRunBatchSeveralRunningNeedsFlag(t *testing.T) {
 	h, st, sh, id := batchFeature(t, domain.BatchTestExisting, "go test")
 	f := st.feats[id]

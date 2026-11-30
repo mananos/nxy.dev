@@ -15,6 +15,7 @@
     ▌MÓDULOS                                                                  
        Filtro de salida                                                  sí   
        Motor del filtro                                                auto   
+       Frenar entre lotes                                                no   
 
     ▌HERRAMIENTAS                                                             
        ✓ rtk                                                         0.39.0   

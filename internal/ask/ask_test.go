@@ -44,18 +44,40 @@ func TestForQuestions(t *testing.T) {
 	if !ok || a.Kind != KindQuestions || a.FeatureID != "F1" {
 		t.Fatalf("For = %+v, %v", a, ok)
 	}
-	if len(a.Questions) != 4 || a.Questions[0].Header != "Engineer" {
+	if len(a.Questions) != 1 || a.Questions[0].Header != "Engineer" {
 		t.Fatalf("questions = %+v", a.Questions)
 	}
-	if !a.Questions[1].Options[0].Recommended || a.Questions[1].Options[1].Recommended {
-		t.Errorf("Recommended not copied: %+v", a.Questions[1].Options)
+	f.OfferAnswered = true
+	b, _ := For(f)
+	if len(b.Questions) != 4 || !b.Questions[0].Options[0].Recommended || b.Questions[0].Options[1].Recommended {
+		t.Errorf("Recommended not copied: %+v", b.Questions)
 	}
+	f.OfferAnswered = false
 	if !strings.Contains(a.Body, "Add the export command") || len(a.Lines()) < 2 {
 		t.Errorf("body = %q", a.Body)
 	}
 	f.Mode = domain.ModeEngineer
 	if a, _ = For(f); len(a.Questions) != 4 || a.Questions[0].Header != "H1" {
 		t.Errorf("engineer mode questions = %+v", a.Questions)
+	}
+}
+
+func TestForQuestionsOfferAlone(t *testing.T) {
+	f := feat(domain.AskQuestions, domain.PhaseQuestions)
+	for _, n := range []string{"1", "2"} {
+		f.Plan.Questions = append(f.Plan.Questions, domain.Question{
+			Question: "Which " + n + "?", Header: "H" + n,
+			Options: []domain.Option{{Label: "A"}, {Label: "B"}},
+		})
+	}
+	a, _ := For(f)
+	if len(a.Questions) != 1 || a.Questions[0].Header != "Engineer" {
+		t.Fatalf("offer pending = %+v", a.Questions)
+	}
+	f.OfferAnswered = true
+	a, _ = For(f)
+	if len(a.Questions) != 2 || a.Questions[0].Header != "H1" {
+		t.Fatalf("offer answered = %+v", a.Questions)
 	}
 }
 
@@ -105,6 +127,7 @@ func TestForDecisions(t *testing.T) {
 		title  string
 	}{
 		{domain.PhaseBatchFailed, KindBatchFailed, "Lote", "Lote 0 fallido"},
+		{domain.PhaseBatchPause, KindBatchPause, "Lote", "Lote 0 en verde"},
 		{domain.PhaseAffectedFailed, KindAffectedFailed, "Afectados", "Afectados fallidos"},
 		{domain.PhaseAffectedUnverified, KindAffectedUnverified, "Afectados", "Afectados sin verificar"},
 		{domain.PhaseFixesFailed, KindFixesFailed, "Arreglos", "Arreglos fallidos"},

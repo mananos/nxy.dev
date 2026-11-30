@@ -136,6 +136,13 @@ func decision(f domain.Feature, a *Ask) bool {
 			Option{Label: plan.Retry, Description: "Correr el lote de nuevo"},
 			Option{Label: plan.Continue, Description: "Aceptarlo como está y pasar al lote siguiente"},
 			Option{Label: plan.Stop, Description: "Terminar la feature"})
+	case domain.PhaseBatchPause:
+		a.Kind = KindBatchPause
+		a.Title = fmt.Sprintf("Lote %d en verde", f.State.Batch)
+		a.Body = pauseBody(f)
+		a.Questions = one(plan.PauseQuestion(f.ID, f.State.Batch), "Lote",
+			Option{Label: plan.Continue, Description: "Lanzar los lotes que siguen"},
+			Option{Label: plan.Stop, Description: "Terminar la feature acá"})
 	case domain.PhaseAffectedFailed:
 		a.Kind = KindAffectedFailed
 		a.Title = "Afectados fallidos"
@@ -177,12 +184,36 @@ func decision(f domain.Feature, a *Ask) bool {
 	return true
 }
 
+// pauseBody says what is left and that nxy does not commit: the user reviews and commits by hand.
+func pauseBody(f domain.Feature) string {
+	var left []string
+	for _, st := range f.State.Steps {
+		if st.Status != domain.StepPending {
+			continue
+		}
+		s := fmt.Sprintf("lote %d", st.N)
+		if f.Plan != nil {
+			for _, b := range f.Plan.Batches {
+				if b.N == st.N && strings.TrimSpace(b.Title) != "" {
+					s += " (" + strings.TrimSpace(b.Title) + ")"
+				}
+			}
+		}
+		left = append(left, s)
+	}
+	b := fmt.Sprintf("El lote %d pasó su prueba en verde.", f.State.Batch)
+	if len(left) > 0 {
+		b += " Siguen: " + strings.Join(left, ", ") + "."
+	}
+	return b + " nxy no commitea: revisá el código y commiteá a mano si querés antes de seguir."
+}
+
 func one(question, header string, opts ...Option) []Question {
 	return []Question{{Question: question, Header: header, Options: opts}}
 }
 
-// questions are the questions of the plan still open: the Engineer offer first, then the
-// unanswered ones, four at most; when none is left they are all asked again.
+// questions are the questions of the plan still open: the Engineer offer alone while it is
+// pending, then the unanswered ones, four at most; when none is left they are all asked again.
 func questions(f domain.Feature) []Question {
 	var qs []Question
 	if f.Plan == nil {
@@ -194,18 +225,18 @@ func questions(f domain.Feature) []Question {
 	}
 	offer := f.Mode != domain.ModeEngineer && !f.OfferAnswered && len(f.Plan.Questions) > 0
 	if offer {
-		qs = append(qs, Question{
+		return []Question{{
 			Question: design.OfferQuestion(f.ID),
 			Header:   "Engineer",
 			Options: []Option{
 				{Label: design.LabelToEngineer, Description: "Decidirlas con Claude, bifurcación por bifurcación, antes de planificar"},
 				{Label: design.LabelAnswerHere, Description: "Contestar las preguntas acá"},
 			},
-		})
+		}}
 	}
-	qs = append(qs, pending(f.Plan.Questions, answered, 4-len(qs))...)
-	if len(qs) == 0 || (offer && len(qs) == 1) { // nothing left unanswered: ask them all again
-		qs = append(qs, pending(f.Plan.Questions, nil, 4-len(qs))...)
+	qs = append(qs, pending(f.Plan.Questions, answered, 4)...)
+	if len(qs) == 0 { // nothing left unanswered: ask them all again
+		qs = append(qs, pending(f.Plan.Questions, nil, 4)...)
 	}
 	return qs
 }
@@ -229,7 +260,7 @@ func pending(all []domain.Question, answered map[string]bool, max int) []Questio
 func DesignProposal(f domain.Feature) Ask {
 	n := 1
 	if f.Design != nil {
-		n = len(f.Design.Decisions) + 1
+		n = design.NextDecision(f.Design)
 	}
 	return Ask{
 		Kind:      KindDesignProposal,

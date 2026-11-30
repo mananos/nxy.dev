@@ -78,6 +78,55 @@ func TestApproveNumbers(t *testing.T) {
 	}
 }
 
+func TestReopen(t *testing.T) {
+	d := &domain.Design{}
+	SetAgenda(d, []string{"a", "b"})
+	if p := Reopen(d, "B1"); len(p) == 0 {
+		t.Fatal("open fork reopened")
+	}
+	if p := Reopen(d, "B9"); len(p) == 0 {
+		t.Fatal("unknown fork reopened")
+	}
+	Propose(d, prop("B1"))
+	Approve(d)
+	Propose(d, prop("B2"))
+	if p := Reopen(d, "B1"); len(p) == 0 {
+		t.Fatal("reopened with a proposal waiting")
+	}
+	Approve(d)
+	d.Pick = &domain.ForkPick{Fork: "B1", Label: "x"}
+	d.Agenda[0].Answer = "x"
+	if p := Reopen(d, "B2"); len(p) != 0 {
+		t.Fatal(p)
+	}
+	// D2 is dropped and its number is not reused
+	if len(d.Decisions) != 1 || d.Decisions[0].ID != "D1" {
+		t.Fatalf("decisions: %+v", d.Decisions)
+	}
+	if f := d.Agenda[1]; f.Status != domain.ForkOpen || d.Current != "B2" {
+		t.Fatalf("fork %+v current %q", f, d.Current)
+	}
+	if len(d.Reopened) != 1 || d.Reopened[0].Fork != "B2" || d.Reopened[0].Decision != "D2" || d.Reopened[0].Told {
+		t.Fatalf("reopened: %+v", d.Reopened)
+	}
+	if n := NextDecision(d); n != 3 {
+		t.Fatalf("next = %d", n)
+	}
+	Propose(d, prop("B2"))
+	if x, _ := Approve(d); x.ID != "D3" {
+		t.Fatalf("approved as %s", x.ID)
+	}
+	d.Close = &domain.DesignClose{}
+	if p := Reopen(d, "B1"); len(p) == 0 {
+		t.Fatal("reopened with a close waiting")
+	}
+	d.Close = nil
+	d.Closed = true
+	if p := Reopen(d, "B1"); len(p) == 0 {
+		t.Fatal("reopened after the close")
+	}
+}
+
 func TestCloseNeedsDelegateForOpenForks(t *testing.T) {
 	d := &domain.Design{}
 	SetAgenda(d, []string{"a"})
@@ -141,6 +190,34 @@ func TestGuideCarriesForkQuestion(t *testing.T) {
 	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
 	if !strings.Contains(g, ForkQuestion("f1", "B1")) || !strings.Contains(g, "En disco") {
 		t.Errorf("guide lacks the fork question: %s", g)
+	}
+}
+
+func TestSetPickClearsAnswerAndRefusesWithPending(t *testing.T) {
+	d := &domain.Design{}
+	SetAgenda(d, []string{"a"})
+	if p := SetForkOptions(d, ForkInput{Fork: "B1", Opinion: "o", Options: []domain.ForkOption{
+		{Label: "En memoria", Summary: "s"}, {Label: "En disco", Summary: "s"}}}); p != nil {
+		t.Fatal(p)
+	}
+	d.Agenda[0].Answer = "En memoria"
+	Propose(d, prop("B1"))
+	if p := SetPick(d, "B1", "En disco"); len(p) == 0 {
+		t.Fatal("pick saved with a proposal waiting")
+	}
+	if d.Pick != nil || d.Agenda[0].Answer != "En memoria" {
+		t.Fatalf("refused pick changed the design: %+v", d)
+	}
+	d.Pending = nil
+	if p := SetPick(d, "B1", "En disco"); p != nil {
+		t.Fatal(p)
+	}
+	if d.Agenda[0].Answer != "" {
+		t.Errorf("answer kept: %q", d.Agenda[0].Answer)
+	}
+	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
+	if strings.Contains(g, "El usuario ya respondió") || strings.Contains(Agenda(d), "ya respondió") {
+		t.Errorf("old answer still told: %s", g)
 	}
 }
 

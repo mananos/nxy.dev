@@ -1,6 +1,7 @@
 package views
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -54,7 +55,9 @@ func TestBuildEngineerAgendaAndOptions(t *testing.T) {
 		t.Fatalf("agenda = %+v", e.Agenda)
 	}
 	for i := range want {
-		if e.Agenda[i] != want[i] {
+		got := e.Agenda[i]
+		got.Reopen = Action{}
+		if !reflect.DeepEqual(got, want[i]) {
 			t.Errorf("agenda[%d] = %+v, want %+v", i, e.Agenda[i], want[i])
 		}
 	}
@@ -90,6 +93,29 @@ func TestBuildEngineerAgendaAndOptions(t *testing.T) {
 	}
 	if len(e.Today.Lines) != 1 {
 		t.Errorf("today = %+v", e.Today)
+	}
+}
+
+func TestBuildEngineerReopenDecided(t *testing.T) {
+	e, _ := BuildEngineer(EngineerIn{FeatureIn: FeatureIn{Feature: engFeature(), Now: testNow}})
+	b1 := e.Agenda[0]
+	if b1.Choice != "sqlite" {
+		t.Errorf("choice = %q", b1.Choice)
+	}
+	if got := strings.Join(b1.Reopen.Argv, " "); got != "nxy action reopen --feature F1 --fork B1" {
+		t.Errorf("reopen argv = %q", got)
+	}
+	if !strings.Contains(b1.Reopen.Confirm, "B1") {
+		t.Errorf("confirm = %q", b1.Reopen.Confirm)
+	}
+	if len(e.Agenda[1].Reopen.Argv) != 0 || len(e.Agenda[2].Reopen.Argv) != 0 {
+		t.Errorf("only a decided fork reopens: %+v %+v", e.Agenda[1], e.Agenda[2])
+	}
+	f := engFeature()
+	f.State.Phase = domain.PhasePlanning
+	p, _ := BuildEngineer(EngineerIn{FeatureIn: FeatureIn{Feature: f, Now: testNow}})
+	if len(p.Agenda[0].Reopen.Argv) != 0 {
+		t.Errorf("after the design closes nothing reopens: %+v", p.Agenda[0])
 	}
 }
 

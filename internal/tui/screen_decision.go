@@ -196,7 +196,7 @@ func (st *state) decAnswer(d *views.Decision) {
 			label = strings.Join(ls, ", ")
 		}
 	}
-	st.decGive(d, label, q.opts[sel].Action.Confirm)
+	st.decGive(d, label, q.opts[sel].Action.Confirm, !q.multi && q.opts[sel].OpensEngineer)
 }
 
 // decMarked is the labels of the marked options of the current question.
@@ -231,7 +231,7 @@ func (st *state) decBoxKey(k string) {
 			text = strings.Join(append(st.decMarked(d.FeatureID, q.opts), text), ", ")
 		}
 		st.decOther = ""
-		st.decGive(d, text, "")
+		st.decGive(d, text, "", false)
 	default:
 		if msg := keyMsg(k); msg != nil {
 			st.decText, _ = st.decText.Update(msg)
@@ -240,7 +240,7 @@ func (st *state) decBoxKey(k string) {
 }
 
 // decGive records label as the answer of the current question; with the last one it runs the decide.
-func (st *state) decGive(d *views.Decision, label, confirm string) {
+func (st *state) decGive(d *views.Decision, label, confirm string, opensEngineer bool) {
 	_, idx, total := st.decCurrent(d)
 	feat := d.FeatureID
 	st.decAns[feat] = append(st.decAns[feat], label)
@@ -259,6 +259,12 @@ func (st *state) decGive(d *views.Decision, label, confirm string) {
 	a := views.Action{ID: "decide", Label: label, Argv: argv, Confirm: confirm}
 	if t := st.runAction(actionReq{label: "decidir", a: a, reloadOnErr: true, after: func() {
 		st.answered[ask] = true
+		if opensEngineer {
+			st.closeDecision()
+			st.goSection("inicio")
+			st.stack = append(st.stack, route{screen: "ingeniero", key: feat})
+			return
+		}
 		st.decNext()
 	}}); t != "" {
 		st.toast, st.toastErr = t, false

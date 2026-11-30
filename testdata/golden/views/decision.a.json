@@ -50,7 +50,8 @@
         ],
         "confirm": "",
         "planned": false
-      }
+      },
+      "opens_engineer": false
     },
     {
       "label": "Seguir",
@@ -70,7 +71,8 @@
         ],
         "confirm": "",
         "planned": false
-      }
+      },
+      "opens_engineer": false
     },
     {
       "label": "Parar",
@@ -90,7 +92,8 @@
         ],
         "confirm": "Termina la feature",
         "planned": false
-      }
+      },
+      "opens_engineer": false
     }
   ],
   "rest": []

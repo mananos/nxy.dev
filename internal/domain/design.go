@@ -76,6 +76,14 @@ type ForkPick struct {
 	Told    bool     `json:"told,omitempty"`
 }
 
+// ForkReopen records a decided fork the user reopened and the decision that was dropped (its
+// number is never reused); Told is true once Claude knows.
+type ForkReopen struct {
+	Fork     string `json:"fork"`
+	Decision string `json:"decision"`
+	Told     bool   `json:"told,omitempty"`
+}
+
 // Design is the debate of an engineer feature, kept in the db as it happens.
 type Design struct {
 	Agenda    []Fork       `json:"agenda,omitempty"`
@@ -90,4 +98,5 @@ type Design struct {
 	Current   string       `json:"current,omitempty"` // fork being debated
 	Today     string       `json:"today,omitempty"`   // d2 source of how the code is today
 	Pick      *ForkPick    `json:"pick,omitempty"`    // what the user chose in the TUI for the current fork
+	Reopened  []ForkReopen `json:"reopened,omitempty"`
 }

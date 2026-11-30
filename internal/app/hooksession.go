@@ -7,6 +7,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/filter"
 	"github.com/mananos/nxy.dev/v2/internal/flow"
+	"github.com/mananos/nxy.dev/v2/internal/version"
 )
 
 const legacyNotice = "la 1.x de nxy sigue activada: desactivala mientras probás la v2 (las dos responden a los mismos hooks)"
@@ -66,7 +67,11 @@ func (h Hooks) sessionStart(ctx context.Context, ev HookEvent) HookResponse {
 	defer func() { h.startNotesSession(ctx, ev, featureActive || legacyOffered) }()
 	if h.Store != nil && h.Repos != nil {
 		h.carryLink(ctx, ev)
-		if f, found := h.featureFor(ctx, ev); found {
+		if f, found := h.featureFor(ctx, ev); found && h.heldByOther(ctx, ev, f) {
+			// Another live session runs this feature: its batches and lenses are not ours to touch.
+			featureActive = true
+			r.Notice = "nxy: la feature " + f.ID + " corre en otra sesión; esta no la toca (para seguirla, cerrá la otra)"
+		} else if found {
 			featureActive = true
 			fresh := ev.Source == "startup" || ev.Source == ""
 			if fresh && f.Background != "" {
@@ -175,6 +180,12 @@ func (h Hooks) sessionStart(ctx context.Context, ev HookEvent) HookResponse {
 			r.Notice += "\n"
 		}
 		r.Notice += legacyNotice
+	}
+	if h.ForwardedFrom != "" {
+		if r.Notice != "" {
+			r.Notice += "\n"
+		}
+		r.Notice += "nxy: el plugin cargado es " + h.ForwardedFrom + ", lo atiende nxy " + version.Version + "; reiniciá Claude Code"
 	}
 	if ev.PermissionMode == permissionModeAuto {
 		if _, info, active := h.rtkActive(dir); active {

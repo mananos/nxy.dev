@@ -72,7 +72,7 @@ Hay **una sola feature sin terminar por checkout**; si ya hay una, `/nxy:feature
 - **Elegí qué hallazgos arreglar.** Los preexistentes son informativos; marcá sólo los que querés antes del PR, o «Ninguno».
 - **Para cortar en cualquier punto:** `nxy feature stop` (libera las ediciones y borra el plan `.md` y la review `.md`). La feature queda «Parada».
 - **Si Claude Code muestra «Stop hook error»** cuando un paso pendiente llega justo al terminar el turno: es el rótulo de Claude Code, no un error. nxy usa ese camino para que Claude siga.
-- **Si decidís el diseño vos**, usá `/nxy:engineer` en lugar de `/nxy:feature` (también aparece como la oferta **Pasar a engineer** entre las preguntas del planner).
+- **Si decidís el diseño vos**, usá `/nxy:engineer` en lugar de `/nxy:feature` (también aparece como la oferta **Pasar a engineer**, que viene sola, antes de las preguntas del planner).
 
 ### Notas para retomar
 

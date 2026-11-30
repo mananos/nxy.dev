@@ -148,6 +148,19 @@ func TestRefreshStableShim(t *testing.T) {
 	}
 }
 
+func TestEnsureStableShimDoesNotDowngrade(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nxyhome")
+	os.MkdirAll(filepath.Dir(stableShimPath(dir)), 0o755)
+	newer := "#!/bin/sh\nNXY_VERSION=9.9.9\n"
+	os.WriteFile(stableShimPath(dir), []byte(newer), 0o644)
+	if err := ensureStableShim(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(stableShimPath(dir)); string(b) != newer {
+		t.Fatalf("a newer shim was overwritten: %q", b)
+	}
+}
+
 // The embedded shim is the file in bin/: the statusline copy is the shim of this version.
 func TestEmbeddedShimIsBinShim(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "bin", "nxy.cmd"))

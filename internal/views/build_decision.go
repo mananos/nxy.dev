@@ -157,7 +157,8 @@ func optionsOf(row *domain.PendingAsk, in []ask.Option) []Option {
 		if o.Label == plan.Stop {
 			act.Confirm = "Termina la feature"
 		}
-		out = append(out, Option{Label: o.Label, Description: o.Description, Recommended: o.Recommended, Action: act})
+		out = append(out, Option{Label: o.Label, Description: o.Description, Recommended: o.Recommended, Action: act,
+			OpensEngineer: o.Label == design.LabelToEngineer})
 	}
 	return out
 }

@@ -125,7 +125,7 @@ En Claude Code:
 /nxy:statusline install
 ```
 
-La primera vez que corre un hook, nxy baja su binario (sólo hace falta `curl`). `/nxy:setup` te dice qué herramientas opcionales (rtk, rg, codegraph, d2) te suman ahorro y te muestra el comando exacto; no instala nada sin que le digas que sí. Para abrir la TUI: `/nxy:tui`.
+La primera vez que corre un hook, nxy baja su binario (sólo hace falta `curl`). `/nxy:setup` te dice qué herramientas opcionales (rtk, rg, codegraph, d2) te suman ahorro y te muestra el comando exacto; no instala nada sin que le digas que sí. Para abrir la TUI: `/nxy:tui` (la abre en un panel al lado de Claude Code si la terminal puede dividirse: Windows Terminal, tmux o WezTerm; si no, te muestra el comando).
 
 Todo el detalle, y qué hacer si algo no arranca: [Instalación](docs/instalacion.md).
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -216,6 +217,21 @@ func TestEnterOnDesignOpensEngineer(t *testing.T) {
 	press(m, "down", "enter") // second of "Te necesita": F7K9, in design
 	if top := m.st.top(); top.screen != "ingeniero" || top.key != "F7K9" {
 		t.Fatalf("top %+v", top)
+	}
+}
+
+func TestOfferToEngineerOpensIngeniero(t *testing.T) {
+	m := testModel(t)
+	d := m.st.data.Decisions["F7K2"]
+	for i := range d.Options {
+		d.Options[i].OpensEngineer = true
+	}
+	press(m, "ctrl+n", "enter")
+	if !m.st.answered["ASK-F7K2"] || m.st.decOpen {
+		t.Fatalf("answered=%v open=%v", m.st.answered, m.st.decOpen)
+	}
+	if top := m.st.top(); top.screen != "ingeniero" || top.key != "F7K2" {
+		t.Fatalf("stack %+v", m.st.stack)
 	}
 }
 
@@ -764,7 +780,7 @@ func TestEngineerDiagramProblemNotices(t *testing.T) {
 		d    views.Diagram
 		want string
 	}{
-		{views.Diagram{Source: "a -> b", Problem: "missing"}, "d2 no está: instalalo desde Config"},
+		{views.Diagram{Source: "a -> b", Problem: "missing"}, "d2 no está: instalalo desde Config o poné su ruta en NXY_D2_PATH"},
 		{views.Diagram{Source: "a -> b", Problem: "error", Error: "syntax x"}, "el dibujo tiene un error: syntax x"},
 		{views.Diagram{Source: "a -> b", Problem: "slow"}, "d2 tardó: se reintenta solo"},
 	}
@@ -776,6 +792,37 @@ func TestEngineerDiagramProblemNotices(t *testing.T) {
 		if c.d.Problem != "missing" && strings.Contains(got, "instalá") {
 			t.Fatalf("%s must not ask to install d2: %q", c.d.Problem, got)
 		}
+	}
+}
+
+func TestEngineerWideDiagram(t *testing.T) {
+	m := testModel(t)
+	m.st.width = 120
+	m.st.stack = m.st.targetStack("ingeniero", "F7K9")
+	e := m.st.data.Engineer["F7K9"]
+	if len(e.Options) == 0 {
+		t.Fatal("no options")
+	}
+	cur := m.st.engCursor(m.st.top(), e)
+	mk := func(n int) views.Diagram {
+		rows := []string{"[" + strings.Repeat("=", n-2) + "]", "|" + strings.Repeat(" ", n-2) + "|", "[" + strings.Repeat("=", n-2) + "]"}
+		return views.Diagram{Lines: rows, Source: "wide_a -> wide_b"}
+	}
+	e.Options[cur].Diagram = mk(90)
+	got := m.st.frame(true)
+	if !strings.Contains(got, strings.Repeat("=", 88)) {
+		t.Fatalf("a 90 column drawing is cut:\n%s", got)
+	}
+	if strings.Contains(got, "…") && strings.Contains(got, "===…") {
+		t.Fatalf("the drawing has an ellipsis:\n%s", got)
+	}
+	e.Options[cur].Diagram = mk(200)
+	got = m.st.frame(true)
+	if !strings.Contains(got, "wide_a -> wide_b") {
+		t.Fatalf("a 200 column drawing must show its d2 code:\n%s", got)
+	}
+	if !strings.Contains(got, "200") {
+		t.Fatalf("the notice does not say the width it asks:\n%s", got)
 	}
 }
 
@@ -800,6 +847,54 @@ func TestEngineerNoAnchor(t *testing.T) {
 	got = m.st.frame(true)
 	if !strings.Contains(got, "ASÍ ES HOY") || !strings.Contains(got, "PagoRepo") {
 		t.Fatalf("h did not show how it is today:\n%s", got)
+	}
+}
+
+func TestEngineerReopen(t *testing.T) {
+	f := &fakeRun{}
+	m := withRun(testModel(t), f)
+	m.st.stack = m.st.targetStack("ingeniero", "F7K9")
+	e := m.st.data.Engineer["F7K9"]
+	argv := []string{"nxy", "action", "reopen", "--feature", "F7K9", "--fork", "B1"}
+	e.Agenda = []views.EngFork{
+		{ID: "B1", Title: "almacén", Status: views.ForkDecided, Choice: "sqlite",
+			Reopen: views.Action{ID: "reopen-B1", Label: "Reabrir B1", Argv: argv, Confirm: "Reabrir B1: se borra D1"}},
+		{ID: "B2", Title: "formato", Status: views.ForkCurrent},
+	}
+	e.Current = "B2"
+	press(m, "r")
+	if m.st.confirm != nil || len(f.calls) != 0 {
+		t.Fatalf("r on the current fork must do nothing: %v", f.calls)
+	}
+	send(m, tea.KeyPressMsg{Code: tea.KeyLeft, Text: "left"})
+	if got := m.st.frame(true); !strings.Contains(got, "sqlite") {
+		t.Fatalf("the decided fork does not show its decision:\n%s", got)
+	}
+	send(m, key("r"))
+	if m.st.confirm == nil || !strings.Contains(m.st.frame(false), "Reabrir B1: se borra D1") {
+		t.Fatalf("r must ask first: %v", m.st.confirm)
+	}
+	send(m, key("n"))
+	if len(f.calls) != 0 {
+		t.Fatalf("n ran %v", f.calls)
+	}
+	send(m, key("r"))
+	send(m, key("y"))
+	if len(f.calls) != 1 || !reflect.DeepEqual(f.calls[0], argv) {
+		t.Fatalf("ran %v, want %v", f.calls, argv)
+	}
+}
+
+func TestEngineerPendingProposalBlocksEnter(t *testing.T) {
+	m := testModel(t)
+	m.st.stack = m.st.targetStack("ingeniero", "F7K9")
+	m.st.data.Engineer["F7K9"].Pending = "usar cola para desacoplar"
+	if got := m.st.frame(true); !strings.Contains(got, "usar cola para desacoplar") {
+		t.Fatalf("the waiting proposal is not drawn:\n%s", got)
+	}
+	press(m, "enter")
+	if !strings.Contains(m.st.toast, "hay una propuesta esperando: contestá Seguir debatiendo en el chat") || strings.Contains(m.st.toast, "nxy action") {
+		t.Fatalf("toast %q", m.st.toast)
 	}
 }
 

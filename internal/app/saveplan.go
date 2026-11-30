@@ -106,6 +106,17 @@ func (h Hooks) SavePlan(ctx context.Context, featureID string, r io.Reader) (Sav
 		cnames, checkouts = []string{name}, []string{co}
 	}
 	holds := planHolds(f, len(rs) > 0, checkouts)
+	if f.InWorktree && f.Home != "" {
+		// the feature works in its own worktree: the busy folder is not held nor a clash
+		holds = slices.DeleteFunc(holds, func(co string) bool { return co == f.Home })
+		var ns, cs []string
+		for i, co := range checkouts {
+			if co != f.Home {
+				ns, cs = append(ns, cnames[i]), append(cs, co)
+			}
+		}
+		cnames, checkouts = ns, cs
+	}
 
 	block := func(cs []domain.RepoClash) (SaveResult, error) {
 		_, applied, err := h.mutate(ctx, featureID, func(g *domain.Feature) bool {

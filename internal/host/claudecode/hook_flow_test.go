@@ -209,6 +209,7 @@ func TestQuestionsInputFallsBackToAskingAgain(t *testing.T) {
 	f.Plan.Questions = []domain.Question{{Question: "Cual?", Header: "H", Options: []domain.Option{{Label: "A", Description: "a", Recommended: true}, {Label: "B", Description: "b"}}}}
 	f.Answers = []domain.Answer{{Question: "Cual?", Answer: "A"}}
 	f.Next = domain.Action{Kind: domain.AskQuestions}
+	f.OfferAnswered = true
 	if s := Instruction(f, ""); !strings.Contains(s, `"question":"Cual?"`) {
 		t.Errorf("nothing left should ask again: %s", s)
 	}
@@ -220,6 +221,8 @@ func TestOfferInQuestions(t *testing.T) {
 	f.Next = domain.Action{Kind: domain.AskQuestions}
 	if s := Instruction(f, ""); !strings.Contains(s, "Pasar a engineer") {
 		t.Errorf("offer missing: %s", s)
+	} else if strings.Contains(s, `"question":"Cual?"`) {
+		t.Errorf("offer must come alone: %s", s)
 	}
 	f.OfferAnswered = true
 	if s := Instruction(f, ""); strings.Contains(s, "Pasar a engineer") {
@@ -263,6 +266,7 @@ func TestInstructionPerAction(t *testing.T) {
 
 	f.Plan.Questions = []domain.Question{{Question: "Cual?", Header: "H", Options: []domain.Option{{Label: "A", Description: "a", Recommended: true}, {Label: "B", Description: "b"}}}}
 	f.Next = domain.Action{Kind: domain.AskQuestions}
+	f.OfferAnswered = true
 	if s := Instruction(f, ""); !strings.Contains(s, "verbatim") || !strings.Contains(s, `"question":"Cual?"`) {
 		t.Errorf("AskQuestions: %s", s)
 	}
