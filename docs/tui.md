@@ -41,7 +41,7 @@ En Config, arriba ves las dos capas: **usuario** (`~/.nxy/config.json`) y **repo
 
 ## Qué hacer
 
-Abrila en **otra terminal**. En Claude Code, `/nxy:tui` te muestra el comando exacto (nxy no abre terminales solo). Si `nxy` está en el PATH es:
+En Claude Code, `/nxy:tui` la abre **en un panel al lado** si tu terminal es Windows Terminal, tmux o WezTerm (`nxy tui split` hace lo mismo desde cualquier shell). En otra terminal te muestra el comando exacto para pegar en una segunda terminal. Si `nxy` está en el PATH es:
 
 ```
 nxy tui
@@ -72,7 +72,8 @@ Si los íconos se ven como cuadrados, el tipo de letra de tu terminal no es una 
 | Comando | Qué hace |
 | --- | --- |
 | `nxy tui` | Abre la TUI sobre tus datos |
-| `nxy tui where` | Muestra el comando para pegar en otra terminal (`/nxy:tui` hace lo mismo) |
+| `nxy tui split` | Abre la TUI en un panel al lado (Windows Terminal, tmux, WezTerm); en otra terminal muestra el comando (`/nxy:tui` hace lo mismo) |
+| `nxy tui where` | Muestra el comando para pegar en otra terminal |
 | `nxy tui --demo` | Datos de ejemplo, sin tocar nada |
 | `nxy tui --icons auto\|nerd\|unicode` | Íconos (por defecto `auto`) |
 | `nxy tui --cwd <carpeta>` | Otra carpeta en vez de `CLAUDE_PROJECT_DIR` o la actual |

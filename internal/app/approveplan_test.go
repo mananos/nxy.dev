@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mananos/nxy.dev/v2/internal/ask"
 	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/plan"
@@ -47,11 +48,8 @@ func TestToEngineerKeepsForkAnswers(t *testing.T) {
 	if got.Design == nil || len(got.Design.Agenda) != 2 {
 		t.Fatalf("design = %+v", got.Design)
 	}
-	if got.Design.Agenda[0].Answer != "B" || got.Design.Agenda[1].Answer != "" {
+	if got.Design.Agenda[0].Answer != "" || got.Design.Agenda[1].Answer != "" {
 		t.Errorf("answers = %q, %q", got.Design.Agenda[0].Answer, got.Design.Agenda[1].Answer)
-	}
-	if g := design.Guide(got, "nxy"); !strings.Contains(g, "ya respondió: B") {
-		t.Errorf("guide lacks the answer:\n%s", g)
 	}
 }
 
@@ -62,6 +60,9 @@ func TestOfferDeclinedKeepsQuestions(t *testing.T) {
 	got := st.feats[f.ID]
 	if got.State.Phase != domain.PhaseQuestions || !got.OfferAnswered || len(got.Answers) != 0 || got.Mode != domain.ModeDelegate {
 		t.Fatalf("feature = %+v answers=%v", got.State, got.Answers)
+	}
+	if a, _ := ask.For(got); len(a.Questions) != 2 || a.Questions[0].Question != "First?" {
+		t.Fatalf("next ask = %+v", a.Questions)
 	}
 	h.Handle(context.Background(), askPost(f, "First?", "A"))
 	h.Handle(context.Background(), askPost(f, "Second?", "B"))

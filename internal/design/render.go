@@ -125,7 +125,7 @@ func Proposal(d *domain.Design) string {
 	}
 	p := d.Pending
 	var b strings.Builder
-	fmt.Fprintf(&b, "Decisión D%d (%s): %s\nPor qué: %s", len(d.Decisions)+1, p.Fork, p.Text, p.Why)
+	fmt.Fprintf(&b, "Decisión D%d (%s): %s\nPor qué: %s", NextDecision(d), p.Fork, p.Text, p.Why)
 	if p.Dissent != "" {
 		fmt.Fprintf(&b, "\nClaude mantiene su desacuerdo: %s", p.Dissent)
 	}

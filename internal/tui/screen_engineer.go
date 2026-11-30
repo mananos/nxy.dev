@@ -20,7 +20,26 @@ func (engineerScreen) keys(st *state, r route) []hint {
 	if e := st.data.Engineer[r.key]; e != nil && e.AskID != "" {
 		enter = hint{"enter", "elegir"}
 	}
-	return []hint{{"↑↓", "opción"}, enter, {"h", "cómo es hoy"}, {"c", "qué elegiría Claude"}}
+	h := []hint{{"↑↓", "opción"}, enter, {"h", "cómo es hoy"}, {"c", "qué elegiría Claude"}, {"←→", "bifurcación"}}
+	if e := st.data.Engineer[r.key]; e != nil && len(e.Agenda) > 0 {
+		if i := st.engSel(r, e); len(e.Agenda[i].Reopen.Argv) > 0 {
+			h = append(h, hint{"r", "reabrir"})
+		}
+	}
+	return h
+}
+
+// engSel is the agenda chip the user walked to with ←→; the current fork until they walk.
+func (st *state) engSel(r route, e *views.Engineer) int {
+	if n := st.cur[r.ckey()+"#a"]; n > 0 {
+		return min(n-1, max(len(e.Agenda)-1, 0))
+	}
+	for i, f := range e.Agenda {
+		if f.ID == e.Current {
+			return i
+		}
+	}
+	return 0
 }
 
 // engFlag is a toggle of the screen kept in the cursor map ("#h" today, "#c" Claude's opinion).
@@ -36,7 +55,7 @@ func (st *state) engCursor(r route, e *views.Engineer) int {
 }
 
 // engAgenda is the forks as joined labels, wrapped to w cells.
-func engAgenda(e *views.Engineer, w int) []line {
+func engAgenda(e *views.Engineer, w int, sel int) []line {
 	var out []line
 	var row line
 	for i, f := range e.Agenda {
@@ -50,6 +69,9 @@ func engAgenda(e *views.Engineer, w int) []line {
 		switch f.Status {
 		case views.ForkDecided:
 			chipSeg = L(S(" ✓ "+f.Title+" ", "ch-mute"))
+			if i == sel {
+				chipSeg = accent("✓ " + f.Title)
+			}
 		case views.ForkCurrent:
 			chipSeg = accent("● " + f.Title)
 		default:
@@ -80,7 +102,7 @@ func engDiagram(d views.Diagram, w int) []line {
 	for _, s := range strings.Split(strings.TrimRight(d.Source, "\n"), "\n") {
 		out = append(out, fit(L(T(s, tMu)), w))
 	}
-	msg := "d2 no está: instalalo desde Config"
+	msg := "d2 no está: instalalo desde Config o poné su ruta en NXY_D2_PATH"
 	switch d.Problem {
 	case "error":
 		msg = "el dibujo tiene un error: " + strings.Join(strings.Fields(d.Error), " ")
@@ -110,8 +132,20 @@ func (engineerScreen) view(st *state, r route, w int) ([]line, int) {
 	out := []line{nil}
 	out = append(out, indent(block([]line{l1, l2}, aw, tBg1, 3), 2)...)
 	out = append(out, nil, L("  ", stepper(f.Stage, f.StageDetail)), nil)
-	for _, l := range engAgenda(e, aw) {
+	sel := -1
+	if len(e.Agenda) > 0 {
+		sel = st.engSel(r, e)
+	}
+	for _, l := range engAgenda(e, aw, sel) {
 		out = append(out, L("  ", l))
+	}
+	if sel >= 0 && e.Agenda[sel].Status == views.ForkDecided {
+		s := e.Agenda[sel]
+		txt := s.Choice
+		if len(s.Reopen.Argv) > 0 {
+			txt += " · r reabrir"
+		}
+		out = append(out, L("  ", T(s.ID+" decidida: ", tSb), T(txt, tDone)))
 	}
 	out = append(out, nil)
 
@@ -139,6 +173,12 @@ func (engineerScreen) view(st *state, r route, w int) ([]line, int) {
 		head = append(head, nil)
 		for _, s := range wrap(e.Question, li) {
 			head = append(head, L(T(s, tMu)))
+		}
+	}
+	if e.Pending != "" {
+		head = append(head, nil, L(T("propuesta esperando en el chat:", tSb)))
+		for _, s := range wrap(e.Pending, li) {
+			head = append(head, L(T(s, tDone)))
 		}
 	}
 	left := block(append(head, nil), lwid, tBg1, 3)
@@ -231,6 +271,23 @@ func (engineerScreen) key(st *state, r route, k string) intent {
 		st.setCursor(r, max(cur-1, 0))
 	case "down", "j":
 		st.setCursor(r, min(cur+1, max(len(e.Options)-1, 0)))
+	case "left", "right":
+		if len(e.Agenda) > 0 {
+			i := st.engSel(r, e)
+			if k == "left" {
+				i = max(i-1, 0)
+			} else {
+				i = min(i+1, len(e.Agenda)-1)
+			}
+			st.cur[r.ckey()+"#a"] = i + 1
+		}
+	case "r":
+		if len(e.Agenda) > 0 {
+			if a := e.Agenda[st.engSel(r, e)].Reopen; len(a.Argv) > 0 {
+				return intent{toast: st.runAction(actionReq{label: a.Label, a: a, reloadOnErr: true,
+					done: a.Label + ": Claude lo recibe en tu próximo mensaje"})}
+			}
+		}
 	case "h":
 		st.engToggle(r, "h")
 	case "c":
@@ -238,6 +295,9 @@ func (engineerScreen) key(st *state, r route, k string) intent {
 	case "enter":
 		if cur < len(e.Options) {
 			o := e.Options[cur]
+			if e.Pending != "" {
+				return intent{toast: "hay una propuesta esperando: contestá Seguir debatiendo en el chat"}
+			}
 			if len(o.Action.Argv) == 0 {
 				return intent{toast: "no hay bifurcación abierta para elegir"}
 			}

@@ -38,7 +38,9 @@ func KnownD2Locations(goos, home string, getenv func(string) string) []string {
 	return append(out,
 		filepath.Join(home, ".local", "bin", "d2"),
 		filepath.Join(home, "go", "bin", "d2"),
-		"/usr/local/bin/d2", "/opt/homebrew/bin/d2")
+		"/usr/local/bin/d2", "/opt/homebrew/bin/d2",
+		"/usr/bin/d2", "/home/linuxbrew/.linuxbrew/bin/d2", filepath.Join(home, ".linuxbrew", "bin", "d2"),
+		"/snap/bin/d2", filepath.Join(home, ".nix-profile", "bin", "d2"))
 }
 
 // d2Candidates are the binaries FindD2 tries first: NXY_D2_PATH, PATH names, and on Windows the

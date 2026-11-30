@@ -21,7 +21,7 @@ Una feature te hace preguntas todo el tiempo: aprobar el plan, qué hacer con un
 
 ## Qué significa
 
-La pregunta se contesta en la TUI sólo si nxy la reconoce (mismo texto y mismas opciones que armó él) y viene del hilo principal. Las preguntas que nxy te hace de otra forma se siguen contestando en el chat: guardar una decisión del diseño (`¿guardar la decisión D<n>?`) y cerrar el diseño. Una bifurcación del [modo ingeniero](ingeniero.md) tampoco se contesta en la ventana: `enter` te lleva a la pantalla Ingeniero.
+La pregunta se contesta en la TUI sólo si nxy la reconoce (mismo texto y mismas opciones que armó él) y viene del hilo principal. Las preguntas que nxy te hace de otra forma se siguen contestando en el chat: guardar una decisión del diseño (`¿guardar la decisión D<n>?`) y cerrar el diseño. Una bifurcación del [modo ingeniero](ingeniero.md) tampoco se contesta en la ventana: `enter` te lleva a la pantalla Ingeniero. La oferta **Pasar a engineer** llega sola, en su propia pregunta; si la elegís en la ventana, la TUI te lleva sola a la pantalla Ingeniero de esa feature. Las preguntas del planner llegan en la pregunta siguiente sólo si elegís **Responder acá**.
 
 Si estás mirando el **Plan** de una feature que espera aprobación, la ventana no salta encima: ahí se contesta con `a` (aprueba), `c` (elige **Cambiar**) y `x` (para la feature; pide `y`/`n`: «Termina la feature y suelta la pregunta»). Desde cualquier otra pantalla, `d` abre la ventana con la pregunta de aprobación como cualquier otra.
 

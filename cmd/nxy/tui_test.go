@@ -154,3 +154,42 @@ func TestTuiRealDump(t *testing.T) {
 		}
 	}
 }
+
+func TestTuiSplitArgv(t *testing.T) {
+	launcher := []string{"nxy", "tui"}
+	env := func(m map[string]string) func(string) string {
+		return func(k string) string { return m[k] }
+	}
+	cases := []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{"windows terminal", map[string]string{"WT_SESSION": "x"}, []string{"wt", "-w", "0", "sp", "-V", "-d", "proj", "nxy", "tui"}},
+		{"tmux", map[string]string{"TMUX": "/tmp/t,1,0"}, []string{"tmux", "split-window", "-h", "-c", "proj", "nxy", "tui"}},
+		{"wezterm", map[string]string{"WEZTERM_PANE": "3"}, []string{"wezterm", "cli", "split-pane", "--right", "--cwd", "proj", "--", "nxy", "tui"}},
+		{"other", map[string]string{}, nil},
+	}
+	for _, c := range cases {
+		got := splitArgv(env(c.env), launcher, "proj")
+		if strings.Join(got, "\x00") != strings.Join(c.want, "\x00") {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestTuiSplitFallbackPrintsWhere(t *testing.T) {
+	t.Setenv("NXY_HOME", t.TempDir())
+	for _, k := range []string{"WT_SESSION", "TMUX", "WEZTERM_PANE"} {
+		t.Setenv(k, "")
+	}
+	var out, errb bytes.Buffer
+	ran := false
+	code := tuiSplit(&out, &errb, func([]string) error { ran = true; return nil })
+	if code != 0 || ran {
+		t.Fatalf("code %d ran %v: %s", code, ran, errb.String())
+	}
+	if !strings.Contains(out.String(), "Pegá en una terminal") {
+		t.Fatalf("no where text: %q", out.String())
+	}
+}

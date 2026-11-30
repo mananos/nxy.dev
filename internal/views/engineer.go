@@ -26,6 +26,9 @@ type EngFork struct {
 	Title  string `json:"title"`
 	Status string `json:"status"` // decided|current|pending
 	Choice string `json:"choice"` // what was decided, when decided
+	// Reopen drops the decision and opens the fork again; empty argv when the feature is past the
+	// design (then the plan approval's Cambiar is the way).
+	Reopen Action `json:"reopen"`
 }
 
 // EngOption is one way to resolve the current fork.
@@ -50,7 +53,8 @@ type Engineer struct {
 	Question string        `json:"question"`
 	Options  []EngOption   `json:"options"`
 	Opinion  string        `json:"opinion"`
-	Picked   string        `json:"picked"` // label of the option the user saved with enter; empty when none
-	Today    Diagram       `json:"today"`  // how the code is today
+	Picked   string        `json:"picked"`  // label of the option the user saved with enter; empty when none
+	Pending  string        `json:"pending"` // text of the proposal waiting for the current fork; empty when none
+	Today    Diagram       `json:"today"`   // how the code is today
 	Other    string        `json:"other"`
 }

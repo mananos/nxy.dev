@@ -13,8 +13,8 @@ import (
 
 // runDesign is `nxy design agenda|fork|today|propose|close --feature <id>`: the JSON comes on stdin.
 func runDesign(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	const usage = "usage: nxy design agenda|fork|today|propose|close --feature <id>  (JSON on stdin)"
-	if len(args) == 0 || (args[0] != "agenda" && args[0] != "fork" && args[0] != "today" && args[0] != "propose" && args[0] != "close") {
+	const usage = "usage: nxy design agenda|fork|today|propose|reopen|close --feature <id>  (JSON on stdin)"
+	if len(args) == 0 || (args[0] != "agenda" && args[0] != "fork" && args[0] != "today" && args[0] != "propose" && args[0] != "reopen" && args[0] != "close") {
 		fmt.Fprintln(stderr, usage)
 		return 1
 	}
@@ -45,6 +45,8 @@ func runDesign(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		res, err = h.SaveToday(ctx, *id, stdin)
 	case "propose":
 		res, err = h.ProposeDecision(ctx, *id, stdin)
+	case "reopen":
+		res, err = h.ReopenFromJSON(ctx, *id, stdin)
 	default:
 		res, err = h.ProposeClose(ctx, *id, stdin)
 	}
@@ -59,7 +61,7 @@ func runDesign(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch sub {
-	case "agenda", "fork", "today":
+	case "agenda", "fork", "today", "reopen":
 		fmt.Fprintln(stdout, design.Agenda(res.Feature.Design))
 	case "propose":
 		fmt.Fprintln(stdout, claudecode.ProposalInstruction(res.Feature))

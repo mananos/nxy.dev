@@ -53,7 +53,8 @@
         "argv": [],
         "confirm": "",
         "planned": false
-      }
+      },
+      "opens_engineer": false
     },
     {
       "label": "Cambiar",
@@ -65,7 +66,8 @@
         "argv": [],
         "confirm": "",
         "planned": false
-      }
+      },
+      "opens_engineer": false
     },
     {
       "label": "Ver completo",
@@ -77,7 +79,8 @@
         "argv": [],
         "confirm": "",
         "planned": false
-      }
+      },
+      "opens_engineer": false
     }
   ],
   "rest": []

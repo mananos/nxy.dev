@@ -196,6 +196,13 @@ func TestActionPick(t *testing.T) {
 	}
 }
 
+func TestActionReopenNeedsTheTUINonce(t *testing.T) {
+	t.Setenv(platform.NonceEnv, "")
+	if code, _, errb := runCmd(t, "", "action", "reopen", "--feature", "F", "--fork", "B1"); code != 1 || !strings.Contains(errb, "sólo lo corre la TUI") {
+		t.Fatalf("no nonce: code %d, err %q", code, errb)
+	}
+}
+
 func TestFeatureStopByIDReleasesTheAsk(t *testing.T) {
 	fid, id := seedAsk(t)
 	code, out, errb := runCmd(t, "", "feature", "stop", "--feature", fid)

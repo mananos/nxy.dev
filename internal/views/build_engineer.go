@@ -34,10 +34,10 @@ func BuildEngineer(in EngineerIn) (Engineer, bool) {
 		Feature: Header(in.FeatureIn), Agenda: []EngFork{}, Options: []EngOption{},
 		Today: draw(d.Today), Other: "Otra: escribila en el chat",
 	}
-	choice := map[string]string{}
+	choice, decID := map[string]string{}, map[string]string{}
 	for _, dec := range d.Decisions {
 		if dec.Fork != "" {
-			choice[dec.Fork] = dec.Text
+			choice[dec.Fork], decID[dec.Fork] = dec.Text, dec.ID
 		}
 	}
 	var cur *domain.Fork
@@ -46,6 +46,17 @@ func BuildEngineer(in EngineerIn) (Engineer, bool) {
 		switch fk.Status {
 		case domain.ForkDecided:
 			e.Status, e.Choice = ForkDecided, choice[fk.ID]
+			if in.Feature.State.Phase == domain.PhaseDesigning {
+				what := fk.ID
+				if id := decID[fk.ID]; id != "" {
+					what = id
+				}
+				e.Reopen = Action{
+					ID: "reopen-" + fk.ID, Label: "Reabrir " + fk.ID,
+					Argv:    []string{"nxy", "action", "reopen", "--feature", in.Feature.ID, "--fork", fk.ID},
+					Confirm: "Reabrir " + fk.ID + ": se borra " + what,
+				}
+			}
 		case domain.ForkDelegated:
 			e.Status, e.Choice = ForkDecided, "la decide el planner"
 		default:
@@ -67,6 +78,9 @@ func BuildEngineer(in EngineerIn) (Engineer, bool) {
 	row := waitingRow(in.Feature, in.Waiting, []string{design.ForkQuestion(in.Feature.ID, cur.ID)})
 	if row != nil {
 		out.AskID = row.ID
+	}
+	if d.Pending != nil && d.Pending.Fork == cur.ID {
+		out.Pending = d.Pending.Text
 	}
 	if design.ValidPick(d) {
 		out.Picked = d.Pick.Label

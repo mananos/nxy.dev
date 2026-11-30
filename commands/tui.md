@@ -1,10 +1,10 @@
 ---
-description: Muestra el comando que abre la TUI de nxy en otra terminal
-allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd" tui where:*)
+description: Abre la TUI de nxy en un panel al lado, o muestra el comando para otra terminal
+allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd" tui split:*)
 ---
 
 ```
-!`sh "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd" tui where`
+!`sh "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd" tui split`
 ```
 
-Show the block above to the user verbatim. The TUI needs its own terminal: do not open terminals and do not run it yourself, only tell the user to paste that command in another one.
+Show the block above to the user verbatim. It opened the TUI in a pane beside this one when the terminal can split (Windows Terminal, tmux, WezTerm); otherwise it shows the command to paste in another terminal. Do not open terminals yourself and do not run the TUI.

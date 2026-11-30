@@ -181,8 +181,8 @@ func one(question, header string, opts ...Option) []Question {
 	return []Question{{Question: question, Header: header, Options: opts}}
 }
 
-// questions are the questions of the plan still open: the Engineer offer first, then the
-// unanswered ones, four at most; when none is left they are all asked again.
+// questions are the questions of the plan still open: the Engineer offer alone while it is
+// pending, then the unanswered ones, four at most; when none is left they are all asked again.
 func questions(f domain.Feature) []Question {
 	var qs []Question
 	if f.Plan == nil {
@@ -194,18 +194,18 @@ func questions(f domain.Feature) []Question {
 	}
 	offer := f.Mode != domain.ModeEngineer && !f.OfferAnswered && len(f.Plan.Questions) > 0
 	if offer {
-		qs = append(qs, Question{
+		return []Question{{
 			Question: design.OfferQuestion(f.ID),
 			Header:   "Engineer",
 			Options: []Option{
 				{Label: design.LabelToEngineer, Description: "Decidirlas con Claude, bifurcación por bifurcación, antes de planificar"},
 				{Label: design.LabelAnswerHere, Description: "Contestar las preguntas acá"},
 			},
-		})
+		}}
 	}
-	qs = append(qs, pending(f.Plan.Questions, answered, 4-len(qs))...)
-	if len(qs) == 0 || (offer && len(qs) == 1) { // nothing left unanswered: ask them all again
-		qs = append(qs, pending(f.Plan.Questions, nil, 4-len(qs))...)
+	qs = append(qs, pending(f.Plan.Questions, answered, 4)...)
+	if len(qs) == 0 { // nothing left unanswered: ask them all again
+		qs = append(qs, pending(f.Plan.Questions, nil, 4)...)
 	}
 	return qs
 }
@@ -229,7 +229,7 @@ func pending(all []domain.Question, answered map[string]bool, max int) []Questio
 func DesignProposal(f domain.Feature) Ask {
 	n := 1
 	if f.Design != nil {
-		n = len(f.Design.Decisions) + 1
+		n = design.NextDecision(f.Design)
 	}
 	return Ask{
 		Kind:      KindDesignProposal,

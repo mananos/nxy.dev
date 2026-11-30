@@ -49,6 +49,17 @@ func DecodeAgenda(r io.Reader) ([]string, error) {
 	return a.Forks, nil
 }
 
+// DecodeReopen reads {"fork": "B1"}.
+func DecodeReopen(r io.Reader) (string, error) {
+	var in struct {
+		Fork string `json:"fork"`
+	}
+	if err := decodeStrict(r, "reopen", &in); err != nil {
+		return "", err
+	}
+	return in.Fork, nil
+}
+
 // DecodeProposal reads one proposed decision.
 func DecodeProposal(r io.Reader) (ProposalInput, error) {
 	var p ProposalInput
@@ -326,12 +337,8 @@ func Approve(d *domain.Design) (domain.Decision, bool) {
 	if d.Pending == nil {
 		return domain.Decision{}, false
 	}
-	ids := make([]string, 0, len(d.Decisions))
-	for _, x := range d.Decisions {
-		ids = append(ids, x.ID)
-	}
 	dec := *d.Pending
-	dec.ID = "D" + strconv.Itoa(nextNum(ids, "D"))
+	dec.ID = "D" + strconv.Itoa(NextDecision(d))
 	d.Decisions = append(d.Decisions, dec)
 	d.Pending = nil
 	if f := findFork(d, dec.Fork); f != nil {
@@ -346,6 +353,52 @@ func Approve(d *domain.Design) (domain.Decision, bool) {
 	return dec, true
 }
 
+// NextDecision is the number of the next saved decision: it skips the ones dropped by a reopen.
+func NextDecision(d *domain.Design) int {
+	ids := make([]string, 0, len(d.Decisions)+len(d.Reopened))
+	for _, x := range d.Decisions {
+		ids = append(ids, x.ID)
+	}
+	for _, r := range d.Reopened {
+		ids = append(ids, r.Decision)
+	}
+	return nextNum(ids, "D")
+}
+
+// Reopen drops the decision of a decided fork while designing: the fork is open and the current one again.
+func Reopen(d *domain.Design, fork string) []domain.Problem {
+	bad := func(where, msg string) []domain.Problem { return []domain.Problem{{Where: where, Msg: msg}} }
+	switch {
+	case d.Closed:
+		return bad("fork", "the design is closed: change it with Cambiar when approving the plan")
+	case d.Pending != nil || d.Close != nil:
+		return bad("fork", "there is a proposal or close waiting for the user's answer")
+	}
+	f := findFork(d, fork)
+	if f == nil {
+		return bad("fork", fmt.Sprintf("%q is not in the agenda", fork))
+	}
+	if f.Status != domain.ForkDecided {
+		return bad("fork", fmt.Sprintf("%s is %s, not decided", f.ID, f.Status))
+	}
+	kept := d.Decisions[:0:0]
+	dropped := ""
+	for _, x := range d.Decisions {
+		if x.Fork == fork {
+			dropped = x.ID
+		} else {
+			kept = append(kept, x)
+		}
+	}
+	d.Decisions = kept
+	f.Status = domain.ForkOpen
+	f.Answer = ""
+	d.Current = fork
+	d.Pick = nil
+	d.Reopened = append(d.Reopened, domain.ForkReopen{Fork: fork, Decision: dropped})
+	return nil
+}
+
 // SetPick keeps the option the user chose in the TUI for the current open fork; another call
 // replaces it.
 func SetPick(d *domain.Design, fork, label string) []domain.Problem {
@@ -356,6 +409,9 @@ func SetPick(d *domain.Design, fork, label string) []domain.Problem {
 	case f.Status != domain.ForkOpen:
 		return []domain.Problem{{Where: "fork", Msg: fmt.Sprintf("%s is already %s", f.ID, f.Status)}}
 	}
+	if d.Pending != nil && d.Pending.Fork == fork {
+		return []domain.Problem{{Where: "pending", Msg: "hay una propuesta esperando: contestá Seguir debatiendo en el chat"}}
+	}
 	labels := make([]string, 0, len(f.Options))
 	found := false
 	for _, o := range f.Options {
@@ -365,6 +421,7 @@ func SetPick(d *domain.Design, fork, label string) []domain.Problem {
 	if !found {
 		return []domain.Problem{{Where: "option", Msg: fmt.Sprintf("%q is not an option of %s", label, fork)}}
 	}
+	f.Answer = ""
 	d.Pick = &domain.ForkPick{Fork: fork, Label: label, Options: labels}
 	return nil
 }

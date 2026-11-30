@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mananos/nxy.dev/v2/internal/ask"
 	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
@@ -270,6 +271,35 @@ func TestForkPickDroppedWhenOptionsChange(t *testing.T) {
 	}
 }
 
+func TestForkPickOverridesOfferAnswer(t *testing.T) {
+	h, st, id := forkWithOptions(t, "En memoria", "En disco")
+	ctx := context.Background()
+	st.feats[id].Design.Agenda[0].Answer = "En memoria"
+	if _, err := h.PickFork(ctx, id, "B1", "En disco"); err != nil {
+		t.Fatal(err)
+	}
+	if a := st.feats[id].Design.Agenda[0].Answer; a != "" {
+		t.Errorf("answer kept: %q", a)
+	}
+	r := h.Handle(ctx, prompt("seguí"))
+	if strings.Contains(r.Context, "El usuario ya respondió") || !strings.Contains(r.Context, "En disco") {
+		t.Errorf("context = %q", r.Context)
+	}
+}
+
+func TestForkPickRefusedWithPendingProposal(t *testing.T) {
+	h, st, id := forkWithOptions(t, "En memoria", "En disco")
+	ctx := context.Background()
+	design.Propose(st.feats[id].Design, design.ProposalInput{Fork: "B1", Text: "t", Why: "w", Scope: domain.ScopeTask})
+	res, err := h.PickFork(ctx, id, "B1", "En disco")
+	if err != nil || len(res.Problems) == 0 {
+		t.Fatalf("pick accepted with a proposal waiting: %+v %v", res, err)
+	}
+	if st.feats[id].Design.Pick != nil {
+		t.Errorf("pick = %+v", st.feats[id].Design.Pick)
+	}
+}
+
 func TestDecideCommandCoversPick(t *testing.T) {
 	for _, c := range []string{
 		`nxy action decide --ask X --answer Y`,
@@ -288,6 +318,71 @@ func TestDecideCommandCoversPick(t *testing.T) {
 		Command: `nxy action pick --feature F --fork B1 --option A`})
 	if r.Deny == "" {
 		t.Errorf("pick by the model allowed: %+v", r)
+	}
+}
+
+func decidedFork(t *testing.T) (Hooks, *memStore, string) {
+	t.Helper()
+	h, st, id := forkWithOptions(t, "En memoria", "En disco")
+	d := st.feats[id].Design
+	design.Propose(d, design.ProposalInput{Fork: "B1", Text: "t", Why: "w", Scope: domain.ScopeTask})
+	design.Approve(d)
+	return h, st, id
+}
+
+func TestReopenToldNextTurn(t *testing.T) {
+	h, st, id := decidedFork(t)
+	ctx := context.Background()
+	res, err := h.ReopenFork(ctx, id, "B1")
+	if err != nil || len(res.Problems) > 0 {
+		t.Fatalf("reopen: %+v %v", res, err)
+	}
+	d := st.feats[id].Design
+	if len(d.Decisions) != 0 || d.Agenda[0].Status != domain.ForkOpen || d.Current != "B1" {
+		t.Fatalf("design: %+v", d)
+	}
+	r := h.Handle(ctx, prompt("seguí"))
+	if !strings.Contains(r.Context, "B1") || !strings.Contains(r.Context, "D1") {
+		t.Fatalf("context = %q", r.Context)
+	}
+	if r := h.Handle(ctx, prompt("otra vez")); strings.Contains(r.Context, "reopened") || strings.Contains(r.Context, "D1 dropped") {
+		t.Errorf("told twice: %q", r.Context)
+	}
+	if res, err := h.ReopenFork(ctx, id, "B1"); err != nil || len(res.Problems) == 0 {
+		t.Fatalf("open fork reopened: %+v %v", res, err)
+	}
+}
+
+func TestProposeNumberAfterReopen(t *testing.T) {
+	h, st, id := decidedFork(t)
+	ctx := context.Background()
+	if _, err := h.ReopenFork(ctx, id, "B1"); err != nil {
+		t.Fatal(err)
+	}
+	design.Propose(st.feats[id].Design, design.ProposalInput{Fork: "B1", Text: "t", Why: "w", Scope: domain.ScopeTask})
+	f := st.feats[id]
+	q := design.ProposeQuestion(id, design.NextDecision(f.Design))
+	if got := ask.DesignProposal(f).Questions[0].Question; got != q {
+		t.Fatalf("question %q, want %q", got, q)
+	}
+	r := answer(h, q, design.LabelSave)
+	if !strings.Contains(r.Context, "saved") {
+		t.Fatalf("context = %q", r.Context)
+	}
+	if ds := st.feats[id].Design.Decisions; len(ds) != 1 || ds[0].ID != "D2" {
+		t.Fatalf("decisions: %+v", ds)
+	}
+}
+
+func TestDecideCommandCoversReopen(t *testing.T) {
+	if !decideCommand.MatchString(`"/opt/nxy/nxy" action reopen --feature F --fork B1`) {
+		t.Error("reopen not matched")
+	}
+	h, _, _ := engineerFeature(t)
+	r := h.Handle(context.Background(), HookEvent{Name: "PreToolUse", Tool: "Bash", HasCommand: true, ProjectDir: "/p", Cwd: "/p",
+		Command: `nxy action reopen --feature F --fork B1`})
+	if r.Deny == "" {
+		t.Errorf("reopen by the model allowed: %+v", r)
 	}
 }
 
