@@ -132,19 +132,33 @@ func runTui(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 // splitArgv is the command that opens launcher in a pane beside the current one, by the terminal
 // the env says; nil when the terminal cannot split.
-func splitArgv(getenv func(string) string, launcher []string, dir string) []string {
+func splitArgv(goos string, getenv func(string) string, launcher []string, dir string) []string {
 	var head []string
 	switch {
-	case getenv("WT_SESSION") != "":
-		head = []string{"wt", "-w", "0", "sp", "-V", "-d", dir}
 	case getenv("TMUX") != "":
 		head = []string{"tmux", "split-window", "-h", "-c", dir}
 	case getenv("WEZTERM_PANE") != "":
 		head = []string{"wezterm", "cli", "split-pane", "--right", "--cwd", dir, "--"}
+	case goos == "windows" && getenv("WT_SESSION") != "":
+		// wt takes an unescaped ; as a subcommand separator
+		esc := func(s string) string { return strings.ReplaceAll(s, ";", `\;`) }
+		head = []string{"wt", "-w", "0", "sp", "-V", "-d", esc(dir)}
+		for _, a := range launcher {
+			head = append(head, esc(a))
+		}
+		return head
 	default:
 		return nil
 	}
 	return append(head, launcher...)
+}
+
+// splitLauncher is the command the pane runs: always the stable shim by absolute path.
+func splitLauncher(goos, shim string) []string {
+	if goos == "windows" {
+		return []string{"cmd", "/c", shim, "tui"}
+	}
+	return []string{"sh", shim, "tui"}
 }
 
 // startDetached starts argv without waiting for it.
@@ -167,16 +181,12 @@ func tuiSplit(stdout, stderr io.Writer, start func([]string) error) int {
 		fmt.Fprintf(stderr, "nxy tui split: %v\n", err)
 		return 1
 	}
-	launcher := []string{"nxy", "tui"}
-	if nxyOnPath() == "" {
-		shim := filepath.ToSlash(stableShimPath(u))
-		if runtime.GOOS == "windows" {
-			launcher = []string{shim, "tui"}
-		} else {
-			launcher = []string{"sh", shim, "tui"}
-		}
+	shim, err := filepath.Abs(stableShimPath(u))
+	if err != nil {
+		fmt.Fprintf(stderr, "nxy tui split: %v\n", err)
+		return 1
 	}
-	argv := splitArgv(os.Getenv, launcher, resolveCwd(setupArgs{}))
+	argv := splitArgv(runtime.GOOS, os.Getenv, splitLauncher(runtime.GOOS, filepath.FromSlash(shim)), resolveCwd(setupArgs{}))
 	if argv == nil {
 		return tuiWhere(stdout, stderr)
 	}

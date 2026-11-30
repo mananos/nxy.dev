@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -156,25 +157,147 @@ func TestTuiRealDump(t *testing.T) {
 }
 
 func TestTuiSplitArgv(t *testing.T) {
-	launcher := []string{"nxy", "tui"}
 	env := func(m map[string]string) func(string) string {
 		return func(k string) string { return m[k] }
 	}
+	dir := "/my proj;x"
 	cases := []struct {
-		name string
-		env  map[string]string
-		want []string
+		name   string
+		goos   string
+		env    map[string]string
+		launch []string
+		want   []string
 	}{
-		{"windows terminal", map[string]string{"WT_SESSION": "x"}, []string{"wt", "-w", "0", "sp", "-V", "-d", "proj", "nxy", "tui"}},
-		{"tmux", map[string]string{"TMUX": "/tmp/t,1,0"}, []string{"tmux", "split-window", "-h", "-c", "proj", "nxy", "tui"}},
-		{"wezterm", map[string]string{"WEZTERM_PANE": "3"}, []string{"wezterm", "cli", "split-pane", "--right", "--cwd", "proj", "--", "nxy", "tui"}},
-		{"other", map[string]string{}, nil},
+		{"wt windows", "windows", map[string]string{"WT_SESSION": "x"},
+			[]string{"cmd", "/c", `C:\Users\A B\.nxy\bin\nxy.cmd`, "tui"},
+			[]string{"wt", "-w", "0", "sp", "-V", "-d", `/my proj\;x`, "cmd", "/c", `C:\Users\A B\.nxy\bin\nxy.cmd`, "tui"}},
+		{"wt linux falls back", "linux", map[string]string{"WT_SESSION": "x"}, []string{"sh", "/a b/nxy.cmd", "tui"}, nil},
+		{"tmux linux", "linux", map[string]string{"TMUX": "/tmp/t,1,0"},
+			[]string{"sh", "/home/a b/.nxy/bin/nxy.cmd", "tui"},
+			[]string{"tmux", "split-window", "-h", "-c", dir, "sh", "/home/a b/.nxy/bin/nxy.cmd", "tui"}},
+		{"tmux windows", "windows", map[string]string{"TMUX": "x"},
+			[]string{"cmd", "/c", `C:\a b\nxy.cmd`, "tui"},
+			[]string{"tmux", "split-window", "-h", "-c", dir, "cmd", "/c", `C:\a b\nxy.cmd`, "tui"}},
+		{"wezterm linux", "linux", map[string]string{"WEZTERM_PANE": "3"},
+			[]string{"sh", "/a b/nxy.cmd", "tui"},
+			[]string{"wezterm", "cli", "split-pane", "--right", "--cwd", dir, "--", "sh", "/a b/nxy.cmd", "tui"}},
+		{"wezterm windows", "windows", map[string]string{"WEZTERM_PANE": "3"},
+			[]string{"cmd", "/c", `C:\a b\nxy.cmd`, "tui"},
+			[]string{"wezterm", "cli", "split-pane", "--right", "--cwd", dir, "--", "cmd", "/c", `C:\a b\nxy.cmd`, "tui"}},
+		{"tmux beats wezterm and wt", "windows", map[string]string{"TMUX": "x", "WEZTERM_PANE": "1", "WT_SESSION": "y"},
+			[]string{"l"}, []string{"tmux", "split-window", "-h", "-c", dir, "l"}},
+		{"wezterm beats wt", "windows", map[string]string{"WEZTERM_PANE": "1", "WT_SESSION": "y"},
+			[]string{"l"}, []string{"wezterm", "cli", "split-pane", "--right", "--cwd", dir, "--", "l"}},
+		{"other", "linux", map[string]string{}, []string{"l"}, nil},
 	}
 	for _, c := range cases {
-		got := splitArgv(env(c.env), launcher, "proj")
+		got := splitArgv(c.goos, env(c.env), c.launch, dir)
 		if strings.Join(got, "\x00") != strings.Join(c.want, "\x00") {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestTuiSplitLauncher(t *testing.T) {
+	win := splitLauncher("windows", `C:\Users\A B\.nxy\bin\nxy.cmd`)
+	if strings.Join(win, "\x00") != strings.Join([]string{"cmd", "/c", `C:\Users\A B\.nxy\bin\nxy.cmd`, "tui"}, "\x00") {
+		t.Errorf("windows: %q", win)
+	}
+	for _, goos := range []string{"linux", "darwin"} {
+		got := splitLauncher(goos, "/home/a b/.nxy/bin/nxy.cmd")
+		if strings.Join(got, "\x00") != "sh\x00/home/a b/.nxy/bin/nxy.cmd\x00tui" {
+			t.Errorf("%s: %q", goos, got)
+		}
+	}
+}
+
+func TestTuiSplitLauncherRunsShim(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "dir con espacios")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NXY_HOME", root)
+	if err := ensureStableShim(root); err != nil {
+		t.Fatal(err)
+	}
+	shim := stableShimPath(root)
+	outFile := filepath.Join(root, "args.txt")
+	var fake, script string
+	if runtime.GOOS == "windows" {
+		fake = filepath.Join(root, "fake nxy.cmd")
+		script = "@echo off\r\necho %*> \"" + outFile + "\"\r\n"
+	} else {
+		fake = filepath.Join(root, "fake nxy")
+		script = "#!/bin/sh\necho \"$@\" > '" + outFile + "'\n"
+	}
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NXY_BIN", fake)
+	argv := splitLauncher(runtime.GOOS, shim)
+	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%q: %v: %s", argv, err, out)
+	}
+	got, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatalf("the fake binary did not run: %v (%s)", err, out)
+	}
+	if strings.TrimSpace(string(got)) != "tui" {
+		t.Errorf("args = %q, want tui", got)
+	}
+}
+
+func TestTuiSplitUsesShimEvenWithNxyOnPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("NXY_HOME", home)
+	for _, k := range []string{"WT_SESSION", "WEZTERM_PANE"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("TMUX", "x")
+	old := nxyOnPath
+	t.Cleanup(func() { nxyOnPath = old })
+	nxyOnPath = func() string { return "/x/nxy" }
+	var got []string
+	var out, errb bytes.Buffer
+	if code := tuiSplit(&out, &errb, func(a []string) error { got = a; return nil }); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	shim := filepath.Join(home, "bin", "nxy.cmd")
+	want := []string{"sh", shim, "tui"}
+	if runtime.GOOS == "windows" {
+		want = []string{"cmd", "/c", shim, "tui"}
+	}
+	if len(got) < len(want) || strings.Join(got[len(got)-len(want):], "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("argv %q does not end with %q", got, want)
+	}
+}
+
+func TestTuiSplitRelativeNxyHomeBecomesAbsolute(t *testing.T) {
+	tmp := t.TempDir()
+	t.Chdir(tmp)
+	if err := os.MkdirAll(filepath.Join(tmp, "rel", "dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NXY_HOME", filepath.Join("rel", "dir"))
+	for _, k := range []string{"WT_SESSION", "WEZTERM_PANE"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("TMUX", "x")
+	var got []string
+	var out, errb bytes.Buffer
+	if code := tuiSplit(&out, &errb, func(a []string) error { got = a; return nil }); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	if len(got) < 2 {
+		t.Fatalf("argv %q too short", got)
+	}
+	shim := got[len(got)-2]
+	if !filepath.IsAbs(shim) {
+		t.Errorf("shim path %q is not absolute", shim)
+	}
+	if !strings.HasSuffix(shim, filepath.Join("rel", "dir", "bin", "nxy.cmd")) {
+		t.Errorf("shim path %q does not point into NXY_HOME", shim)
 	}
 }
 
@@ -182,6 +305,9 @@ func TestTuiSplitFallbackPrintsWhere(t *testing.T) {
 	t.Setenv("NXY_HOME", t.TempDir())
 	for _, k := range []string{"WT_SESSION", "TMUX", "WEZTERM_PANE"} {
 		t.Setenv(k, "")
+	}
+	if runtime.GOOS != "windows" {
+		t.Setenv("WT_SESSION", "x")
 	}
 	var out, errb bytes.Buffer
 	ran := false

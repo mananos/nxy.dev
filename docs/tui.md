@@ -41,7 +41,7 @@ En Config, arriba ves las dos capas: **usuario** (`~/.nxy/config.json`) y **repo
 
 ## Qué hacer
 
-En Claude Code, `/nxy:tui` la abre **en un panel al lado** si tu terminal es Windows Terminal, tmux o WezTerm (`nxy tui split` hace lo mismo desde cualquier shell). En otra terminal te muestra el comando exacto para pegar en una segunda terminal. Si `nxy` está en el PATH es:
+En Claude Code, `/nxy:tui` la abre **en un panel al lado** si tu terminal es tmux, WezTerm o Windows Terminal (`nxy tui split` hace lo mismo desde cualquier shell). Si hay más de una, gana tmux, después WezTerm y después Windows Terminal. El panel corre siempre el lanzador de nxy por su ruta completa, aunque `nxy` esté en el PATH. En Linux dentro de Windows Terminal (WSL) no abre el panel: muestra el comando. En otra terminal te muestra el comando exacto para pegar en una segunda terminal. Si `nxy` está en el PATH es:
 
 ```
 nxy tui
@@ -72,7 +72,7 @@ Si los íconos se ven como cuadrados, el tipo de letra de tu terminal no es una 
 | Comando | Qué hace |
 | --- | --- |
 | `nxy tui` | Abre la TUI sobre tus datos |
-| `nxy tui split` | Abre la TUI en un panel al lado (Windows Terminal, tmux, WezTerm); en otra terminal muestra el comando (`/nxy:tui` hace lo mismo) |
+| `nxy tui split` | Abre la TUI en un panel al lado (tmux, WezTerm, Windows Terminal; en ese orden), con el lanzador de nxy; en otra terminal, o en Linux dentro de Windows Terminal, muestra el comando (`/nxy:tui` hace lo mismo) |
 | `nxy tui where` | Muestra el comando para pegar en otra terminal |
 | `nxy tui --demo` | Datos de ejemplo, sin tocar nada |
 | `nxy tui --icons auto\|nerd\|unicode` | Íconos (por defecto `auto`) |
