@@ -225,6 +225,76 @@ func TestViewSourcePlanFileEngineer(t *testing.T) {
 	}
 }
 
+func TestViewSourcePlanDoneOnlyFiles(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "userdir"))
+	t.Setenv("USERPROFILE", filepath.Join(root, "userdir"))
+	t.Setenv("NXY_HOME", filepath.Join(root, "nxyhome"))
+	t.Setenv("CLAUDE_PROJECT_DIR", filepath.Join(root, "app"))
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	repo := filepath.Join(root, "app")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	clk := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
+	st, err := sqlite.Open(ctx, filepath.Join(root, "nxy.db"), func() time.Time { return clk })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	plan := &domain.Plan{
+		Title:    "Foo devuelve 2",
+		Criteria: []domain.Criterion{{ID: "R1", Text: "Foo devuelve 2", Test: domain.TestTDD}},
+		Batches: []domain.Batch{{
+			N: 1, Title: "Foo", Covers: []string{"R1"}, Risk: domain.RiskLow,
+			Change: []domain.Change{{At: "src/foo.go:4", What: "devuelve 2"}, {At: "src/new.go (new)", What: "nuevo"}},
+			Test:   domain.BatchTest{Kind: domain.BatchTestNew, Name: "TestFoo", Accept: "go test ./src/"},
+		}},
+	}
+	id, err := st.CreateFeature(ctx, domain.Feature{
+		Repo: platform.RepoKey(repo), ProjectDir: repo, Home: "ck", Request: "foo", PlanRev: 1, Plan: plan,
+		State: domain.State{Phase: domain.PhaseDone, Batch: 1, Batches: 1, Steps: []domain.Step{{N: 1, Status: domain.StepGreen}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := viewTools
+	t.Cleanup(func() { viewTools = old })
+	calls := 0
+	viewTools = viewToolset{
+		Indexed: func(string) bool { calls++; return true },
+		Affected: func(context.Context, string, []string) ([]string, bool) {
+			calls++
+			return []string{"src/foo_test.go"}, true
+		},
+		RgFound: func() bool { calls++; return true },
+		Grep: func(context.Context, string, string) []tools.RgRow {
+			calls++
+			return []tools.RgRow{{Path: "src/bar.go", Line: 7}}
+		},
+		FindD2:   func() (string, string, bool) { return "", "", false },
+		RenderD2: func(context.Context, string, string) ([]string, error) { return nil, errors.New("no d2") },
+	}
+	src := newViewSource(st, os.Getenv, repo, func() time.Time { return clk }, time.UTC)
+	defer src.Close()
+	p, ok, err := src.Plan(ctx, id)
+	if err != nil || !ok {
+		t.Fatalf("plan: %v %v", ok, err)
+	}
+	if calls != 0 {
+		t.Fatalf("a done plan must not probe: %d calls", calls)
+	}
+	if p.Impact.Source != "none" || len(p.Impact.Files) != 2 {
+		t.Fatalf("impact %+v", p.Impact)
+	}
+	for _, f := range p.Impact.Files {
+		if len(f.Tests) != 0 || len(f.ImportedBy) != 0 {
+			t.Fatalf("only files: %+v", f)
+		}
+	}
+}
+
 func TestD2CacheCachesFailure(t *testing.T) {
 	old := viewTools
 	t.Cleanup(func() { viewTools = old })

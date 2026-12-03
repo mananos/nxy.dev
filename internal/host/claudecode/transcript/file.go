@@ -40,6 +40,8 @@ type FileOpts struct {
 	AgentID *string
 	// Since drops lines older than this epoch ms; 0 keeps everything.
 	Since int64
+	// Until drops lines newer than this epoch ms; 0 keeps everything.
+	Until int64
 	// Seen is shared between the files of a session; nil means a private set.
 	Seen *UUIDSet
 }
@@ -206,6 +208,9 @@ func ParseFile(path string, data []byte, ok bool, opts FileOpts) FileResult {
 		if jscompat.Truthy(jscompat.Get(e, "timestamp")) {
 			if ts, valid := jscompat.ParseDate(jscompat.Get(e, "timestamp")); valid {
 				if opts.Since != 0 && ts < opts.Since {
+					continue
+				}
+				if opts.Until != 0 && ts > opts.Until {
 					continue
 				}
 				if res.FirstTs == nil {

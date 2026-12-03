@@ -14,7 +14,7 @@ import (
 // still there. A missing port, agent id or active feature records nothing; the write error is
 // dropped: it never blocks the subagent.
 func (h Hooks) recordAgentRun(ctx context.Context, ev HookEvent) {
-	if ev.AgentID == "" || h.AgentFiles == nil || h.Runs == nil {
+	if ev.AgentID == "" || ev.AgentType == "" || h.AgentFiles == nil || h.Runs == nil {
 		return
 	}
 	f, ok := h.featureFor(ctx, ev)
@@ -53,6 +53,9 @@ func (h Hooks) recordAgentRun(ctx context.Context, ev HookEvent) {
 		_, effort, _ = h.Roles.Role(dir, role)
 	}
 	fin := b.Finish()
+	if fin.Calls == 0 {
+		return
+	}
 	now := h.now().UnixMilli()
 	start, end := now, now
 	if res.FirstTs != nil {

@@ -28,6 +28,56 @@ func TestSessionsOfFeature(t *testing.T) {
 	}
 }
 
+func TestSessionsOfFeatureKeepsOldLinks(t *testing.T) {
+	s, clock := newMem(t)
+	if err := s.StartSession(ctx, Session{ID: "s", StartedAt: 100}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"F1", "F2"} {
+		if err := s.LinkFeature(ctx, "s", f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"F1", "F2"} {
+		got, err := s.SessionsOfFeature(ctx, f)
+		if err != nil || len(got) != 1 || got[0].ID != "s" || got[0].FeatureID != "F2" {
+			t.Fatalf("%s = %+v %v", f, got, err)
+		}
+	}
+	if x, _, _ := s.Session(ctx, "s"); x.FeatureID != "F2" {
+		t.Errorf("current link = %q", x.FeatureID)
+	}
+	if live, err := s.OtherLive(ctx, "F1", "x"); err != nil || live {
+		t.Errorf("OtherLive(F1) = %v %v", live, err)
+	}
+	*clock = clock.Add(8 * 24 * time.Hour)
+	if n, err := s.PruneSessions(ctx, clock.Add(-7*24*time.Hour)); err != nil || n != 1 {
+		t.Fatalf("prune %d %v", n, err)
+	}
+	var pairs int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_features`).Scan(&pairs); err != nil || pairs != 0 {
+		t.Errorf("pairs left %d %v", pairs, err)
+	}
+}
+
+func TestMigrate18To19CopiesSessionLinks(t *testing.T) {
+	path := dbPath(t)
+	migs, _ := embeddedMigrations()
+	s, err := openWith(ctx, path, time.Now, migs[:18])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO sessions (session_id, started_at, feature_id, updated_at) VALUES ('s1',1,'F1',5),('s2',2,'',5)`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s2 := mustOpen(t, path)
+	got, err := s2.SessionsOfFeature(ctx, "F1")
+	if err != nil || len(got) != 1 || got[0].ID != "s1" {
+		t.Fatalf("after migration = %+v %v", got, err)
+	}
+}
+
 func TestSessionOnceOnlyFlags(t *testing.T) {
 	s, _ := newMem(t)
 	if err := s.StartSession(ctx, Session{ID: "s1", Folder: "/w/proj", Source: "startup", NotesPending: true}); err != nil {

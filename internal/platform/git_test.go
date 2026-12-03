@@ -150,6 +150,22 @@ func TestGitFileAt(t *testing.T) {
 	}
 }
 
+func TestGitFileExists(t *testing.T) {
+	d := gitRepo(t)
+	ctx := context.Background()
+	ok, err := GitFileExists(ctx, d, "HEAD", "sub/b.txt")
+	if err != nil || !ok {
+		t.Fatalf("present: %v %v", ok, err)
+	}
+	ok, err = GitFileExists(ctx, d, "HEAD", "nope.txt")
+	if err != nil || ok {
+		t.Fatalf("absent: %v %v", ok, err)
+	}
+	if _, err := GitFileExists(ctx, d, "no-such-rev", "a.txt"); err == nil {
+		t.Fatal("bad rev must be an error")
+	}
+}
+
 func TestGitChangedAndFiles(t *testing.T) {
 	d := gitRepo(t)
 	base := GitHead(d)

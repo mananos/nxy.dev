@@ -166,17 +166,26 @@ func GitChanged(ctx context.Context, dir, base string) ([]string, error) {
 	return res, nil
 }
 
+// GitFileExists says whether path exists at rev without reading the blob. err is for a bad
+// revision or a failing git.
+func GitFileExists(ctx context.Context, dir, rev, path string) (bool, error) {
+	if _, err := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}"); err != nil {
+		return false, fmt.Errorf("git: no encontré la revisión %q", rev)
+	}
+	if _, err := gitOut(ctx, dir, "cat-file", "-e", rev+":"+filepath.ToSlash(path)); err != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
 // GitFileAt reads path (relative to the repo root, forward slashes) as it is at rev. exists is false
 // when the revision has no such file; err is for a bad revision or a failing git.
 func GitFileAt(ctx context.Context, dir, rev, path string) (content string, exists bool, err error) {
-	if _, err := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}"); err != nil {
-		return "", false, fmt.Errorf("git: no encontré la revisión %q", rev)
+	ok, err := GitFileExists(ctx, dir, rev, path)
+	if err != nil || !ok {
+		return "", false, err
 	}
-	spec := rev + ":" + filepath.ToSlash(path)
-	if _, err := gitOut(ctx, dir, "cat-file", "-e", spec); err != nil {
-		return "", false, nil
-	}
-	out, err := gitOut(ctx, dir, "cat-file", "blob", spec)
+	out, err := gitOut(ctx, dir, "cat-file", "blob", rev+":"+filepath.ToSlash(path))
 	if err != nil {
 		return "", false, err
 	}
