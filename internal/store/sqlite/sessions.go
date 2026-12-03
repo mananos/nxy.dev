@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/memory"
@@ -28,6 +29,14 @@ type Session struct {
 
 const sessionCols = `session_id, folder, source, started_at, notes_pending, recommended_note, note_id,
 	stop_asked, last_edit_at, read_hint_at, ended_at, end_reason, feature_id`
+
+func qualified(cols, prefix string) string {
+	parts := strings.Split(cols, ",")
+	for i, p := range parts {
+		parts[i] = prefix + strings.TrimSpace(p)
+	}
+	return strings.Join(parts, ", ")
+}
 
 func scanSession(r interface{ Scan(...any) error }) (Session, error) {
 	var s Session
@@ -66,15 +75,28 @@ func (s *Store) StartSession(ctx context.Context, x Session) error {
 // LinkFeature ties the session to the feature it works on, creating the row if needed.
 func (s *Store) LinkFeature(ctx context.Context, sessionID, featureID string) error {
 	now := s.nowMs()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (session_id, started_at, feature_id, updated_at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions (session_id, started_at, feature_id, updated_at)
 		VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET feature_id=excluded.feature_id,
-		updated_at=excluded.updated_at`, sessionID, now, featureID, now)
-	return err
+		updated_at=excluded.updated_at`, sessionID, now, featureID, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO session_features (session_id, feature_id, linked_at)
+		VALUES (?,?,?)`, sessionID, featureID, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SessionsOfFeature lists the sessions linked to the feature, oldest start first.
 func (s *Store) SessionsOfFeature(ctx context.Context, featureID string) ([]Session, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE feature_id=? ORDER BY started_at, session_id`, featureID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+qualified(sessionCols, "sessions.")+` FROM sessions
+		JOIN session_features sf ON sf.session_id=sessions.session_id WHERE sf.feature_id=?
+		ORDER BY sessions.started_at, sessions.session_id`, featureID)
 	if err != nil {
 		return nil, err
 	}
@@ -185,5 +207,9 @@ func (s *Store) PruneSessions(ctx context.Context, before time.Time) (int, error
 		return 0, err
 	}
 	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM session_features WHERE session_id NOT IN (SELECT session_id FROM sessions)`)
 	return int(n), err
 }

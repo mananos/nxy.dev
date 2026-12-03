@@ -66,6 +66,7 @@ func (t *tail) toolCounts() []views.ToolCount {
 type tailOpts struct {
 	AgentID string
 	Since   int64
+	Until   int64
 	Seen    *transcript.UUIDSet
 }
 
@@ -83,14 +84,15 @@ func newTails() *tails {
 	return &tails{files: map[string]*tail{}, seen: map[string]*transcript.UUIDSet{}, parsed: map[string]transcript.Session{}}
 }
 
-// seenOf is the uuid set of a session.
-func (ts *tails) seenOf(session string) *transcript.UUIDSet {
+// seenOf is the uuid set of a session as one feature reads it up to a cut.
+func (ts *tails) seenOf(session, feature string, until int64) *transcript.UUIDSet {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	s, ok := ts.seen[session]
+	k := fmt.Sprintf("%s|%s|%d", session, feature, until)
+	s, ok := ts.seen[k]
 	if !ok {
 		s = transcript.NewUUIDSet()
-		ts.seen[session] = s
+		ts.seen[k] = s
 	}
 	return s
 }
@@ -100,7 +102,7 @@ func (ts *tails) seenOf(session string) *transcript.UUIDSet {
 func (ts *tails) read(path string, o tailOpts) *tail {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	key := fmt.Sprintf("%s|%d", path, o.Since)
+	key := fmt.Sprintf("%s|%d|%d", path, o.Since, o.Until)
 	t := ts.files[key]
 	if t == nil {
 		t = &tail{since: o.Since, callIdx: map[string]int{}, toolN: map[string]int{}}
@@ -136,7 +138,7 @@ func (ts *tails) read(path string, o tailOpts) *tail {
 	chunk := buf[:end+1]
 	t.offset += int64(len(chunk))
 
-	fo := transcript.FileOpts{Since: o.Since, Seen: o.Seen}
+	fo := transcript.FileOpts{Since: o.Since, Until: o.Until, Seen: o.Seen}
 	if o.AgentID != "" {
 		id := o.AgentID
 		fo.AgentID = &id

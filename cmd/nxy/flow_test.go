@@ -404,8 +404,13 @@ func TestBackgroundImplementerEndToEnd(t *testing.T) {
 	if code, _, _ := runCmd(t, "", "batch", "green", "--feature", id); code != 0 {
 		t.Fatalf("green exit %d", code)
 	}
+	tr := filepath.Join(t.TempDir(), "agent.jsonl")
+	line := `{"type":"assistant","uuid":"u2","requestId":"req_1","timestamp":"2026-01-01T10:00:30.000Z","message":{"id":"msg_1","model":"claude-sonnet-4-6","role":"assistant","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}` + "\n"
+	if err := os.WriteFile(tr, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if out := hookCall(t, map[string]any{"hook_event_name": "SubagentStop", "cwd": repo,
-		"agent_id": "a1", "agent_type": "nxy:implementer"}); out != "" {
+		"agent_id": "a1", "agent_type": "nxy:implementer", "agent_transcript_path": tr}); out != "" {
 		t.Fatalf("SubagentStop should print nothing: %q", out)
 	}
 	dbPath, err := platform.DBPath()

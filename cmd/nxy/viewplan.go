@@ -181,7 +181,7 @@ func (v *viewSource) impactOf(ctx context.Context, f domain.Feature) planImpact 
 		all := v.filesOf(ctx, t.dir, src)
 		for _, p := range list {
 			ri := rawImpact{repo: t.name}
-			if _, ok, err := platform.GitFileAt(ctx, t.dir, t.base, p); err == nil {
+			if ok, err := platform.GitFileExists(ctx, t.dir, t.base, p); err == nil {
 				ri.exists = ok
 			} else if _, serr := os.Stat(filepath.Join(t.dir, filepath.FromSlash(p))); serr == nil {
 				ri.exists = true
@@ -345,7 +345,26 @@ func (v *viewSource) Plan(ctx context.Context, featureID string) (views.Plan, bo
 	if err != nil {
 		return views.Plan{}, false, err
 	}
-	imp := v.impactOf(ctx, f)
+	// a closed feature lists its files and whether each existed at the base (cheap git check): no rg or codegraph
+	var imp planImpact
+	if f.State.Phase != domain.PhaseDone {
+		imp = v.impactOf(ctx, f)
+	} else {
+		imp = planImpact{source: srcNone, files: map[string]rawImpact{}}
+		ts := repoTargets(f)
+		byRepo := planFiles(f, ts)
+		for _, t := range ts {
+			for _, p := range byRepo[t.name] {
+				ri := rawImpact{repo: t.name}
+				if ok, err := platform.GitFileExists(ctx, t.dir, t.base, p); err == nil {
+					ri.exists = ok
+				} else if _, serr := os.Stat(filepath.Join(t.dir, filepath.FromSlash(p))); serr == nil {
+					ri.exists = true
+				}
+				imp.files[views.FileKey(t.name, p)] = ri
+			}
+		}
+	}
 	in := views.PlanIn{FeatureIn: fd.featureIn(v.now()), Source: imp.source, Files: map[string]views.FileImpact{}, Waiting: waiting}
 	cache := v.d2cache()
 	in.Draw = func(src string) views.Diagram { return cache.draw(ctx, src) }

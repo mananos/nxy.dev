@@ -104,7 +104,7 @@ func TestRecordAgentRunCost(t *testing.T) {
 }
 
 func TestRecordAgentRunImplementerByPrompt(t *testing.T) {
-	h, st, runs := runHooks(transcript.FileResult{})
+	h, st, runs := runHooks(transcript.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
 	id := runningFeature(t, h, 2)
 	f := st.feats[id]
 	f.State.Steps = []domain.Step{
@@ -119,14 +119,30 @@ func TestRecordAgentRunImplementerByPrompt(t *testing.T) {
 	if got.Batch != 2 {
 		t.Errorf("batch = %d", got.Batch)
 	}
-	// Missing usage: zero totals, now for both times, effort from the role table.
-	if got.Calls != 0 || got.StartedAt != 5000 || got.EndedAt != 5000 || got.Effort != "high" {
+	// No timestamps: now for both times, effort from the role table.
+	if got.Calls != 1 || got.StartedAt != 5000 || got.EndedAt != 5000 || got.Effort != "high" {
 		t.Errorf("row = %+v", got)
 	}
 }
 
+func TestRecordAgentRunSkipsEmpty(t *testing.T) {
+	// No calls in the transcript: no row.
+	h, _, runs := runHooks(transcript.FileResult{})
+	runningFeature(t, h, 1)
+	h.recordAgentRun(context.Background(), implStop())
+	// No agent_type: no row, even with calls.
+	h2, _, runs2 := runHooks(transcript.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
+	runningFeature(t, h2, 1)
+	ev := implStop()
+	ev.AgentType = ""
+	h2.recordAgentRun(context.Background(), ev)
+	if len(runs.rows) != 0 || len(runs2.rows) != 0 {
+		t.Errorf("rows = %v %v", runs.rows, runs2.rows)
+	}
+}
+
 func TestRecordAgentRunFixerReviewerScout(t *testing.T) {
-	h, st, runs := runHooks(transcript.FileResult{})
+	h, st, runs := runHooks(transcript.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
 	id := runningFeature(t, h, 1)
 	f := st.feats[id]
 	f.State.Phase = domain.PhaseFixing

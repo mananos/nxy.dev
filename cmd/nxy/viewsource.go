@@ -278,13 +278,18 @@ func (v *viewSource) featureData(ctx context.Context, row sqlite.FeatureRow) (fe
 	toolN := map[string]int{}
 	model, effort := "", ""
 	haveMain := false
+	// a closed feature stops counting at its close: the session goes on for the next one
+	var until int64
+	if f.State.Phase == domain.PhaseDone {
+		until = row.UpdatedAt
+	}
 	for _, s := range sessions {
 		ref := v.usage.Transcripts.ResolveSession(s.ID, v.lookup())
 		if ref == nil {
 			continue
 		}
-		seen := v.tails.seenOf(s.ID)
-		mt := v.tails.read(ref.Path, tailOpts{Since: row.CreatedAt, Seen: seen})
+		seen := v.tails.seenOf(s.ID, f.ID, until)
+		mt := v.tails.read(ref.Path, tailOpts{Since: row.CreatedAt, Until: until, Seen: seen})
 		if !mt.empty() {
 			haveMain = true
 			for _, c := range mt.calls {
@@ -316,8 +321,8 @@ func (v *viewSource) featureData(ctx context.Context, row sqlite.FeatureRow) (fe
 			if info, err := os.Stat(sub.Path); err != nil || info.ModTime().UnixMilli() < row.CreatedAt {
 				continue
 			}
-			at := v.tails.read(sub.Path, tailOpts{AgentID: sub.AgentID, Seen: seen})
-			if at.empty() || at.firstTs < row.CreatedAt {
+			at := v.tails.read(sub.Path, tailOpts{AgentID: sub.AgentID, Until: until, Seen: seen})
+			if at.empty() || at.firstTs < row.CreatedAt || (until != 0 && at.firstTs > until) {
 				continue
 			}
 			role := strings.TrimPrefix(agentType, "nxy:")

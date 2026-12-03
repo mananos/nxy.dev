@@ -97,3 +97,31 @@ func TestMigrate11To12AddsAgentRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMigrate17To18DropsEmptyAgentRuns(t *testing.T) {
+	path := dbPath(t)
+	migs, _ := embeddedMigrations()
+	s, err := openWith(ctx, path, time.Now, migs[:17])
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := domain.AgentRun{FeatureID: "F1", AgentID: "empty", StartedAt: 1, EndedAt: 2}
+	full := domain.AgentRun{FeatureID: "F1", AgentID: "full", Role: "scout", Calls: 2, StartedAt: 1, EndedAt: 2}
+	noCalls := domain.AgentRun{FeatureID: "F1", AgentID: "nocalls", Role: "scout", StartedAt: 1, EndedAt: 2}
+	for _, r := range []domain.AgentRun{empty, full, noCalls} {
+		if err := s.RecordAgentRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	s2 := mustOpen(t, path)
+	got, err := s2.AgentRuns(ctx, "F1")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("after migration = %+v %v", got, err)
+	}
+	for _, r := range got {
+		if r.AgentID == "empty" {
+			t.Fatalf("empty run kept: %+v", got)
+		}
+	}
+}
