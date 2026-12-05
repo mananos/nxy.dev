@@ -25,4 +25,4 @@
 
   DIAGRAMA
   [formato: Formato]                                                                                                                                                                                  
-  a  aprobar     c  cambiar     x  parar     ←→  lote     enter  código     ?  ayuda                                                                                                                    
+  a  aprobar     c  cambiar     x  parar     v  ver dibujo     ←→  lote     enter  código     ?  ayuda                                                                                                  

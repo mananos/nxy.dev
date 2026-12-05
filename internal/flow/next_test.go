@@ -343,3 +343,62 @@ func TestDoneAcceptsNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeAfterBatches(t *testing.T) {
+	done := sps(sp(1, green, 0), sp(2, accepted, 1))
+	late := []domain.Phase{
+		domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified,
+		domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings, domain.PhaseFixing,
+		domain.PhaseFixVerify, domain.PhaseFixesFailed, domain.PhaseDocsCheck, domain.PhaseDocs, domain.PhaseDocumenting,
+	}
+	for _, p := range late {
+		s := st{Phase: p, Batches: 2, Steps: done}
+		got, as, err := Next(s, Event{Kind: ChangeRequested, HasNote: true})
+		if err != nil || got.Phase != domain.PhasePlanning || !reflect.DeepEqual(as, acs(domain.DispatchPlanner)) {
+			t.Errorf("%s: %+v %+v %v", p, got, as, err)
+		}
+		if !reflect.DeepEqual(got.Steps, done) {
+			t.Errorf("%s: steps changed: %+v", p, got.Steps)
+		}
+		if _, _, err := Next(s, Event{Kind: ChangeRequested}); !errors.Is(err, ErrOutOfOrder) {
+			t.Errorf("%s without note: %v", p, err)
+		}
+	}
+	for _, p := range []domain.Phase{domain.PhaseRunningBatch, domain.PhaseBatchFailed, domain.PhaseBranch} {
+		if _, _, err := Next(st{Phase: p, Batches: 2, Steps: done}, Event{Kind: ChangeRequested, HasNote: true}); !errors.Is(err, ErrOutOfOrder) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+
+	// the planner adds batches 3 and 4: the done ones keep status, attempt and times
+	old := sps(
+		domain.Step{N: 1, Status: green, StartedAt: 10, EndedAt: 20},
+		domain.Step{N: 2, After: []int{1}, Status: accepted, Attempt: 1, StartedAt: 20, EndedAt: 30},
+	)
+	ev := Event{Kind: PlanSaved, Batches: 4, Steps: sps(spd(1, ""), spd(2, "", 1), spd(3, "", 2), spd(4, "", 3))}
+	got, _, err := Next(st{Phase: domain.PhasePlanning, Batches: 2, Steps: old}, ev)
+	if err != nil || got.Phase != domain.PhaseApproval {
+		t.Fatalf("plan saved: %+v %v", got, err)
+	}
+	want := sps(old[0], old[1], spd(3, "", 2), spd(4, "", 3))
+	if !reflect.DeepEqual(got.Steps, want) {
+		t.Fatalf("steps = %+v, want %+v", got.Steps, want)
+	}
+	// a first plan keeps nothing from before
+	fresh, _, _ := Next(st{Phase: domain.PhasePlanning}, ev)
+	if len(fresh.Steps) != 4 || fresh.Steps[0].Status != "" {
+		t.Errorf("fresh steps = %+v", fresh.Steps)
+	}
+
+	// branch ready runs only the new ones
+	got, as, err := Next(st{Phase: domain.PhaseBranch, Batches: 4, Steps: want}, Event{Kind: BranchReady})
+	if err != nil || got.Phase != domain.PhaseRunningBatch || got.Batch != 3 {
+		t.Fatalf("branch ready: %+v %v", got, err)
+	}
+	if !reflect.DeepEqual(as, one(domain.Action{Kind: domain.DispatchImplementer, Batch: 3})) {
+		t.Errorf("actions = %+v", as)
+	}
+	if got.Steps[0].Status != green || got.Steps[1].Status != accepted || got.Steps[2].Status != run || got.Steps[3].Status != pend {
+		t.Errorf("steps = %+v", got.Steps)
+	}
+}

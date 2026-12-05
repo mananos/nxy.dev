@@ -196,6 +196,7 @@
   "diagram": {
     "source": "",
     "lines": [],
+    "right": null,
     "renderer": "",
     "problem": "",
     "error": ""

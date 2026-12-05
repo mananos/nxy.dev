@@ -304,9 +304,17 @@ func (h Hooks) answerApproval(ctx context.Context, f domain.Feature, answer stri
 	case plan.Approve:
 		// The branch question is built from git before the transition; with nothing to ask the first
 		// batch starts right away, from the HEAD of the folder.
-		offer := h.branchOffer(ctx, f)
+		extension := len(plan.DoneBatches(f)) > 0
+		var offer *domain.BranchOffer
+		if !extension {
+			offer = h.branchOffer(ctx, f)
+		}
 		nf, _, err = h.advanceSteps(ctx, f.ID, func(x *domain.Feature) ([]flow.Event, error) {
 			x.BranchOffer = offer
+			if extension {
+				// the new batches go on the same branch; the proofs of the earlier round run again
+				x.Affected, x.Review, x.Docs = nil, nil, nil
+			}
 			// criteria the user asked for in a change note stay in the design
 			if x.Mode == domain.ModeEngineer && x.Design != nil && x.Plan != nil && len(x.Plan.Criteria) > len(x.Design.Criteria) {
 				d := *x.Design

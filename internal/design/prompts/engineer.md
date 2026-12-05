@@ -5,7 +5,7 @@ Pedido (literal): {{.Feature.Request}}
 {{.Agenda}}
 
 Cómo trabajar:
-1. Reconocimiento: usá el agente `nxy:scout` y codegraph. Nunca leas archivos en el hilo principal. Con lo que vuelva, armá un D2 chico del estado actual y guardalo con `"{{.Exe}}" design today --feature {{.Feature.ID}}` y `{"d2":"fuente d2"}` (la TUI lo dibuja); mostralo también en el chat como bloque de código d2.
+1. Reconocimiento: usá el agente `nxy:scout` y codegraph. Nunca leas archivos en el hilo principal. Con lo que vuelva, armá un D2 chico del estado actual y guardalo con `"{{.Exe}}" design today --feature {{.Feature.ID}}` y `{"d2":"fuente d2"}` (la TUI lo dibuja; dibujo vertical con `direction: down`, textos de pocas palabras, un solo nivel de anidado y `grid-columns: 2` o `3` en un contenedor con más de 3 elementos, igual para todo D2 de abajo); mostralo también en el chat como bloque de código d2.
 2. Agenda: `"{{.Exe}}" design agenda --feature {{.Feature.ID}}` con `{"forks":["título corto", ...]}`. Sólo títulos, sin opciones largas.
 3. Opciones: al abrir cada bifurcación, antes de debatirla, guardá sus 2-4 opciones y tu opinión con `"{{.Exe}}" design fork --feature {{.Feature.ID}}` y este JSON: `{"fork":"B1","question":"pregunta corta","options":[{"key":"A","label":"una línea","summary":"una línea","pros":["..."],"cons":["..."],"touches":"qué toca, una línea","d2":"fuente d2 opcional"}],"opinion":"tu opinión condicionada"}`. Hasta 4 pros y 4 contras, de una línea; sin bloques de código. Ejemplo con heredoc:
 ```

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/tools"
 	"github.com/mananos/nxy.dev/v2/internal/views"
 )
 
@@ -21,6 +22,7 @@ type d2Cache struct {
 	mu     sync.Mutex
 	looked bool
 	found  bool
+	slow   bool             // d2 exists but did not answer --version in time: searched again on the next load
 	missAt time.Time        // when d2 was last not found: searched again after d2RetryAfter
 	now    func() time.Time // nil: time.Now
 	bin    string
@@ -30,7 +32,7 @@ type d2Cache struct {
 }
 
 func (c *d2Cache) draw(ctx context.Context, src string) views.Diagram {
-	empty := views.Diagram{Source: src, Lines: []string{}}
+	empty := views.Diagram{Source: src, Lines: []string{}, Right: []string{}}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ts := viewTools
@@ -41,14 +43,24 @@ func (c *d2Cache) draw(ctx context.Context, src string) views.Diagram {
 	if c.now != nil {
 		now = c.now
 	}
-	if !c.found && (!c.looked || now().Sub(c.missAt) >= d2RetryAfter) {
+	if !c.found && (!c.looked || c.slow || now().Sub(c.missAt) >= d2RetryAfter) {
 		c.looked = true
-		if ts.FindD2 != nil {
+		c.slow = false
+		if ts.FindD2Status != nil {
+			var st tools.D2Status
+			c.bin, c.ver, st = ts.FindD2Status()
+			c.found = st == tools.D2Found
+			c.slow = st == tools.D2Slow
+		} else if ts.FindD2 != nil {
 			c.bin, c.ver, c.found = ts.FindD2()
 		}
-		if !c.found {
+		if !c.found && !c.slow {
 			c.missAt = now()
 		}
+	}
+	if c.slow && !c.found {
+		empty.Problem = "slow" // d2 exists but did not answer --version in time: asked again next load
+		return empty
 	}
 	if !c.found || ts.RenderD2 == nil {
 		empty.Problem = "missing"
@@ -60,10 +72,10 @@ func (c *d2Cache) draw(ctx context.Context, src string) views.Diagram {
 		empty.Problem, empty.Error = "error", msg
 		return empty
 	}
-	lines, ok := c.lines[key]
+	lines, ok := c.lines[key+"|down"]
 	if !ok {
 		var err error
-		if lines, err = ts.RenderD2(ctx, c.bin, src); err != nil {
+		if lines, err = ts.RenderD2(ctx, c.bin, src+"\ndirection: down\n"); err != nil {
 			if errors.Is(err, context.Canceled) {
 				return empty // the caller gave up: not a failure of the source, try again next time
 			}
@@ -81,12 +93,20 @@ func (c *d2Cache) draw(ctx context.Context, src string) views.Diagram {
 		if c.lines == nil {
 			c.lines = map[string][]string{}
 		}
-		c.lines[key] = lines
+		c.lines[key+"|down"] = lines
+	}
+	right, ok := c.lines[key+"|right"]
+	if !ok {
+		// A failed right drawing only leaves Right empty: down is enough to show something.
+		if r, err := ts.RenderD2(ctx, c.bin, src+"\ndirection: right\n"); err == nil {
+			right = r
+			c.lines[key+"|right"] = r
+		}
 	}
 	if lines == nil {
 		lines = []string{}
 	}
-	return views.Diagram{Source: src, Lines: append([]string{}, lines...), Renderer: "d2 " + c.ver + " txt"}
+	return views.Diagram{Source: src, Lines: append([]string{}, lines...), Right: append([]string{}, right...), Renderer: "d2 " + c.ver + " txt"}
 }
 
 func (v *viewSource) d2cache() *d2Cache {

@@ -161,6 +161,11 @@ func backgroundWait(id, role string) string {
 	return "nxy: feature " + id + " — the " + strings.TrimPrefix(role, "nxy:") + " is running in the background; wait for it and do not dispatch it again: nxy brings its result when it ends."
 }
 
+// foreignAgent is true for a subagent that is not one of nxy's (general-purpose, Plan, …).
+func foreignAgent(ev HookEvent) bool {
+	return ev.AgentID != "" && !strings.HasPrefix(ev.AgentType, "nxy:")
+}
+
 func isAgentTool(tool string) bool { return tool == "Agent" || tool == "Task" }
 
 // activeFeature is the active feature of the event, if any.

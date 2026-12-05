@@ -65,20 +65,48 @@ func d2Candidates(goos string, getenv func(string) string) []string {
 // FindD2 locates d2: NXY_D2_PATH, then `d2` on PATH, then `d2.exe` (Windows), then known install
 // locations. The version has a leading "v" stripped.
 func FindD2(getenv func(string) string) (path, version string, ok bool) {
+	p, v, st := FindD2Status(getenv)
+	return p, v, st == D2Found
+}
+
+// D2Status is the result of looking for d2.
+type D2Status int
+
+const (
+	D2Missing D2Status = iota // no candidate exists
+	D2Found                   // a candidate answered --version
+	D2Slow                    // a candidate exists but did not answer --version in time
+)
+
+// FindD2Status is FindD2 telling apart a missing d2 from one that exists but timed out on
+// --version (the first run on Windows can be slow). For D2Slow, path is the candidate.
+func FindD2Status(getenv func(string) string) (path, version string, st D2Status) {
+	slow := ""
 	for _, bin := range d2Candidates(runtime.GOOS, getenv) {
-		if v, found := tryVersion(bin); found {
-			return bin, strings.TrimPrefix(v, "v"), true
+		v, found, timedOut := tryVersionT(bin)
+		if found {
+			return bin, strings.TrimPrefix(v, "v"), D2Found
+		}
+		if timedOut && slow == "" {
+			slow = bin
 		}
 	}
 	for _, bin := range KnownD2Locations(runtime.GOOS, homeOf(getenv), getenv) {
 		if _, err := os.Stat(bin); err != nil {
 			continue
 		}
-		if v, found := tryVersion(bin); found {
-			return strings.ReplaceAll(bin, `\`, "/"), strings.TrimPrefix(v, "v"), true
+		v, found, timedOut := tryVersionT(bin)
+		if found {
+			return strings.ReplaceAll(bin, `\`, "/"), strings.TrimPrefix(v, "v"), D2Found
+		}
+		if timedOut && slow == "" {
+			slow = strings.ReplaceAll(bin, `\`, "/")
 		}
 	}
-	return "", "", false
+	if slow != "" {
+		return slow, "", D2Slow
+	}
+	return "", "", D2Missing
 }
 
 // RenderD2 draws a D2 source as ASCII: `d2 --stdout-format txt - -` (source on stdin, text on
@@ -118,5 +146,5 @@ func RenderD2(ctx context.Context, bin, src string) ([]string, error) {
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return lines, nil
+	return CleanD2Text(lines), nil
 }

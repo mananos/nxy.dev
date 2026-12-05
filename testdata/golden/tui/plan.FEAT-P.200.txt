@@ -21,4 +21,4 @@
      R1  Notas de crédito en facturación                                 :3  Crédito y limpieza                                                                                                       
                                                                                                                                                                                                       
     ▌DECISIONES                                                 ← importa   ✗ test   ↔ contrato                                                                                                       
-  ←→  lote     ↑↓  archivo     enter  ver código     a  agentes     d  decidir     r  recalcular     ?  ayuda                                                                                           
+  ←→  lote     ↑↓  archivo     enter  ver código     v  ver dibujo     a  agentes     d  decidir     r  recalcular     ?  ayuda                                                                         

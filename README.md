@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/4d0dbf89-1659-4db1-b432-0dddaa95a28c
 
 ## Una feature, de punta a punta
 
-`/nxy:feature <pedido>` te lleva del pedido a un plan que aprobás vos, lotes que nxy verifica con un test, una review y los arreglos que elijas. Vos decidís; el resto lo hacen agentes con el contexto justo.
+`/nxy:feature <pedido>` te lleva del pedido a un plan que aprobás vos, lotes que nxy verifica con un test, una review y los arreglos que elijas. Vos decidís; el resto lo hacen agentes con el contexto justo. Terminados los lotes, `/nxy:change <qué cambiar>` agrega lotes nuevos.
 
 <img src="docs/assets/diagrams/flujo-feature.png" alt="Flujo de una feature: pedido, plan que aprobás, lotes con su Accept, tests afectados, review y cierre" width="720">
 

@@ -326,11 +326,19 @@ func verifyFixes(s state, _ Event) (state, []action) {
 }
 
 func planSaved(s state, ev Event) (state, []action) {
+	old := s.Steps
 	s.Batches, s.Attempt = ev.Batches, 0
 	// Without steps the schedule is one batch after the other (see steps).
 	s.Steps = append([]domain.Step(nil), ev.Steps...)
 	if len(s.Steps) == 0 {
 		s.Steps = nil
+	}
+	// A plan that extends a finished one keeps what is already green or accepted.
+	for i := range s.Steps {
+		if o := findStep(old, s.Steps[i].N); o != nil && (o.Status == domain.StepGreen || o.Status == domain.StepAccepted) {
+			s.Steps[i].Status, s.Steps[i].Attempt, s.Steps[i].Launched = o.Status, o.Attempt, o.Launched
+			s.Steps[i].StartedAt, s.Steps[i].EndedAt = o.StartedAt, o.EndedAt
+		}
 	}
 	switch {
 	case ev.Questions:
@@ -519,6 +527,21 @@ var common = []row{
 	{Stop, func(s state, _ Event) bool {
 		return s.Phase != domain.PhaseNone && s.Phase != domain.PhaseDone
 	}, stop},
+	// A change asked for after the batches goes back to the planner, which adds batches.
+	{ChangeRequested, func(s state, ev Event) bool { return ev.HasNote && afterBatches(s.Phase) }, replan},
+}
+
+// AfterBatches is true in the phases where a /nxy:change goes back to the planner.
+func AfterBatches(p domain.Phase) bool { return afterBatches(p) }
+
+func afterBatches(p domain.Phase) bool {
+	switch p {
+	case domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified,
+		domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings, domain.PhaseFixing,
+		domain.PhaseFixVerify, domain.PhaseFixesFailed, domain.PhaseDocsCheck, domain.PhaseDocs, domain.PhaseDocumenting:
+		return true
+	}
+	return false
 }
 
 // Next applies ev to s. It returns the new state and the actions to perform, or

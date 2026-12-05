@@ -407,3 +407,18 @@ func TestPlannerPrompt(t *testing.T) {
 		t.Error("first prompt mentions a previous plan")
 	}
 }
+
+func TestPromptsAskVerticalD2(t *testing.T) {
+	for name, f := range map[string]domain.Feature{
+		"planner": {ID: "f1", Request: "r"},
+		"engineer": {ID: "f1", Request: "r", Mode: domain.ModeEngineer,
+			Design: &domain.Design{Criteria: []domain.Criterion{{ID: "R1", Text: "rule"}}}},
+	} {
+		p := PlannerPrompt(f, "nxy", "")
+		for _, want := range []string{"direction: down", "grid-columns", "one nesting level", "more than 3"} {
+			if !strings.Contains(p, want) {
+				t.Errorf("%s prompt lacks %q", name, want)
+			}
+		}
+	}
+}

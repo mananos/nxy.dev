@@ -42,6 +42,14 @@ func (h Hooks) SavePlan(ctx context.Context, featureID string, r io.Reader) (Sav
 	if err != nil {
 		return SaveResult{}, err
 	}
+	// A plan that extends a finished one keeps the done batches as they were stored.
+	if done := plan.DoneBatches(f); len(done) > 0 {
+		if len(p.Batches) <= len(done) {
+			return SaveResult{Problems: []plan.Problem{{Where: "batches",
+				Msg: fmt.Sprintf("batches 1..%d are done and stay as they are: add at least one new batch after them", len(done))}}}, nil
+		}
+		p.Batches = append(append([]domain.Batch(nil), done...), p.Batches[len(done):]...)
+	}
 	rs, probs := h.resolvePlanRepos(f, &p)
 	if len(probs) > 0 {
 		return SaveResult{Problems: probs}, nil

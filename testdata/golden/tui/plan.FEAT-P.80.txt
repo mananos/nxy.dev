@@ -29,4 +29,4 @@
               :3  Crédito y limpieza                                          
                                                                               
      ← importa   ✗ test   ↔ contrato                                          
-  ←→  lote     ↑↓  archivo     enter  ver código     a  agentes     ?  ayuda    
+  ←→  lote     ↑↓  archivo     enter  ver código     v  ver dibujo     ?  ayuda 

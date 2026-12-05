@@ -95,6 +95,11 @@ func (h Hooks) preToolBash(ctx context.Context, ev HookEvent) HookResponse {
 			return HookResponse{Deny: "nxy: feature " + f.ID + " — the documenter edits docs with Edit/Write, not through the shell"}
 		}
 	}
+	if foreignAgent(ev) && len(writes) > 0 {
+		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
+			return HookResponse{Deny: mainThreadWriteDeny(f)}
+		}
+	}
 	if (ev.AgentID == "" || ev.AgentType == roleImplementer) && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
 			if ev.AgentID == "" {

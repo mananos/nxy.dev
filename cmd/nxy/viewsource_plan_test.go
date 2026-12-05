@@ -214,13 +214,13 @@ func TestViewSourcePlanFileEngineer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Today.Renderer != "d2 0.7.1 txt" || !reflect.DeepEqual(e.Today.Lines, []string{"[a -> b]"}) {
+	if e.Today.Renderer != "d2 0.7.1 txt" || !reflect.DeepEqual(e.Today.Lines, []string{"[a -> b\ndirection: down\n]"}) {
 		t.Fatalf("with d2: %+v", e.Today)
 	}
-	if !strings.Contains(e.Options[0].Diagram.Lines[0], "a -> b") || renders != 2 {
+	if !strings.Contains(e.Options[0].Diagram.Lines[0], "a -> b") || renders != 4 {
 		t.Fatalf("renders %d, option %+v", renders, e.Options[0].Diagram)
 	}
-	if _, _, err := s2.Engineer(ctx, eid); err != nil || renders != 2 {
+	if _, _, err := s2.Engineer(ctx, eid); err != nil || renders != 4 {
 		t.Fatalf("second read must come from the cache: %d (%v)", renders, err)
 	}
 }
@@ -295,6 +295,20 @@ func TestViewSourcePlanDoneOnlyFiles(t *testing.T) {
 	}
 }
 
+func TestRealViewToolsWiresFindD2Status(t *testing.T) {
+	empty := t.TempDir()
+	t.Setenv("PATH", empty)
+	t.Setenv("Path", empty)
+	env := map[string]string{"NXY_D2_PATH": filepath.Join(empty, "nope"), "HOME": empty, "USERPROFILE": empty, "ProgramFiles": empty}
+	ts := realViewTools(func(k string) string { return env[k] })
+	if ts.FindD2Status == nil {
+		t.Fatal("realViewTools must wire FindD2Status so a slow d2 is not reported missing")
+	}
+	if _, _, st := ts.FindD2Status(); st != tools.D2Missing {
+		t.Errorf("status = %v, want missing", st)
+	}
+}
+
 func TestD2CacheCachesFailure(t *testing.T) {
 	old := viewTools
 	t.Cleanup(func() { viewTools = old })
@@ -337,8 +351,44 @@ func TestD2CacheRetriesTimeout(t *testing.T) {
 		t.Fatalf("timeout: %+v", d)
 	}
 	d = c.draw(context.Background(), "a -> b")
-	if calls != 2 || d.Problem != "" || len(d.Lines) != 1 {
+	if calls != 3 || d.Problem != "" || len(d.Lines) != 1 { // down retried, then right
 		t.Fatalf("next load retries: calls %d, %+v", calls, d)
+	}
+}
+
+func TestD2CacheSlowAndDirections(t *testing.T) {
+	old := viewTools
+	t.Cleanup(func() { viewTools = old })
+	st := tools.D2Slow
+	finds, renders := 0, 0
+	viewTools.FindD2Status = func() (string, string, tools.D2Status) {
+		finds++
+		if st == tools.D2Slow {
+			return "d2bin", "", st
+		}
+		return "d2bin", "0.9.0", st
+	}
+	viewTools.RenderD2 = func(_ context.Context, _, s string) ([]string, error) {
+		renders++
+		if strings.Contains(s, "direction: right") {
+			return []string{"R"}, nil
+		}
+		return []string{"D1", "D2"}, nil
+	}
+	now := time.Unix(1000, 0)
+	c := &d2Cache{now: func() time.Time { return now }}
+	if d := c.draw(context.Background(), "a -> b"); d.Problem != "slow" {
+		t.Fatalf("slow find: %+v", d)
+	}
+	st = tools.D2Found
+	d := c.draw(context.Background(), "a -> b") // no 10 s wait after a slow find
+	if finds != 2 || d.Problem != "" || len(d.Lines) != 2 || len(d.Right) != 1 || d.Right[0] != "R" {
+		t.Fatalf("found after slow: finds %d, %+v", finds, d)
+	}
+	n := renders
+	c.draw(context.Background(), "a -> b")
+	if renders != n || n != 2 {
+		t.Fatalf("both directions cached: %d then %d", n, renders)
 	}
 }
 
@@ -400,7 +450,7 @@ func TestD2CacheDoesNotCacheCancel(t *testing.T) {
 		t.Fatalf("cancelled draw: %+v", d)
 	}
 	d := c.draw(context.Background(), "a -> b")
-	if calls != 2 || len(d.Lines) != 1 {
+	if calls != 3 || len(d.Lines) != 1 { // cancelled once, then down and right
 		t.Fatalf("a cancelled render is tried again: calls %d, %+v", calls, d)
 	}
 }

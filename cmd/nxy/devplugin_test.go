@@ -118,7 +118,7 @@ func TestPluginAgentAndCommand(t *testing.T) {
 			t.Errorf("agents/scout.md frontmatter misses %q", want)
 		}
 	}
-	for _, name := range []string{"feature", "engineer"} {
+	for _, name := range []string{"feature", "engineer", "change"} {
 		cmd := frontmatter(t, filepath.Join(dir, "commands", name+".md"))
 		if !strings.Contains(cmd, "description:") {
 			t.Errorf("commands/%s.md frontmatter misses description", name)

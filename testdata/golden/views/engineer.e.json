@@ -104,6 +104,9 @@
         "lines": [
           "[cola: Cola]"
         ],
+        "right": [
+          "[cola: Cola]"
+        ],
         "renderer": "d2 0.7.1 txt",
         "problem": "",
         "error": ""
@@ -138,6 +141,7 @@
       "diagram": {
         "source": "",
         "lines": [],
+        "right": null,
         "renderer": "",
         "problem": "",
         "error": ""
@@ -167,6 +171,9 @@
   "today": {
     "source": "cobro: Cobro\nCobro -> Pasarela",
     "lines": [
+      "[cobro: Cobro]"
+    ],
+    "right": [
       "[cobro: Cobro]"
     ],
     "renderer": "d2 0.7.1 txt",
