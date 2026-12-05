@@ -19,9 +19,11 @@ import (
 // rewriteTimeout is a var so a test can force the timeout path.
 var rewriteTimeout = 2 * time.Second
 
+// versionTimeout bounds one `--version`; a var so a test can force the timeout path.
+var versionTimeout = 3 * time.Second
+
 const (
-	versionTimeout = 3 * time.Second
-	warnWindow     = 23 * time.Hour
+	warnWindow    = 23 * time.Hour
 	positiveTTL    = 6 * time.Hour
 	negativeTTL    = 2 * time.Minute
 )
@@ -67,6 +69,12 @@ func KnownRtkLocations(goos, home string, getenv func(string) string) []string {
 
 // tryVersion runs `bin --version`; ok only on exit 0.
 func tryVersion(bin string) (string, bool) {
+	v, ok, _ := tryVersionT(bin)
+	return v, ok
+}
+
+// tryVersionT is tryVersion that also reports whether the binary started but ran past the timeout.
+func tryVersionT(bin string) (string, bool, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
@@ -74,13 +82,13 @@ func tryVersion(bin string) (string, bool) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if cmd.Run() != nil {
-		return "", false
+		return "", false, ctx.Err() != nil
 	}
 	out := stdout.String()
 	if out == "" {
 		out = stderr.String()
 	}
-	return strings.TrimSpace(out), true
+	return strings.TrimSpace(out), true, false
 }
 
 // FindRtk locates rtk: NXY_RTK_PATH, then `rtk` on PATH, then `rtk.exe` (Windows), then known install locations.

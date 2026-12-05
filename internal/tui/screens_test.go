@@ -795,6 +795,56 @@ func TestEngineerDiagramProblemNotices(t *testing.T) {
 	}
 }
 
+func TestDiagramPicksFittingDirection(t *testing.T) {
+	join := func(d views.Diagram, w int) string {
+		var sb strings.Builder
+		for _, l := range engDiagram(d, w) {
+			for _, s := range l {
+				sb.WriteString(s.Text)
+			}
+			sb.WriteString("\n")
+		}
+		return sb.String()
+	}
+	down := []string{"DOWNDOWNDOWNDOWNDOWN"}
+	right := []string{"RIGHT"}
+	// down does not fit 10, right does
+	got := join(views.Diagram{Source: "secret_src -> b", Lines: down, Right: right}, 10)
+	if !strings.Contains(got, "RIGHT") || strings.Contains(got, "secret_src") {
+		t.Fatalf("right must be picked:\n%s", got)
+	}
+	// down fits and wins
+	got = join(views.Diagram{Source: "secret_src -> b", Lines: down, Right: right}, 40)
+	if !strings.Contains(got, "DOWNDOWN") {
+		t.Fatalf("down must be picked:\n%s", got)
+	}
+	// nothing fits: notice with v, never the source
+	big := []string{strings.Repeat("X", 150)}
+	got = join(views.Diagram{Source: "secret_src -> b", Lines: big, Right: big}, 100)
+	if strings.Contains(got, "secret_src") || !strings.Contains(got, "v") {
+		t.Fatalf("notice without source expected:\n%s", got)
+	}
+	// problems never show the source
+	for _, p := range []string{"missing", "slow", "error"} {
+		if got := join(views.Diagram{Source: "secret_src -> b", Problem: p}, 100); strings.Contains(got, "secret_src") {
+			t.Fatalf("%s shows the source:\n%s", p, got)
+		}
+	}
+	// a slow diagram on top makes the tick ask again
+	m := testModel(t)
+	m.st.stack = m.st.targetStack("ingeniero", "F7K9")
+	e := m.st.data.Engineer["F7K9"]
+	cur := m.st.engCursor(m.st.top(), e)
+	e.Options[cur].Diagram = views.Diagram{Source: "a -> b", Problem: "slow"}
+	if !m.st.diagPending() {
+		t.Fatal("a slow diagram must be pending")
+	}
+	e.Options[cur].Diagram = views.Diagram{Source: "a -> b", Lines: down}
+	if m.st.diagPending() {
+		t.Fatal("a drawn diagram is not pending")
+	}
+}
+
 func TestEngineerWideDiagram(t *testing.T) {
 	m := testModel(t)
 	m.st.width = 120
@@ -818,8 +868,8 @@ func TestEngineerWideDiagram(t *testing.T) {
 	}
 	e.Options[cur].Diagram = mk(200)
 	got = m.st.frame(true)
-	if !strings.Contains(got, "wide_a -> wide_b") {
-		t.Fatalf("a 200 column drawing must show its d2 code:\n%s", got)
+	if strings.Contains(got, "wide_a -> wide_b") {
+		t.Fatalf("a 200 column drawing must not show its d2 code:\n%s", got)
 	}
 	if !strings.Contains(got, "200") {
 		t.Fatalf("the notice does not say the width it asks:\n%s", got)
@@ -1481,4 +1531,61 @@ func TestPlanLegendFits(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestDiagramFullScreen(t *testing.T) {
+	wide := func() views.Diagram {
+		var rows []string
+		for i := 0; i < 60; i++ {
+			rows = append(rows, fmt.Sprintf("L%02d", i)+strings.Repeat("=", 196)+"R")
+		}
+		return views.Diagram{Lines: rows, Source: "wide_a -> wide_b"}
+	}
+	check := func(t *testing.T, m *model, from string) {
+		t.Helper()
+		press(m, "v")
+		if m.st.top().screen != "diagrama" {
+			t.Fatalf("v on %s did not open the diagram: %+v", from, m.st.top())
+		}
+		got := m.st.frame(false)
+		if !strings.Contains(got, "L00") || strings.Contains(got, "wide_a -> wide_b") {
+			t.Fatalf("the full screen diagram must start at its left edge and hide the code:\n%s", got)
+		}
+		m.st.onKey("right")
+		got = m.st.frame(false)
+		if strings.Contains(got, "L00") || !strings.Contains(got, "===") {
+			t.Fatalf("right did not shift the drawing:\n%s", got)
+		}
+		m.st.onKey("left")
+		if !strings.Contains(m.st.frame(false), "L00") {
+			t.Fatal("left did not shift it back")
+		}
+		m.st.onKey("down")
+		if got := m.st.frame(false); strings.Contains(got, "L00") && !strings.Contains(got, "L01") {
+			t.Fatalf("down did not scroll:\n%s", got)
+		}
+		press(m, "esc")
+		if m.st.top().screen == "diagrama" {
+			t.Fatal("esc did not leave the diagram")
+		}
+	}
+	t.Run("ingeniero", func(t *testing.T) {
+		m := testModel(t)
+		m.st.stack = m.st.targetStack("ingeniero", "F7K9")
+		e := m.st.data.Engineer["F7K9"]
+		e.Options[m.st.engCursor(m.st.top(), e)].Diagram = wide()
+		check(t, m, "ingeniero")
+		if m.st.top().screen != "ingeniero" {
+			t.Fatalf("esc must come back to the engineer: %+v", m.st.top())
+		}
+	})
+	t.Run("plan", func(t *testing.T) {
+		m := testModel(t)
+		m.st.stack = m.st.targetStack("plan", "F7K9")
+		m.st.data.Plans["F7K9"].Diagram = wide()
+		check(t, m, "plan")
+		if m.st.top().screen != "plan" {
+			t.Fatalf("esc must come back to the plan: %+v", m.st.top())
+		}
+	})
 }

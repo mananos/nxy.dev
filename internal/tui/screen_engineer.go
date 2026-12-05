@@ -20,7 +20,7 @@ func (engineerScreen) keys(st *state, r route) []hint {
 	if e := st.data.Engineer[r.key]; e != nil && e.AskID != "" {
 		enter = hint{"enter", "elegir"}
 	}
-	h := []hint{{"↑↓", "opción"}, enter, {"h", "cómo es hoy"}, {"c", "qué elegiría Claude"}, {"←→", "bifurcación"}}
+	h := []hint{{"↑↓", "opción"}, enter, {"h", "cómo es hoy"}, {"c", "qué elegiría Claude"}, {"v", "ver dibujo"}, {"←→", "bifurcación"}}
 	if e := st.data.Engineer[r.key]; e != nil && len(e.Agenda) > 0 {
 		if i := st.engSel(r, e); len(e.Agenda[i].Reopen.Argv) > 0 {
 			h = append(h, hint{"r", "reabrir"})
@@ -91,34 +91,50 @@ func engAgenda(e *views.Engineer, w int, sel int) []line {
 
 // engDiagram draws a diagram in d2 color; without drawn lines it shows the source.
 func engDiagram(d views.Diagram, w int) []line {
-	wide := diagWidth(d)
-	if len(d.Lines) > 0 && wide <= w {
-		out := make([]line, len(d.Lines))
-		for i, s := range d.Lines {
+	if rows := diagFit(d, w); rows != nil {
+		out := make([]line, len(rows))
+		for i, s := range rows {
 			out[i] = fit(L(T(s, tD2)), w)
 		}
 		return out
 	}
-	var out []line
-	for _, s := range strings.Split(strings.TrimRight(d.Source, "\n"), "\n") {
-		out = append(out, fit(L(T(s, tMu)), w))
-	}
 	msg := "d2 no está: instalalo desde Config o poné su ruta en NXY_D2_PATH"
 	switch {
-	case len(d.Lines) > 0:
-		msg = fmt.Sprintf("el dibujo pide %d columnas y hay %d: se muestra su código d2", wide, w)
+	case len(d.Lines) > 0 || len(d.Right) > 0:
+		msg = fmt.Sprintf("el dibujo pide %d columnas y hay %d: apretá v para verlo en pantalla completa", diagMinWidth(d), w)
 	case d.Problem == "error":
 		msg = "el dibujo tiene un error: " + strings.Join(strings.Fields(d.Error), " ")
 	case d.Problem == "slow":
 		msg = "d2 tardó: se reintenta solo"
 	}
-	return append(out, nil, fit(L(T(msg, tSb)), w))
+	return []line{fit(L(T(msg, tSb)), w)}
 }
 
-// diagWidth is the width of the widest drawn line of a diagram.
-func diagWidth(d views.Diagram) int {
+// diagFit is the drawing (down, else right) that fits w columns; nil when none does.
+func diagFit(d views.Diagram, w int) []string {
+	for _, rows := range [][]string{d.Lines, d.Right} {
+		if len(rows) > 0 && rowsWidth(rows) <= w {
+			return rows
+		}
+	}
+	return nil
+}
+
+// diagMinWidth is the width of the narrowest drawing of a diagram.
+func diagMinWidth(d views.Diagram) int {
 	m := 0
-	for _, s := range d.Lines {
+	for _, rows := range [][]string{d.Lines, d.Right} {
+		if n := rowsWidth(rows); n > 0 && (m == 0 || n < m) {
+			m = n
+		}
+	}
+	return m
+}
+
+// rowsWidth is the width of the widest drawn line.
+func rowsWidth(rows []string) int {
+	m := 0
+	for _, s := range rows {
 		if n := lw(L(T(s, tD2))); n > m {
 			m = n
 		}
@@ -181,7 +197,7 @@ func (engineerScreen) view(st *state, r route, w int) ([]line, int) {
 			if st.engFlag(r, "h") {
 				d = e.Today
 			}
-			if diagWidth(d) > rwid-6 {
+			if diagFit(d, rwid-6) == nil && diagMinWidth(d) > 0 {
 				two = false
 				lwid, rwid = aw, aw
 			}
@@ -312,6 +328,8 @@ func (engineerScreen) key(st *state, r route, k string) intent {
 					done: a.Label + ": Claude lo recibe en tu próximo mensaje"})}
 			}
 		}
+	case "v":
+		return intent{push: &route{screen: "diagrama", key: r.key, feature: "ingeniero"}}
 	case "h":
 		st.engToggle(r, "h")
 	case "c":

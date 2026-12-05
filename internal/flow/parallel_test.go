@@ -41,7 +41,7 @@ func atBranch() st {
 }
 
 func TestPlanSavedKeepsSteps(t *testing.T) {
-	got, _ := feed(t, st{Phase: domain.PhasePlanning, Steps: sps(sp(1, green, 0))},
+	got, _ := feed(t, st{Phase: domain.PhasePlanning, Steps: sps(sp(1, run, 0))},
 		Event{Kind: PlanSaved, Batches: 4, Steps: forkSteps()})
 	if !reflect.DeepEqual(got.Steps, forkSteps()) {
 		t.Errorf("steps = %+v", got.Steps)

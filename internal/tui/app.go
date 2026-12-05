@@ -170,6 +170,7 @@ type state struct {
 	onStale    func()
 	cheapDirty bool // a refresh came while a cheap load was in flight
 	liveOn     bool // the one-second tick is armed
+	diagOn     bool // the tick that reloads a view with a slow drawing is armed
 
 	run      func(ctx context.Context, argv []string) (string, error)
 	confirm  *actionReq        // an action waits for y/n
@@ -379,6 +380,7 @@ func DumpTargets() []Target {
 		{ID: "decision"},
 		{ID: "ingeniero", Key: "F7K9"}, {ID: "ingeniero.hoy", Key: "F7K9"}, {ID: "ingeniero.claude", Key: "F7K9"},
 		{ID: "plan", Key: "F7K2"}, {ID: "plan", Key: "F7K9"},
+		{ID: "diagrama", Key: "F7K9"},
 		{ID: "memoria", Key: "facturacion-api"}, {ID: "memoria", Key: "global"}, {ID: "memoria", Key: "nxy.dev"},
 		{ID: "memoria.aprendizaje", Key: "facturacion-api"}, {ID: "memoria.buscar", Key: "facturacion-api"}, {ID: "memoria.editar", Key: "facturacion-api"},
 		{ID: "archivo", Key: "facturacion-web/src/app/notas/nota-credito.component.ts"},
@@ -404,6 +406,8 @@ func (st *state) targetStack(id, key string) []route {
 		return []route{{screen: "inicio"}, {screen: "ingeniero", key: key}}
 	case "plan":
 		return []route{{screen: "inicio"}, {screen: "feature", key: key}, {screen: "plan", key: key}}
+	case "diagrama":
+		return []route{{screen: "inicio"}, {screen: "feature", key: key}, {screen: "plan", key: key}, {screen: "diagrama", key: key, feature: "plan"}}
 	case "archivo", "archivo.entero":
 		f := st.dumpFeat
 		if f == "" {
@@ -587,6 +591,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case topMsg:
 		m.st.onLoad(msg)
 		m.st.onRereadDone(msg)
+		return m, m.st.diagTickCmd()
+	case diagTick:
+		return m, m.st.onDiag()
 	case pollTick:
 		return m, m.st.pollCmd()
 	case pollMsg:

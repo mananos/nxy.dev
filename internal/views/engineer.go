@@ -15,6 +15,7 @@ const (
 type Diagram struct {
 	Source   string   `json:"source"`   // d2 code
 	Lines    []string `json:"lines"`    // text already drawn
+	Right    []string `json:"right"`    // the drawing with direction right
 	Renderer string   `json:"renderer"` // "d2 0.7.1 txt" or "demo"
 	Problem  string   `json:"problem"`  // why there are no lines: missing|error|slow; empty with a drawing
 	Error    string   `json:"error"`    // the message of d2 when Problem is error

@@ -314,6 +314,9 @@ func (h Hooks) handlePromptFlow(ctx context.Context, ev HookEvent) HookResponse 
 	if r, ok := h.changeNote(ctx, ev); ok {
 		return h.withRuleHint(ctx, ev, h.deliverPending(ctx, ev, r))
 	}
+	if r, ok := h.changeCommand(ctx, ev); ok {
+		return h.withRuleHint(ctx, ev, h.deliverPending(ctx, ev, r))
+	}
 	if r, ok := h.typedApproval(ctx, ev); ok {
 		return h.withRuleHint(ctx, ev, h.deliverPending(ctx, ev, r))
 	}

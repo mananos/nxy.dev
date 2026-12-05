@@ -117,7 +117,7 @@ func (h Hooks) writeGateWith(ctx context.Context, ev HookEvent, tool, file strin
 }
 
 func (h Hooks) preToolEditFeature(ctx context.Context, ev HookEvent) (HookResponse, bool) {
-	if ev.FilePath == "" || (ev.AgentID != "" && ev.AgentType != roleImplementer && ev.AgentType != roleDocumenter) {
+	if ev.FilePath == "" || (ev.AgentID != "" && !foreignAgent(ev) && ev.AgentType != roleImplementer && ev.AgentType != roleDocumenter) {
 		return HookResponse{}, false
 	}
 	f, ok := h.activeFeature(ctx, ev)
@@ -133,6 +133,12 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 		return HookResponse{}
 	}
 	target := normPath(ev.FilePath, ev.Cwd)
+	if foreignAgent(ev) {
+		if inFeatureRoots(f, target) {
+			return HookResponse{Deny: mainThreadWriteDeny(f)}
+		}
+		return HookResponse{}
+	}
 	if !inFeatureRoots(f, target) {
 		return h.undeclaredEdit(ctx, ev, f, target)
 	}
@@ -447,8 +453,8 @@ func mainThreadWriteDeny(f domain.Feature) string {
 	if f.Next.MainThread() && f.Next.Label() != "" {
 		next = "next step " + next
 	}
-	return "nxy: feature " + f.ID + " is in progress — the main thread does not write code; " +
-		next + ". To end the feature: `nxy feature stop`"
+	return "nxy: feature " + f.ID + " is in progress — the main thread and its subagents do not write code; " +
+		next + ". For extra changes ask the user to type /nxy:change <what to change>. To end the feature: `nxy feature stop`"
 }
 
 // normPath makes p absolute against cwd, with forward slashes, cleaned and (on Windows)

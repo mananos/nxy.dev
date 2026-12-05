@@ -55,6 +55,11 @@ type buildError struct {
 func (b *buildError) Error() string { return b.err.Error() + ": " + b.out }
 
 func TestMain(m *testing.M) {
+	// the test binary doubles as a fake d2: `NXY_FAKE_D2=sleep <bin> --version` outlasts the timeout
+	if os.Getenv("NXY_FAKE_D2") == "sleep" {
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	}
 	code := m.Run()
 	if stubDir != "" {
 		os.RemoveAll(stubDir)

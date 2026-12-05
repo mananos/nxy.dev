@@ -26,7 +26,11 @@ En el chat, el plan llega como un resumen con esta forma:
 - Riesgo: bajo
 ```
 
-Si el plan trae un diagrama, el resumen del chat y **Ver completo** suman una sección `### Diagrama` con la fuente en un bloque `d2`: cómo se conectan las piezas que toca el plan. La TUI lo dibuja. Leelo antes de aprobar; si el planner no lo pidió o no hizo falta, la sección no aparece. En modo ingeniero, si el plan no trae diagrama propio, se muestra el del diseño.
+Si el plan trae un diagrama, el resumen del chat y **Ver completo** suman una sección `### Diagrama` con la fuente en un bloque `d2`: cómo se conectan las piezas que toca el plan. La TUI lo dibuja (nunca muestra el código); si no entra en la pantalla, lo abrís completo con `v`. Leelo antes de aprobar; si el planner no lo pidió o no hizo falta, la sección no aparece. En modo ingeniero, si el plan no trae diagrama propio, se muestra el del diseño.
+
+### Cuando el plan extiende uno terminado
+
+Si después de los lotes pedís cambios con `/nxy:change <qué cambiar>`, el planner vuelve a trabajar con los lotes hechos a la vista: los conserva tal cual (nxy los copia del plan guardado aunque el planner los toque) y agrega lotes nuevos después, cada uno con su test que primero falla. Un plan sin ningún lote nuevo se rechaza. Al aprobarlo no se pregunta la rama: los lotes nuevos van en la misma, corren con su rojo y verde, y después vuelven a correr los tests afectados, la review y la documentación.
 
 ## Qué significa
 

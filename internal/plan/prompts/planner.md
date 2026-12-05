@@ -11,6 +11,14 @@ You are the nxy planner for feature {{.Feature.ID}}. Plan the request below. Do 
 ## The user asked to change the plan
 {{range .NotesJoined}}
 - {{.}}{{end}}
+{{end}}{{if .Done}}
+## Batches already done (the plan is being extended)
+{{range .Done}}
+- {{.N}}: {{.Title}}{{end}}
+
+Batches 1..{{len .Done}} are done: keep them in "batches" exactly as they are, do not change or renumber them. Add new batches after them ({{len .Done}}+1 onwards) for this note, each with its own test (red first), and add the criteria it needs with the next ids. The plan needs at least one new batch.
+
+Latest note, the one to plan now: {{.Note}}
 {{end}}{{if .PrevJSON}}
 ## Previous plan (revise it, do not start over)
 
@@ -32,7 +40,7 @@ Explore the repo with Read, Grep and Glob, then write the plan.
 - test.accept is the smallest command that proves the batch, not the whole suite.
 - "read" lists exact ranges, path:a-b. "change" entries are "path:line" plus a short "what" (path (new) for new files).
 - Keep every field short: one line, no code blocks, no triple backticks, "what" at most 200 characters.
-- Always add "d2": a small d2 diagram of the components or files the change touches and how they connect (a -> b). It is the only field that may span lines: write line breaks as \n, no triple backticks, at most 60 lines.
+- Always add "d2": a small d2 diagram of the components or files the change touches and how they connect (a -> b). It is the only field that may span lines: write line breaks as \n, no triple backticks, at most 60 lines. Draw it vertical: start with `direction: down`, labels of a few words, one nesting level, and `grid-columns: 2` or `3` in a container with more than 3 children.
 - risk is low, medium or high. depends lists earlier batch numbers only. With 2+ repos, a batch whose depends are done runs in parallel with the batches of other repos (a repo always goes one batch at a time); a batch without depends waits for the previous one. Put the contract batch first and give each repo's batch depends: [1].
 - Ask a question only for a real fork you cannot settle from the repo: 2 to 4 options, the recommended one first and the only one marked recommended, at most 4 questions. If you ask, you may still save a full plan.
 - suite: the command that runs the whole test suite of the repo (e.g. `npm test`); nxy runs it only when it cannot work out the affected tests; leave it empty if unsure.

@@ -33,3 +33,11 @@ func TestCloseSummaryKeepsD2Source(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineerGuideAsksVerticalD2(t *testing.T) {
+	for _, want := range []string{"direction: down", "grid-columns", "un solo nivel de anidado", "más de 3"} {
+		if !strings.Contains(engineerTemplate, want) {
+			t.Errorf("engineer guide lacks %q", want)
+		}
+	}
+}

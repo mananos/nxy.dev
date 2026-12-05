@@ -33,4 +33,4 @@
 
   DIAGRAMA
   [formato: Formato]                                                          
-  a  aprobar     c  cambiar     x  parar     ←→  lote     ?  ayuda              
+  a  aprobar     c  cambiar     x  parar     v  ver dibujo     ?  ayuda         

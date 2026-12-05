@@ -20,9 +20,9 @@ func (planScreen) crumb(*state, route) string { return "Plan" }
 
 func (planScreen) keys(st *state, r route) []hint {
 	if p := st.data.Plans[r.key]; p != nil && p.State == views.PlanApproval {
-		return []hint{{"a", "aprobar"}, {"c", "cambiar"}, {"x", "parar"}, {"←→", "lote"}, {"enter", "código"}}
+		return []hint{{"a", "aprobar"}, {"c", "cambiar"}, {"x", "parar"}, {"v", "ver dibujo"}, {"←→", "lote"}, {"enter", "código"}}
 	}
-	return []hint{{"←→", "lote"}, {"↑↓", "archivo"}, {"enter", "ver código"}, {"a", "agentes"}, {"d", "decidir"}, {"r", "recalcular"}}
+	return []hint{{"←→", "lote"}, {"↑↓", "archivo"}, {"enter", "ver código"}, {"v", "ver dibujo"}, {"a", "agentes"}, {"d", "decidir"}, {"r", "recalcular"}}
 }
 
 // planBatch is the position of the batch under the cursor. It starts on the red batch of a plan
@@ -184,7 +184,7 @@ func (planScreen) view(st *state, r route, w int) ([]line, int) {
 		focus = len(out) + selRow
 		out = append(out, indent(impact, 2)...)
 	}
-	if p.Diagram.Source != "" {
+	if p.Diagram.Source != "" { // same choice as the engineer, at full width
 		out = append(out, nil)
 		out = append(out, indent([]line{L(heading("Diagrama"))}, 2)...)
 		out = append(out, indent(engDiagram(p.Diagram, w-4), 2)...)
@@ -371,6 +371,8 @@ func (planScreen) key(st *state, r route, k string) intent {
 			return intent{toast: st.runAction(actionReq{label: "parar", a: a, reloadOnErr: true,
 				after: func() { st.toast = "feature parada" }})}
 		}
+	case "v":
+		return intent{push: &route{screen: "diagrama", key: r.key, feature: "plan"}}
 	case "d":
 		if approval {
 			return intent{}

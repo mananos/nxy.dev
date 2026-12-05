@@ -49,21 +49,22 @@ Teclas de la pantalla Ingeniero (`enter` desde Inicio sobre una feature en dise�
 | `enter` | Elegir la opción: contesta la pregunta si Claude ya la hizo; si no, guarda tu elección y Claude la recibe en tu próximo mensaje |
 | `h` | Alternar el diagrama de **cómo es hoy** («Así es hoy») |
 | `c` | Mostrar u ocultar **qué elegiría Claude** |
+| `v` | Ver el dibujo de la opción (o el de hoy) en pantalla completa |
 | `←` `→` | Caminar por las bifurcaciones de la agenda; sobre una ya decidida se ve qué decidiste |
 | `r` | Reabrir la bifurcación decidida que tenés marcada: pide `y`/`n` («Reabrir B1: se borra D1») |
 | `esc` | Volver |
 
 **Cambiar una decisión que elegiste por error.** Mientras la feature está en **Diseñando**, en la pantalla Ingeniero caminá con `←` `→` hasta la bifurcación decidida, apretá `r` y confirmá con `y`: la decisión se borra y la bifurcación vuelve a quedar abierta y actual, y Claude lo recibe en tu próximo mensaje. También podés pedírselo a Claude en el chat («reabrí B1»): él lo hace con `nxy design reopen`. Los números `D<n>` no se reusan: la próxima decisión que guardes sigue la cuenta. Después de cerrar el diseño ya no se reabre acá: usá **Cambiar** en la aprobación del plan.
 
-Los diagramas los dibuja `d2` si lo instalaste (`/nxy:setup`, ver [Instalación](instalacion.md)); sin `d2` ves la fuente del diagrama como texto, y todo lo demás funciona igual. Si un diagrama tiene un error, nxy se lo devuelve a Claude para que lo corrija antes de guardarlo.
+Los diagramas los dibuja `d2` si lo instalaste (`/nxy:setup`, ver [Instalación](instalacion.md)). nxy lo dibuja de arriba hacia abajo y de izquierda a derecha y muestra el que entra en la columna; si no entra, lo muestra a todo el ancho y, si tampoco entra, te avisa y lo abrís en pantalla completa con `v` (ver dibujo): `←` `→` lo corren de costado, `↑` `↓` lo desplazan y `esc` vuelve. En la TUI nunca ves el código d2: sin `d2`, o si `d2` tarda más de lo esperado (se reintenta solo), ves un aviso, y todo lo demás funciona igual. Si un diagrama tiene un error, nxy se lo devuelve a Claude para que lo corrija antes de guardarlo. Los cambios que pidas después de terminados los lotes se piden con `/nxy:change` (ver [Plan y lotes](plan-y-lotes.md)); mientras hay una feature activa, los subagentes ajenos a nxy no pueden escribir en el repo y el rechazo les indica ese camino.
 
-Cuando no hay dibujo, el aviso debajo de la fuente dice por qué:
+Cuando no hay dibujo, el aviso dice por qué:
 
 - `d2 no está: instalalo desde Config o poné su ruta en NXY_D2_PATH`: nxy no encuentra `d2`. Si lo instalaste en otro lugar, poné su ruta en `NXY_D2_PATH` (ver [Configuración](configuracion.md)); después de instalarlo, el dibujo aparece solo en unos segundos.
 - `el dibujo tiene un error: <mensaje>`: `d2` no pudo dibujar esa fuente; Claude recibe el mismo error y la corrige.
 - `d2 tardó: se reintenta solo`: `d2` no terminó a tiempo; la TUI lo vuelve a intentar en la próxima carga, sin que hagas nada.
 
-Un dibujo más ancho que la columna derecha ya no se corta: la TUI pasa a una sola columna (las opciones arriba y el dibujo abajo, con todo el ancho) para que lo veas entero, sin tener que achicar la letra. Si ni así entra en la pantalla, ves su código `d2` con el aviso `el dibujo pide N columnas y hay M: se muestra su código d2`. Para verlo dibujado, agrandá la ventana o la terminal hasta que haya al menos N columnas.
+Un dibujo más ancho que la columna derecha no se corta: la TUI pasa a una sola columna (las opciones arriba y el dibujo abajo, con todo el ancho) para que lo veas entero. Si ni así entra en la pantalla, ves el aviso `el dibujo pide N columnas y hay M`, y lo abrís en pantalla completa con `v`. Nunca se muestra el código `d2`.
 
 ## Comandos y config
 

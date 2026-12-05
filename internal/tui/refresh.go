@@ -177,6 +177,53 @@ func (st *state) onLive() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// diagEvery is how often a view with a slow d2 drawing is asked again.
+const diagEvery = 2 * time.Second
+
+type diagTick struct{}
+
+// diagPending tells whether the plan or engineer on top has a diagram d2 did not answer in time.
+func (st *state) diagPending() bool {
+	r := st.top()
+	switch r.screen {
+	case "plan":
+		p := st.data.Plans[r.key]
+		return p != nil && p.Diagram.Problem == "slow"
+	case "ingeniero":
+		e := st.data.Engineer[r.key]
+		if e == nil {
+			return false
+		}
+		if e.Today.Problem == "slow" {
+			return true
+		}
+		for _, o := range e.Options {
+			if o.Diagram.Problem == "slow" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// diagTickCmd arms the tick that asks the top view again while a drawing is pending, once.
+func (st *state) diagTickCmd() tea.Cmd {
+	if st.ld == nil || st.stale || st.diagOn || !st.diagPending() {
+		return nil
+	}
+	st.diagOn = true
+	return tea.Tick(diagEvery, func(time.Time) tea.Msg { return diagTick{} })
+}
+
+// onDiag asks the top view again and arms the next tick.
+func (st *state) onDiag() tea.Cmd {
+	st.diagOn = false
+	if st.stale || !st.diagPending() {
+		return nil
+	}
+	return tea.Batch(st.topCmd(true))
+}
+
 // cursorRows are the ids of the rows one cursor of a screen moves over. suffix is the part of the
 // cursor key after the route's; implicit means a cursor never moved counts as row 0.
 type cursorRows struct {

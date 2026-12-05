@@ -63,6 +63,10 @@ El hilo principal tampoco escribe el repo: ni con `Edit` ni por consola (`echo >
 
 `/nxy:feature` (y `/nxy:engineer`) arranca **sólo escrito o pegado al principio del mensaje** (aceptan espacios, backticks o un bloque de código alrededor); Claude no puede arrancarla por vos: si lo intenta, nxy lo rechaza y te pide que la tipees. Si el comando está en una línea posterior, nxy te avisa que no arrancó ninguna feature. Para aprobar el plan podés usar el diálogo o escribir la aprobación en el chat (después de **Ver completo** también); nxy la toma igual. Ver los [mensajes](mensajes.md).
 
+### Cambios extra después de los lotes
+
+Cuando los lotes terminaron (desde la verificación de lo afectado hasta la documentación) y querés algo más, escribí `/nxy:change <qué cambiar>`. Sólo funciona tipeado por vos: Claude no puede dispararlo, nxy lo rechaza. El texto es la nota y vuelve al planner, que **agrega lotes nuevos sin rehacer los ya hechos**; los lotes nuevos van con TDD (`nxy batch red|green`) y después se repiten lo afectado, la review y la documentación. En otra fase se rechaza y el mensaje dice cuándo se puede; en la aprobación del plan usá **Cambiar**.
+
 Hay **una sola feature sin terminar por checkout**; si ya hay una, `/nxy:feature` la rechaza con `feature <id> in progress (<estado>); next step …; to end it: nxy feature stop`. Un `/clear`, una compactación o abrir otra sesión no pierden nada. Una sesión nueva puede tener su propia feature en la misma carpeta sólo si la que la ocupa pertenece a otra sesión viva.
 
 ## Qué hacer
@@ -84,6 +88,7 @@ Una nota (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otr
 | --- | --- |
 | `/nxy:feature <pedido>` | Arranca la feature |
 | `/nxy:engineer <pedido>` | Arranca la feature en modo ingeniero |
+| `/nxy:change <qué cambiar>` | Con los lotes ya hechos, agrega lotes nuevos (sólo tipeado por vos) |
 | `nxy status` | Dónde está la feature de esta carpeta |
 | `nxy feature stop [--feature <id>]` | La termina en cualquier punto |
 | `nxy feature rule "<texto>" --question "<qué resuelve>"` | Anota una regla candidata de la feature activa; se pregunta al cerrar, no se guarda ahora |

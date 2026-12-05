@@ -47,9 +47,11 @@ type viewToolset struct {
 	// RgFound says whether rg is installed.
 	RgFound func() bool
 	// Grep is the rows (one per file, at most 30) where word appears in root.
-	Grep     func(ctx context.Context, root, word string) []tools.RgRow
-	FindD2   func() (path, version string, ok bool)
-	RenderD2 func(ctx context.Context, bin, src string) ([]string, error)
+	Grep   func(ctx context.Context, root, word string) []tools.RgRow
+	FindD2 func() (path, version string, ok bool)
+	// FindD2Status is FindD2 telling found|slow|missing apart; when set it wins over FindD2.
+	FindD2Status func() (path, version string, st tools.D2Status)
+	RenderD2     func(ctx context.Context, bin, src string) ([]string, error)
 }
 
 func realViewTools(getenv func(string) string) viewToolset {
@@ -71,8 +73,9 @@ func realViewTools(getenv func(string) string) viewToolset {
 			r := tools.RgSearch(ctx, root, word, tools.RgOpts{MaxRows: 30, MaxPerFile: 1, Word: true, Getenv: getenv})
 			return r.Rows
 		},
-		FindD2:   func() (string, string, bool) { return tools.FindD2(getenv) },
-		RenderD2: tools.RenderD2,
+		FindD2:       func() (string, string, bool) { return tools.FindD2(getenv) },
+		FindD2Status: func() (string, string, tools.D2Status) { return tools.FindD2Status(getenv) },
+		RenderD2:     tools.RenderD2,
 	}
 }
 
@@ -80,7 +83,7 @@ func realViewTools(getenv func(string) string) viewToolset {
 var viewTools viewToolset
 
 func (t viewToolset) isSet() bool {
-	return t.Indexed != nil || t.Affected != nil || t.RgFound != nil || t.Grep != nil || t.FindD2 != nil || t.RenderD2 != nil
+	return t.Indexed != nil || t.Affected != nil || t.RgFound != nil || t.Grep != nil || t.FindD2 != nil || t.FindD2Status != nil || t.RenderD2 != nil
 }
 
 // tools is the toolset of this source: the test replacement, else the real one over its getenv.

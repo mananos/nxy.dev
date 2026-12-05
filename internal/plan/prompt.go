@@ -158,6 +158,27 @@ type plannerData struct {
 	Design       *domain.Design
 	Delegated    []domain.Fork
 	Mem          string
+	// Done are the batches already green or accepted (a plan that extends a finished one) and Note
+	// the latest change note, apart from the older ones in NotesJoined.
+	Done []domain.Batch
+	Note string
+}
+
+// DoneBatches are the batches of the plan whose step is green or accepted, in plan order.
+func DoneBatches(f domain.Feature) []domain.Batch {
+	if f.Plan == nil {
+		return nil
+	}
+	var out []domain.Batch
+	for _, b := range f.Plan.Batches {
+		for _, s := range f.State.Steps {
+			if s.N == b.N && (s.Status == domain.StepGreen || s.Status == domain.StepAccepted) {
+				out = append(out, b)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // PlannerPrompt builds the full prompt of the planner: the literal request,
@@ -172,6 +193,11 @@ func PlannerPrompt(f domain.Feature, exe, mem string) string {
 		Example:      plannerExample,
 		MultiExample: multiRepoExample,
 		NotesJoined:  f.ChangeNotes,
+	}
+	if done := DoneBatches(f); len(done) > 0 && len(f.ChangeNotes) > 0 {
+		d.Done = done
+		d.Note = f.ChangeNotes[len(f.ChangeNotes)-1]
+		d.NotesJoined = f.ChangeNotes[:len(f.ChangeNotes)-1]
 	}
 	tmpl := plannerTmpl
 	if engineer {

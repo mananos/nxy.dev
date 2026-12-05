@@ -205,7 +205,7 @@ func TestPreToolBashShellWrites(t *testing.T) {
 	for _, c := range deny {
 		h, _, _ := withFeature()
 		r := h.Handle(context.Background(), bash(c, "", ""))
-		if !strings.Contains(r.Deny, "does not write code") {
+		if !strings.Contains(r.Deny, "do not write code") {
 			t.Errorf("%q: deny = %q", c, r.Deny)
 		}
 	}

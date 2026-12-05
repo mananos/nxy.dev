@@ -51,7 +51,7 @@ func TestPreToolEdit(t *testing.T) {
 		{"outside", edit(filepath.Join(outside, "x.md"), ""), false},
 		{"relative inside", edit("a/b.go", ""), true},
 		{"relative escaping", edit("../elsewhere/x", ""), false},
-		{"subagent", edit(filepath.Join(root, "a.go"), "agent-1"), false},
+		{"nxy subagent", withType(edit(filepath.Join(root, "a.go"), "agent-1"), roleReviewer), false},
 		{"sibling prefix", edit(root+"-other/a.go", ""), false},
 	}
 	for _, c := range cases {
@@ -76,6 +76,77 @@ func TestPreToolEdit(t *testing.T) {
 		h, st := flowHooks(false)
 		seed(t, h, st, root, domain.State{Phase: domain.PhaseDone, Outcome: domain.OutcomeStopped}, domain.Action{})
 		if r := h.Handle(context.Background(), edit(filepath.Join(root, "a.go"), "")); r.Deny != "" {
+			t.Errorf("deny = %q", r.Deny)
+		}
+	})
+}
+
+func withType(ev HookEvent, agentType string) HookEvent {
+	ev.AgentType = agentType
+	return ev
+}
+
+func TestForeignSubagentWriteDenied(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	for _, agentType := range []string{"general-purpose", "Plan", ""} {
+		for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
+			h, st := flowHooks(false)
+			seed(t, h, st, root, approvalState, approvalNext)
+			ev := HookEvent{Name: "PreToolUse", Tool: tool, FilePath: filepath.Join(root, "a.go"), AgentID: "agent-1",
+				AgentType: agentType, ProjectDir: root, Cwd: root}
+			r := h.Handle(context.Background(), ev)
+			if r.Deny == "" || !strings.Contains(r.Deny, "/nxy:change") {
+				t.Errorf("%s %q inside: deny = %q", tool, agentType, r.Deny)
+			}
+			ev.FilePath = filepath.Join(outside, "x.go")
+			if r := h.Handle(context.Background(), ev); r.Deny != "" {
+				t.Errorf("%s %q outside: deny = %q", tool, agentType, r.Deny)
+			}
+		}
+	}
+
+	shell := func(cmd, agentType string) HookEvent {
+		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, AgentID: "agent-1",
+			AgentType: agentType, ProjectDir: root, Cwd: root}
+	}
+	t.Run("shell write denied with a feature", func(t *testing.T) {
+		h, st := flowHooks(false)
+		seed(t, h, st, root, approvalState, approvalNext)
+		r := h.Handle(context.Background(), shell("echo x > "+filepath.ToSlash(filepath.Join(root, "a.go")), "general-purpose"))
+		if r.Deny == "" || !strings.Contains(r.Deny, "/nxy:change") {
+			t.Errorf("deny = %q", r.Deny)
+		}
+	})
+	t.Run("shell write outside and reads allowed", func(t *testing.T) {
+		h, st := flowHooks(false)
+		seed(t, h, st, root, approvalState, approvalNext)
+		for _, cmd := range []string{"echo x > " + filepath.ToSlash(filepath.Join(outside, "a.go")), "cat a.go"} {
+			if r := h.Handle(context.Background(), shell(cmd, "general-purpose")); r.Deny != "" {
+				t.Errorf("%q: deny = %q", cmd, r.Deny)
+			}
+		}
+	})
+	t.Run("no feature no gate", func(t *testing.T) {
+		h, _ := flowHooks(false)
+		r := h.Handle(context.Background(), shell("echo x > "+filepath.ToSlash(filepath.Join(root, "a.go")), "general-purpose"))
+		if r.Deny != "" {
+			t.Errorf("deny = %q", r.Deny)
+		}
+	})
+	t.Run("task launch allowed", func(t *testing.T) {
+		h, st := flowHooks(false)
+		seed(t, h, st, root, approvalState, approvalNext)
+		ev := HookEvent{Name: "PreToolUse", Tool: "Task", Subagent: "general-purpose", ProjectDir: root, Cwd: root}
+		if r := h.Handle(context.Background(), ev); r.Deny != "" {
+			t.Errorf("deny = %q", r.Deny)
+		}
+	})
+	t.Run("main thread names change", func(t *testing.T) {
+		h, st := flowHooks(false)
+		seed(t, h, st, root, approvalState, approvalNext)
+		ev := HookEvent{Name: "PreToolUse", Tool: "Write", FilePath: filepath.Join(root, "a.go"), ProjectDir: root, Cwd: root}
+		if r := h.Handle(context.Background(), ev); !strings.Contains(r.Deny, "/nxy:change") {
 			t.Errorf("deny = %q", r.Deny)
 		}
 	})
@@ -134,7 +205,7 @@ func TestPreToolEditImplementerAllow(t *testing.T) {
 		{"listed relative", runningState, ev("sub/b.go", roleImplementer), true, 1},
 		{"unlisted", runningState, ev(filepath.Join(root, "other.go"), roleImplementer), false, 1},
 		{"escapes", runningState, ev(root+"/sub/../../calc.go", roleImplementer), false, 0},
-		{"other subagent", runningState, ev(filepath.Join(root, "calc.go"), "other:agent"), false, 0},
+		{"other subagent", runningState, ev(filepath.Join(root, "calc.go"), roleReviewer), false, 0},
 		{"other phase", domain.State{Phase: domain.PhaseApproval}, ev(filepath.Join(root, "calc.go"), roleImplementer), false, 0},
 	}
 	for _, c := range cases {

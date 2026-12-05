@@ -245,6 +245,59 @@ func TestPlanSaveOnStoppedFeature(t *testing.T) {
 	}
 }
 
+const flowExtension = `{"title":"Flag","criteria":[{"id":"R1","text":"adds the flag","test":"tdd"}],` +
+	`"batches":[{"n":1,"title":"changed by the planner","covers":["R1"],"change":[{"at":"cmd/main.go:10","what":"x"}],` +
+	`"test":{"kind":"new","name":"TestFlag","accept":"go test ./cmd/"},"risk":"low"},` +
+	`{"n":2,"title":"second","covers":["R1"],"change":[{"at":"cmd/main.go:20","what":"second flag"}],` +
+	`"test":{"kind":"new","name":"TestSecond","accept":"go test ./cmd/"},"risk":"low"}]}`
+
+func TestExtensionPlanEndToEnd(t *testing.T) {
+	repo := flowRepo(t)
+	hookCall(t, map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": repo, "prompt": "/nxy:feature add a flag"})
+	id := featureID(t)
+	if code, so, errb := runCmd(t, flowPlan, "plan", "save", "--feature", id); code != 0 {
+		t.Fatalf("plan save: code %d, out %q, err %q", code, so, errb)
+	}
+	hookCall(t, map[string]any{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "cwd": repo,
+		"tool_response": map[string]any{"answers": map[string]any{"¿Aprobás el plan " + id + " r1 de nxy?": "Aprobar"}}})
+
+	// the batch is done and the feature reviews
+	path, err := platform.DBPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s, err := sqlite.Open(ctx, path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Transition(ctx, id, func(f domain.Feature) (domain.Feature, error) {
+		f.State.Phase = domain.PhaseReviewing
+		f.State.Steps = []domain.Step{{N: 1, Status: domain.StepAccepted}}
+		return f, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	hookCall(t, map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": repo, "prompt": "/nxy:change add a second flag"})
+	if _, out, _ := runCmd(t, "", "status"); !strings.Contains(out, "Planificando") {
+		t.Fatalf("status after /nxy:change: %q", out)
+	}
+	if code, so, errb := runCmd(t, flowExtension, "plan", "save", "--feature", id); code != 0 || !strings.Contains(so, "plan r2 saved") {
+		t.Fatalf("extension save: code %d, out %q, err %q", code, so, errb)
+	}
+	hookCall(t, map[string]any{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "cwd": repo,
+		"tool_response": map[string]any{"answers": map[string]any{"¿Aprobás el plan " + id + " r2 de nxy?": "Aprobar"}}})
+	f, err := s.Feature(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.State.Phase != domain.PhaseRunningBatch || f.Next.Batch != 2 || f.Plan.Batches[0].Title != "flag" {
+		t.Fatalf("after approve: state %+v next %+v batch 1 %q", f.State, f.Next, f.Plan.Batches[0].Title)
+	}
+}
+
 func batchPlan(accept string) string {
 	return `{"title":"Flag","criteria":[{"id":"R1","text":"adds the flag","test":"tdd"}],` +
 		`"batches":[{"n":1,"title":"flag","covers":["R1"],"change":[{"at":"cmd/main.go:10","what":"parse the flag"}],` +
