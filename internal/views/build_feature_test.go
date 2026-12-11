@@ -26,7 +26,7 @@ func TestHeaderStageAndStatusPerPhase(t *testing.T) {
 		domain.PhaseDesigning: StageDesign,
 		domain.PhasePlanning:  StagePlan, domain.PhaseQuestions: StagePlan, domain.PhaseNoTests: StagePlan,
 		domain.PhaseApproval: StagePlan, domain.PhaseChangeNote: StagePlan, domain.PhasePlannerFailed: StagePlan,
-		domain.PhaseRepoClash: StagePlan, domain.PhaseBranch: StagePlan,
+		domain.PhaseRepoClash: StagePlan, domain.PhaseBranch: StagePlan, domain.PhaseRouting: StagePlan, domain.PhaseQuick: StageBatches,
 		domain.PhaseRunningBatch: StageBatches, domain.PhaseVerifyingBatch: StageBatches, domain.PhaseBatchFailed: StageBatches,
 		domain.PhaseBatchPause: StageBatches,
 		domain.PhaseAffected:   StageBatches, domain.PhaseAffectedFix: StageBatches, domain.PhaseAffectedFailed: StageBatches,

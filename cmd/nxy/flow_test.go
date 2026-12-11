@@ -64,6 +64,15 @@ func hookCall(t *testing.T, payload map[string]any) string {
 	if code != 0 {
 		t.Fatalf("hook exit %d: %s", code, errb)
 	}
+	if p, _ := payload["prompt"].(string); strings.HasPrefix(p, "/nxy:feature") {
+		// the feature starts at the routing step: these tests follow the large path
+		// (best effort: a second feature, or a refused start, has nothing to route here)
+		if _, sout, _ := runCmd(t, "", "status"); strings.Contains(sout, "feature: ") && strings.Contains(out, "choose the road") {
+			if rc, rout, _ := runCmd(t, "", "feature", "route", "large", "--why", "test", "--feature", featureID(t)); rc == 0 {
+				return rout
+			}
+		}
+	}
 	return out
 }
 

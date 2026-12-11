@@ -63,7 +63,7 @@ func StageOf(p domain.Phase) string {
 	switch p {
 	case domain.PhaseDesigning:
 		return StageDesign
-	case domain.PhaseRunningBatch, domain.PhaseVerifyingBatch, domain.PhaseBatchFailed, domain.PhaseBatchPause,
+	case domain.PhaseQuick, domain.PhaseRunningBatch, domain.PhaseVerifyingBatch, domain.PhaseBatchFailed, domain.PhaseBatchPause,
 		domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified:
 		return StageBatches
 	case domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings,

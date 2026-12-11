@@ -140,7 +140,7 @@ func TestStartFeatureCapturesRequestVerbatim(t *testing.T) {
 	if f.Request != req {
 		t.Errorf("request = %q, want %q", f.Request, req)
 	}
-	if f.State.Phase != domain.PhasePlanning || f.Next.Kind != domain.DispatchPlanner {
+	if f.State.Phase != domain.PhaseRouting || f.Next.Kind != domain.ChooseRoute {
 		t.Errorf("state = %+v next = %+v", f.State, f.Next)
 	}
 	if f.Repo != "repo:/p" || f.ProjectDir != "/p" || f.ID == "" {
@@ -218,7 +218,7 @@ func TestStartFeatureSecondIsRejected(t *testing.T) {
 	first := h.Handle(context.Background(), prompt("/nxy:feature one"))
 	r := h.Handle(context.Background(), prompt("/nxy:feature two"))
 	id := first.Next.Feature.ID
-	for _, want := range []string{id, "in progress", "Trabajando", "Planificar", "`nxy feature stop`"} {
+	for _, want := range []string{id, "in progress", "Trabajando", "Elegir camino", "`nxy feature stop`"} {
 		if !strings.Contains(r.Deny, want) {
 			t.Errorf("deny %q lacks %q", r.Deny, want)
 		}
@@ -288,7 +288,7 @@ func TestSessionStartReinjectsStep(t *testing.T) {
 	}
 	started := h.Handle(context.Background(), prompt("/nxy:feature go"))
 	r := h.Handle(context.Background(), ev)
-	if r.Next == nil || r.Next.Feature.ID != started.Next.Feature.ID || r.Next.Feature.Next.Kind != domain.DispatchPlanner {
+	if r.Next == nil || r.Next.Feature.ID != started.Next.Feature.ID || r.Next.Feature.Next.Kind != domain.ChooseRoute {
 		t.Errorf("response = %+v", r)
 	}
 	if want := "nxy: feature " + started.Next.Feature.ID + " pendiente (" + r.Next.Feature.Next.Label() + ") — escribí cualquier cosa para seguir"; r.Notice != want || r.Next.Feature.Next.Label() == "" {
@@ -325,7 +325,7 @@ func TestSessionStartBothNotices(t *testing.T) {
 func TestSessionStartBackgroundPlannerWaits(t *testing.T) {
 	h, st := flowHooks(false)
 	started := h.Handle(context.Background(), prompt("/nxy:feature go"))
-	id := started.Next.Feature.ID
+	id := routedLarge(t, h, started.Next.Feature).ID
 	f := st.feats[id]
 	f.Background = rolePlanner
 	st.feats[id] = f

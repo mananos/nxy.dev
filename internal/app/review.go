@@ -4,11 +4,13 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/flow"
 	"github.com/mananos/nxy.dev/v2/internal/review"
+	"github.com/mananos/nxy.dev/v2/internal/route"
 )
 
 // reviewLenses is the lens set of a project: embedded < user < repo.
@@ -98,6 +100,7 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 	multi := len(f.Repos) > 1
 	var sel []review.Selected
 	var cross [][]review.File
+	var allPaths []string
 	risk, why := planned, ""
 	for _, r := range f.RepoList() {
 		dir, base := repoDir(r), r.Base
@@ -119,6 +122,7 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 				}
 			}
 		}
+		allPaths = append(allPaths, paths...)
 		rfiles := h.reviewFiles(dir, paths)
 		if multi {
 			lf := make([]review.File, len(rfiles))
@@ -156,6 +160,27 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 		crisk, cwhy := review.Raise(planned, csel)
 		if review.Max(risk, crisk) != risk || (why == "" && cwhy != "") {
 			risk, why = review.Max(risk, crisk), cwhy
+		}
+	}
+	// The declared risk of the feature (and the diff paths of route.riskPaths) lifts the depth, never
+	// lowers it: an item 1 or 2 is high, any other item that is not purely visual is medium.
+	decl := f.Risk
+	if h.RiskPaths != nil {
+		decl = route.RaiseByPaths(decl, allPaths, h.RiskPaths.Paths(f.ProjectDir))
+	}
+	if decl.Fires() {
+		for _, it := range decl.Items {
+			lvl := domain.RiskMedium
+			if it.N == 1 || it.N == 2 {
+				lvl = domain.RiskHigh
+			}
+			if review.Max(risk, lvl) != risk {
+				risk = lvl
+				why = "riesgo declarado: ítem " + strconv.Itoa(it.N)
+				if it.Why != "" {
+					why += " (" + it.Why + ")"
+				}
+			}
 		}
 	}
 	rv := domain.Review{Risk: risk, RiskWhy: why, Quick: risk == domain.RiskLow, Warning: h.reviewWarning(f.ProjectDir)}

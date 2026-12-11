@@ -12,6 +12,25 @@ El recorrido completo, del pedido al cierre:
 
 ![Flujo de una feature: pedido, plan que aprobás, lotes con su Accept, tests afectados, review y cierre](assets/diagrams/flujo-feature.png)
 
+## Qué camino se elige
+
+Al arrancar, el hilo principal decide solo, sin preguntar, y avisa en una línea qué camino toma y por qué. Podés contestar **«completo»** o **«rápido»** para cambiarlo; lo registra con `nxy feature route small|large --why "<motivo>"`. Vale **«rápido»** hasta que aprobás el plan, y **«completo»** desde la elección o desde el camino rápido.
+
+Son dos ejes independientes:
+
+- **Tamaño.** Es chico si se cumplen las tres: se entiende con 3 lecturas o unos 10k tokens, no toca ningún ítem de riesgo, y se podría terminar sólo con el pedido y el `git diff`. La cantidad de archivos no decide.
+- **Riesgo.** Al terminar, el modelo declara `Risk: item N (motivo)` o `Risk: none`. Ítems: 1) datos irreversibles, 2) seguridad, 3) contratos que otros usan (cambiar o sacar, no agregar), 4) concurrencia, 5) entrega o entorno (instaladores, release, CI, deploy, dependencias), 6) ningún test atraparía una regresión. nxy puede subir el riesgo mirando las rutas del diff (`route.riskPaths`, ver [Configuración](configuracion.md)), nunca bajarlo.
+
+| Cambio | Camino | Qué pasa al final |
+| --- | --- | --- |
+| Chico, sin riesgo | Rápido: el hilo principal edita directo, sin planner ni lotes | Corren los tests afectados una vez; sin review |
+| Chico, con riesgo | Rápido | Review independiente (lentes; con los ítems 1 y 2, también refuter) |
+| Chico y puramente visual (CSS, layout, estilos) | Rápido | Sin review: el cierre te avisa que ningún test lo cubre y te pide que lo mires |
+| Grande, sin riesgo | Completo: planner, aprobación, lotes con test | Review rápida |
+| Grande, con riesgo | Completo | Review de profundidad media o alta según el ítem |
+
+En el camino rápido nxy arma un plan mínimo sin lotes (R1 = tu pedido) para que los afectados, la review y el cierre sigan igual. El hilo principal edita sólo para esa feature ([El freno](gate.md)); ve fallar el test si aplica y corre el test puntual y los afectados una vez. Si los afectados salen en rojo, un implementer arregla una vez y después elegís **Reintentar**, **Seguir** o **Parar**. No hay búsqueda de docs ni documenter: el hilo principal actualiza en el momento los docs que nombran el cambio. Cuando termina declara con `nxy feature done --risk "Risk: none"` (o `"Risk: item N (motivo)"`, con `--visual` si es visual). Si un cambio chico crece o aparece riesgo a mitad de camino, pasa al flujo completo y lo ya hecho queda como punto de partida del plan. En el camino completo declara el riesgo el implementer con una línea `risk:` al final; nxy las junta (unión, nunca baja). `/nxy:engineer` no pasa por el ruteo: siempre es flujo completo.
+
 ## Qué significa
 
 ```
@@ -50,7 +69,7 @@ El hilo principal tampoco escribe el repo: ni con `Edit` ni por consola (`echo >
 
 | Estado | Quiere decir |
 | --- | --- |
-| **Trabajando** | nxy o un subagente hace algo (planificando, ejecutando un lote, arreglando) |
+| **Trabajando** | nxy o un subagente hace algo (eligiendo camino, cambio rápido, planificando, ejecutando un lote, arreglando) |
 | **Verificando** | Se corre una prueba (un lote, los afectados, la review) |
 | **Necesita tu decisión** | Te toca a vos: responder, aprobar, reintentar o parar |
 | **Listo** | Terminó (con éxito, o «Parada» si la cortaste) |
@@ -87,6 +106,8 @@ Una nota (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otr
 | `nxy feature stop [--feature <id>]` | La termina en cualquier punto |
 | `nxy feature rule "<texto>" --question "<qué resuelve>"` | Anota una regla candidata de la feature activa; se pregunta al cerrar, no se guarda ahora |
 | `nxy note save "<título>"` · `list [--all]` · `done <id>` | Notas para retomar (el cuerpo va por stdin, hasta 2 KB) |
+| `nxy feature route small\|large --why "<motivo>"` | Lo corre el hilo principal: registra el camino (también cuando contestás «completo» o «rápido») |
+| `nxy feature done --risk "Risk: none"\|"Risk: item N (motivo)" [--visual]` | Lo corre el hilo principal al terminar un cambio rápido |
 | `nxy batch red\|green --feature <id> [--batch <n>]` | Lo corre el implementer, no vos: ejecuta el `Accept:` del lote |
 
 Config: `roles.<rol>.model` y `roles.<rol>.effort` para cada agente; en `nxy config set <clave> <valor> [--repo]` (ver [Configuración](configuracion.md)).

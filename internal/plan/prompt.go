@@ -162,6 +162,8 @@ type plannerData struct {
 	// the latest change note, apart from the older ones in NotesJoined.
 	Done []domain.Batch
 	Note string
+	// Started are the files a quick change already changed before it went large.
+	Started []string
 }
 
 // DoneBatches are the batches of the plan whose step is green or accepted, in plan order.
@@ -193,6 +195,7 @@ func PlannerPrompt(f domain.Feature, exe, mem string) string {
 		Example:      plannerExample,
 		MultiExample: multiRepoExample,
 		NotesJoined:  f.ChangeNotes,
+		Started:      f.Started,
 	}
 	if done := DoneBatches(f); len(done) > 0 && len(f.ChangeNotes) > 0 {
 		d.Done = done

@@ -174,6 +174,8 @@ type Hooks struct {
 	Pause BatchPause
 	// Propose says whether to ask the branch on approval (branch.propose); nil is on.
 	Propose BranchPropose
+	// RiskPaths gives route.riskPaths; nil raises nothing from the diff paths.
+	RiskPaths RiskPaths
 	// Store, Repos, Legacy and Viewer serve the feature flow; a nil Store answers nothing there.
 	Store  Store
 	Repos  Repos

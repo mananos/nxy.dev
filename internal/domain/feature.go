@@ -65,6 +65,12 @@ type Feature struct {
 	PendingPlan *Plan `json:"pending_plan,omitempty"`
 	// BranchOffer is what the branch question of the approved plan offers and has collected so far.
 	BranchOffer *BranchOffer `json:"branch_offer,omitempty"`
+	// Route is the path the feature takes (small or large) and RouteWhy the reason; Risk is its risk.
+	Route    Route    `json:"route,omitempty"`
+	RouteWhy string   `json:"route_why,omitempty"`
+	Risk     RiskDecl `json:"risk,omitempty"`
+	// Started are the files already changed when a quick change went large: the planner's starting point.
+	Started []string `json:"started,omitempty"`
 }
 
 // ProofOf is the proof of batch n; the zero Proof (with Batch n) when it has none.

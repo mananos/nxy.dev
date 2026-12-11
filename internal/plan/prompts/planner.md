@@ -11,6 +11,14 @@ You are the nxy planner for feature {{.Feature.ID}}. Plan the request below. Do 
 ## The user asked to change the plan
 {{range .NotesJoined}}
 - {{.}}{{end}}
+{{end}}{{if .Started}}
+## Already done in the quick path
+
+The main thread already started this change by hand; these files are changed in the working tree:
+{{range .Started}}
+- {{.}}{{end}}
+
+Plan what is missing taking that as the starting point: read the diff of those files, do not redo it, and cover with batches only what is left.
 {{end}}{{if .Done}}
 ## Batches already done (the plan is being extended)
 {{range .Done}}

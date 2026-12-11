@@ -272,7 +272,7 @@ func TestParallelFeatureAsksBranchForItsWorktree(t *testing.T) {
 	if b.Next == nil || b.Deny != "" {
 		t.Fatalf("B = %+v", b)
 	}
-	id := b.Next.Feature.ID
+	id := routedLarge(t, h, b.Next.Feature).ID
 	if !st.feats[id].InWorktree {
 		t.Fatalf("B is not in a worktree: %+v", st.feats[id])
 	}

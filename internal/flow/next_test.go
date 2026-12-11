@@ -59,7 +59,7 @@ func TestNextTable(t *testing.T) {
 	}
 	cases := []tcase{
 		{"requested", st{}, Event{Kind: Requested},
-			st{Phase: domain.PhasePlanning}, acs(domain.DispatchPlanner)},
+			st{Phase: domain.PhaseRouting}, acs(domain.ChooseRoute)},
 		{"engineer requested", st{}, Event{Kind: Requested, Engineer: true},
 			st{Phase: domain.PhaseDesigning}, acs(domain.DesignDebate)},
 		{"design closed", st{Phase: domain.PhaseDesigning}, Event{Kind: DesignClosed},
@@ -280,12 +280,14 @@ func TestStopFromEveryLivePhase(t *testing.T) {
 func TestOutOfOrderIsExhaustive(t *testing.T) {
 	ok := map[domain.Phase][]EventKind{
 		domain.PhaseNone:               {Requested},
-		domain.PhasePlanning:           {PlanSaved, PlannerReturned, GapsFound},
+		domain.PhaseRouting:            {RouteChosen},
+		domain.PhaseQuick:              {RouteChosen, QuickDone},
+		domain.PhasePlanning:           {PlanSaved, PlannerReturned, GapsFound, RouteChosen},
 		domain.PhaseDesigning:          {DesignClosed},
-		domain.PhaseQuestions:          {Answered, ToEngineer},
+		domain.PhaseQuestions:          {Answered, ToEngineer, RouteChosen},
 		domain.PhaseNoTests:            {NoTestsAnswered},
-		domain.PhaseApproval:           {Approved, ChangeRequested, ViewFull},
-		domain.PhaseChangeNote:         {ChangeNoted},
+		domain.PhaseApproval:           {Approved, ChangeRequested, ViewFull, RouteChosen},
+		domain.PhaseChangeNote:         {ChangeNoted, RouteChosen},
 		domain.PhasePlannerFailed:      {Decided},
 		domain.PhaseRepoClash:          {ClashAnswered, Answered},
 		domain.PhaseBranch:             {BranchReady},

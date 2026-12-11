@@ -9,6 +9,8 @@ import (
 type ActionKind string
 
 const (
+	ChooseRoute         ActionKind = "choose_route"
+	EditInline          ActionKind = "edit_inline"
 	DesignDebate        ActionKind = "design"
 	DispatchPlanner     ActionKind = "dispatch_planner"
 	AskQuestions        ActionKind = "ask_questions"
@@ -52,6 +54,8 @@ type actionInfo struct {
 }
 
 var actionTable = map[ActionKind]actionInfo{
+	ChooseRoute:         {true, "Elegir camino"},
+	EditInline:          {true, "Editar"},
 	DesignDebate:        {true, "Diseñar"},
 	DispatchPlanner:     {true, "Planificar"},
 	AskQuestions:        {true, "Responder preguntas"},

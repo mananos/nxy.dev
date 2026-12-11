@@ -94,7 +94,7 @@ func (h Hooks) preToolBash(ctx context.Context, ev HookEvent) HookResponse {
 	}
 	if (ev.AgentID == "" || ev.AgentType == roleImplementer) && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
-			if ev.AgentID == "" {
+			if ev.AgentID == "" && !quickPath(f) {
 				return HookResponse{Deny: mainThreadWriteDeny(f)}
 			}
 			if f.State.Phase == domain.PhaseRunningBatch {

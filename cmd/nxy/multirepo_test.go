@@ -433,6 +433,7 @@ func TestMultiRepoBusyReposPauseTheOtherFeature(t *testing.T) {
 	if id == "" {
 		t.Fatalf("the second feature was not created: %s", o2)
 	}
+	runCmd(t, "", "feature", "route", "large", "--why", "test", "--feature", id)
 	mrAgentPre(t, "s2", parent, "nxy:planner", "feature "+id)
 	code, out, errb := runCmd(t, mrMultiPlan(), "plan", "save", "--feature", id)
 	if code != 1 || !strings.Contains(out+errb, first) {
@@ -472,6 +473,7 @@ func TestMultiRepoBusyCheckoutOpensAWorktree(t *testing.T) {
 	first := featureID(t)
 	// Session s2 plans the same repo.
 	id := mrOtherSession(t, "s2", repo, first)
+	runCmd(t, "", "feature", "route", "large", "--why", "test", "--feature", id)
 	mrAgentPre(t, "s2", repo, "nxy:planner", "feature "+id)
 	code, out, errb := runCmd(t, batchPlan("test -f done.txt"), "plan", "save", "--feature", id)
 	if code != 0 {

@@ -57,4 +57,4 @@ Run each nxy command exactly as written, as its own Bash call, without `cd` or a
 
 {{.Failure}}
 {{end}}
-Your final reply is one line{{if .Mem}} (plus the `learned:` / `false:` lines, if any){{end}}.
+Your final reply is one line{{if .Mem}} (plus the `learned:` / `false:` lines, if any){{end}}, plus a last line `risk: none` or `risk: item N (reason)` (several items separated with `;`). Items: 1 irreversible data, 2 security, 3 contracts others use (changing or removing, not adding; also touching shared code that another behavior uses without being asked: check who else calls it), 4 concurrency, 5 delivery or environment (installers, release, CI, deploy, dependencies), 6 no test would catch a regression.

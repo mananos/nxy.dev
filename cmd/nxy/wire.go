@@ -55,6 +55,13 @@ func (batchPause) Pause(projectDir string) bool {
 	return b
 }
 
+// riskPaths reads route.riskPaths of the merged config.
+type riskPaths struct{}
+
+func (riskPaths) Paths(projectDir string) map[string]int {
+	return platform.LoadRiskPaths(projectDir, os.Getenv)
+}
+
 // branchPropose reads branch.propose of the merged config; a missing or non-boolean key is on.
 type branchPropose struct{}
 
@@ -815,7 +822,7 @@ func exePath() string {
 func newHooksStore() (app.Hooks, *lazyStore) {
 	st := &lazyStore{}
 	return app.Hooks{
-		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{}, Propose: branchPropose{},
+		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{}, Propose: branchPropose{}, RiskPaths: riskPaths{},
 		Store: st, Repos: repoKeys{}, Legacy: legacyPlugin{}, Viewer: planViewer{}, Shell: shellRunner{}, Format: gofmtCheck{}, Files: fileProbe{}, Exe: exePath(),
 		Changes: gitChanges{}, Graph: &codegraphGraph{}, Runners: runnerRows{}, Trees: fileTrees{},
 		Lenses: lensDirs{}, Diffs: gitDiffs{}, ReviewLog: st, ReviewFiles: reviewDocs{}, Docs: docsFinder{},
