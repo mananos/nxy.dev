@@ -780,7 +780,7 @@ func TestShimPrunesOldVersions(t *testing.T) {
 		lower = append(lower, fmt.Sprintf("%d.%d.%d", maj, min, pat-1))
 	}
 	// Numerically greater but lexically smaller than the current one.
-	keep := []string{version.Version, fmt.Sprintf("%d.0.0", maj+10), fmt.Sprintf("%d.%d.%d", maj, min, pat+1), "dev"}
+	keep := []string{version.Version, fmt.Sprintf("%d.0.0", maj+10), fmt.Sprintf("%d.%d.0", maj, min+10), fmt.Sprintf("%d.%d.%d", maj, min, pat+1), "dev"}
 	setup := func(t *testing.T, h string) {
 		for _, v := range append(append([]string{}, lower...), keep...) {
 			d := filepath.Join(h, "bin", v)

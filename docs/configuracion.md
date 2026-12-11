@@ -204,7 +204,7 @@ Igual que `.claude`, hay una carpeta tuya y una por repo. `NXY_HOME` mueve `~/.n
 | --- | --- | --- |
 | `~/.nxy/nxy.db` | La base SQLite: features, memoria, notas, resumen del filtro, costos por agente | No: es de tu máquina |
 | `~/.nxy/config.json` | Tu config global | No |
-| `~/.nxy/bin/<versión>/` | El binario de esa versión (el lanzador lo baja la primera vez) y, si instalaste la statusline o la fila del PATH, una copia estable del lanzador (`~/.nxy/bin/nxy.cmd`, unos 13 KB) | No |
+| `~/.nxy/bin/<versión>/` | El binario de esa versión (el lanzador lo baja la primera vez; al bajar una nueva, borra las carpetas de versiones menores y `~/.nxy/run`) y, si instalaste la statusline o la fila del PATH, una copia estable del lanzador (`~/.nxy/bin/nxy.cmd`, unos 13 KB) | No |
 | `~/.nxy/plans/` y `~/.nxy/reviews/` | El plan y la review de cada feature (`<id>.md`, 5 a 15 KB el plan), para **Ver completo**. Se borran al cerrar con éxito o al parar la feature | No |
 | `~/.nxy/cache/` | Lo que nxy puede rehacer: el motor del filtro (`engine-v2.json`), la cache de reescrituras de rtk (`rewrite-v2.json`, hasta 500 comandos, unos 75 KB) y el estado de la statusline (`statusline-v2/`, unos 7 KB por sesión; los de más de 7 días se borran) | No |
 | `~/.nxy/lenses/` | Tus lentes de review | No |

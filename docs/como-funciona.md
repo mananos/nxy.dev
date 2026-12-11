@@ -165,4 +165,6 @@ Las variables que afectan al desarrollo (`NXY_HOME`, `NXY_BIN`, `NXY_RELEASE_URL
 
 ## Relacionados
 
-- [Configuración](configuracion.md): claves, variables de entor
+- [Configuración](configuracion.md): claves, variables de entorno y dónde guarda nxy sus cosas.
+- [El freno](gate.md) · [El filtro](rtk.md) · [Memoria](memoria.md): las piezas que deciden dentro de los hooks.
+- [Si venís de la 1.x](si-venis-de-la-1x.md): el código portado y los datos que importa.
