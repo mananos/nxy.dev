@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
@@ -20,6 +21,8 @@ type StatusView struct {
 	Decisions []string // decisions of the plan and the design
 	Repos     []string // "name → branch (checkout)" once the repos have a branch
 	Paused    bool
+	Route     string // "rápido (motivo)" or "completo (motivo)"; empty before the path is chosen
+	Risk      string // the risk items, or "ninguno"; empty until declared
 }
 
 // RepoLines is one line per repo of the feature that already has a branch: "name → branch (checkout)".
@@ -62,7 +65,52 @@ func (h Hooks) Status(ctx context.Context, dir string) (StatusView, error) {
 		Decisions: featureDecisions(f),
 		Repos:     RepoLines(f),
 		Paused:    f.Paused,
+		Route:     routeLine(f),
+		Risk:      riskLine(f.Risk),
 	}, nil
+}
+
+// routeLine is the path of the feature for `nxy status`.
+func routeLine(f domain.Feature) string {
+	var s string
+	switch f.Route {
+	case domain.RouteSmall:
+		s = "rápido"
+	case domain.RouteLarge:
+		s = "completo"
+	default:
+		return ""
+	}
+	if f.RouteWhy != "" {
+		s += " (" + f.RouteWhy + ")"
+	}
+	return s
+}
+
+// riskLine is the risk of the feature for `nxy status`; empty when nothing was declared or raised.
+func riskLine(r domain.RiskDecl) string {
+	if !r.Declared && len(r.Items) == 0 {
+		return ""
+	}
+	if len(r.Items) == 0 {
+		return "ninguno"
+	}
+	var parts []string
+	for _, it := range r.Items {
+		p := fmt.Sprintf("ítem %d", it.N)
+		if it.Why != "" {
+			p += " (" + it.Why + ")"
+		}
+		if it.Raised {
+			p += " subido por nxy"
+		}
+		parts = append(parts, p)
+	}
+	s := strings.Join(parts, "; ")
+	if r.Visual {
+		s += "; visual: ningún test lo cubre, mirálo"
+	}
+	return s
 }
 
 // nextSituation says what comes next for the user: the main-thread step when there is one,

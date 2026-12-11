@@ -125,6 +125,23 @@ func LoadConfig(projectDir string, getenv func(string) string) map[string]any {
 	return cfg
 }
 
+// LoadRiskPaths is route.riskPaths of the merged config: glob -> risk item. Values that are not a
+// number from 1 to 6 (0 removes a default glob) stay out.
+func LoadRiskPaths(projectDir string, getenv func(string) string) map[string]int {
+	cfg := LoadConfig(projectDir, getenv)
+	r, _ := cfg["route"].(map[string]any)
+	m, _ := r["riskPaths"].(map[string]any)
+	out := map[string]int{}
+	for glob, v := range m {
+		f, ok := v.(float64)
+		if !ok || f != float64(int(f)) || f < 1 || f > 6 {
+			continue
+		}
+		out[glob] = int(f)
+	}
+	return out
+}
+
 // LoadFilterSettings is the filter view over LoadConfig.
 func LoadFilterSettings(projectDir string, getenv func(string) string) filter.Settings {
 	cfg := LoadConfig(projectDir, getenv)

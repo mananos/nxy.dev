@@ -422,6 +422,11 @@ type BranchPropose interface {
 	Propose(projectDir string) bool
 }
 
+// RiskPaths gives route.riskPaths of the project: glob -> risk item (1..6) that a changed path raises.
+type RiskPaths interface {
+	Paths(projectDir string) map[string]int
+}
+
 // ShellResult is the outcome of a command run by Shell: Output is the tail of stdout and stderr.
 type ShellResult struct {
 	Exit   int

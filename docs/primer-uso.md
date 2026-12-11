@@ -49,7 +49,7 @@ Cada mensaje reenvía todo el contexto acumulado: con 200k encima, cada paso cue
 
 Un orden razonable para la primera semana:
 
-1. **Pedí un cambio chico y real.** Con `/nxy:feature <pedido>`: leé el plan antes de aprobar (los `Accept:` son comandos que nxy va a correr), mirá los lotes y elegí qué hallazgos de la review arreglar. Está explicado paso a paso en [Una feature](feature.md).
+1. **Pedí un cambio chico y real.** Con `/nxy:feature <pedido>`: leé el plan antes de aprobar (los `Accept:` son comandos que nxy va a correr), mirá los lotes y elegí qué hallazgos de la review arreglar. Un cambio chico y sin riesgo va por el camino rápido (sin plan ni lotes); está explicado paso a paso en [Una feature](feature.md).
 2. **Contestá la pregunta de reglas** y revisá lo que quedó guardado con `/nxy:mem show`.
 3. **Buscá algo** con `/nxy:locate <pregunta>` cuando no sepas dónde está el código.
 4. **Mirá el gasto** con `/nxy:stats` al final de una sesión larga, y la statusline durante.

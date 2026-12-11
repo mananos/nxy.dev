@@ -2,10 +2,46 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/flow"
+	"github.com/mananos/nxy.dev/v2/internal/route"
 )
+
+// harvestRisk joins the `risk:` lines of an implementer's final reply to the risk of the feature: a
+// union, never lower. A line that does not parse is ignored.
+func (h Hooks) harvestRisk(ctx context.Context, f domain.Feature, ev HookEvent) {
+	var got []domain.RiskItem
+	for _, line := range strings.Split(ev.AgentResult, "\n") {
+		line = strings.TrimSpace(line)
+		if len(line) < 5 || !strings.EqualFold(line[:5], "risk:") {
+			continue
+		}
+		if d, err := route.ParseRisk(line); err == nil {
+			got = append(got, d.Items...)
+		}
+	}
+	if len(got) == 0 {
+		return
+	}
+	_, _, _ = h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
+		changed := false
+		for _, it := range got {
+			if !g.Risk.Has(it.N) {
+				g.Risk.Items = append(g.Risk.Items, it)
+				changed = true
+			}
+		}
+		if !changed {
+			return false
+		}
+		g.Risk.Declared = true
+		// A purely visual change stops being so once an item other than 6 joins it.
+		g.Risk.Visual = g.Risk.Visual && len(g.Risk.Items) == 1 && g.Risk.Items[0].N == 6
+		return true
+	})
+}
 
 // subagentStop handles SubagentStop of a planner or implementer launched in the background: it
 // clears the mark, leaves the result to be delivered to the main thread and applies what the
@@ -27,6 +63,7 @@ func (h Hooks) subagentStop(ctx context.Context, ev HookEvent) HookResponse {
 	if ev.AgentType == roleImplementer {
 		h.harvest(ctx, f, ev)
 		if f.State.Phase == domain.PhaseRunningBatch {
+			h.harvestRisk(ctx, f, ev)
 			h.implementerStop(ctx, ev, f)
 			return HookResponse{}
 		}

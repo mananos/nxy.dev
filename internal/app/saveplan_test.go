@@ -41,7 +41,17 @@ func startedFeature(t *testing.T, h Hooks, request string) domain.Feature {
 	if r.Next == nil {
 		t.Fatalf("not started: %+v", r)
 	}
-	return r.Next.Feature
+	return routedLarge(t, h, r.Next.Feature)
+}
+
+// routedLarge takes a feature that starts at the routing step down the large path (planning).
+func routedLarge(t *testing.T, h Hooks, f domain.Feature) domain.Feature {
+	t.Helper()
+	nf, err := h.ChooseRoute(context.Background(), f.ProjectDir, f.ID, false, "test")
+	if err != nil {
+		t.Fatalf("route large: %v", err)
+	}
+	return nf
 }
 
 func agentEv(name, sub string) HookEvent {
@@ -178,13 +188,14 @@ func TestSavePlanInvalidLeavesStoreUntouched(t *testing.T) {
 	h, st := flowHooks(false)
 	f := startedFeature(t, h, "go")
 	before := st.feats[f.ID]
+	v := st.version[f.ID]
 	bad := validPlan()
 	bad.Title = ""
 	res, err := h.SavePlan(context.Background(), f.ID, planReader(t, bad))
 	if err != nil || len(res.Problems) == 0 {
 		t.Fatalf("res = %+v err = %v", res, err)
 	}
-	if got := st.feats[f.ID]; !reflect.DeepEqual(got.State, before.State) || got.Plan != nil || got.PlanRev != 0 || st.version[f.ID] != 1 {
+	if got := st.feats[f.ID]; !reflect.DeepEqual(got.State, before.State) || got.Plan != nil || got.PlanRev != 0 || st.version[f.ID] != v {
 		t.Errorf("store changed: %+v", got)
 	}
 }

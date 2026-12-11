@@ -32,6 +32,8 @@ const (
 	BranchReady     EventKind = "branch_ready"
 	Launched        EventKind = "launched" // the main thread launched the implementer of a batch
 	Relaunch        EventKind = "relaunch" // a new process: the launched implementers were lost
+	RouteChosen     EventKind = "route_chosen"
+	QuickDone       EventKind = "quick_done" // the main thread finished editing a small change
 
 	DocsChecked        EventKind = "docs_checked"
 	DocsAnswered       EventKind = "docs_answered"
@@ -46,7 +48,7 @@ var Kinds = []EventKind{
 	ReviewDone, RefuterDone, Chosen, FixesReturned, Stop,
 	DesignClosed, GapsFound, ToEngineer, DocsChecked, DocsAnswered, DocumenterReturned,
 	RulesAnswered, ClashAnswered, BranchReady,
-	Launched, Relaunch,
+	Launched, Relaunch, RouteChosen, QuickDone,
 }
 
 // Decision is what the user picks after a step failed.
@@ -77,5 +79,7 @@ type Event struct {
 	Update       bool          // DocsAnswered: the user wants the docs updated
 	Candidates   bool          // DocsChecked, DocsAnswered, DocumenterReturned: there are rule candidates to ask about
 	Pause        bool          // Green of a batch: batches.pause is on, ask before the next ones start
+	Small        bool          // RouteChosen: the small road (false = the large one)
+	NoReview     bool          // Green of the affected tests: no risk declared, a small change closes without review
 	At           int64         // epoch ms the event happened; 0 = do not stamp the times of the steps
 }

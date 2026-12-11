@@ -36,7 +36,7 @@ Una lente es una lista de cosas a mirar que se activa según qué archivos cambi
 | `security` | Auth, tokens, pagos, criptografía, contraseñas |
 | `contract` | Cuando la feature toca **dos o más repos**: compara lo que expone un lado con lo que consume el otro y cita ambos |
 
-Las lentes `security` y `database` suben el riesgo a **alto**; `api` y `contract`, a **medio**. Si en el plan ves «subido por nxy», es esto.
+Las lentes `security` y `database` suben el riesgo a **alto**; `api` y `contract`, a **medio**. Si en el plan ves «subido por nxy», es esto. También lo suben los ítems de riesgo declarados en la feature (los 1 y 2, a alto; cualquier otro que no sea sólo visual, a medio) y las rutas de `route.riskPaths`.
 
 ### Los hallazgos
 

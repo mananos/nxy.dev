@@ -261,6 +261,34 @@ func TestSummaryNeverEmpty(t *testing.T) {
 	}
 }
 
+func TestSummaryQuickAndVisual(t *testing.T) {
+	green := &domain.AffectedRun{Runs: []domain.CommandRun{{Command: "go test", Exit: 0}}}
+	f := testFeature()
+	f.Review = nil
+	f.Route = domain.RouteSmall
+	f.Risk = domain.RiskDecl{Declared: true}
+	f.Affected = green
+	s := Summary(f)
+	if !strings.Contains(s, "R1 ✔ afectados") || !strings.Contains(s, "Camino rápido: sin review (Risk: none)") || strings.Contains(s, "La review no corrió") {
+		t.Errorf("quick Summary = %q", s)
+	}
+	f.Affected = &domain.AffectedRun{Failure: "FAIL", Runs: green.Runs}
+	if s := Summary(f); strings.Contains(s, "R1 ✔ afectados") {
+		t.Errorf("red quick Summary = %q", s)
+	}
+	f.Affected = green
+	f.Risk = domain.RiskDecl{Declared: true, Items: []domain.RiskItem{{N: 6, Why: "css"}}, Visual: true}
+	s = Summary(f)
+	if !strings.Contains(s, "Cambio visual: ningún test lo cubre. Miralo antes de commitear.") {
+		t.Errorf("visual Summary = %q", s)
+	}
+	f.Risk = domain.RiskDecl{Declared: true, Items: []domain.RiskItem{{N: 3, Why: "api"}, {N: 5, Why: "go.mod", Raised: true}}}
+	s = Summary(f)
+	if !strings.Contains(s, "Risk: item 3 (api), item 5 (go.mod) (subido por nxy)") {
+		t.Errorf("risk Summary = %q", s)
+	}
+}
+
 func TestCheckpointAndMarkdown(t *testing.T) {
 	f := testFeature()
 	f.Review.FullPath = "/tmp/f1.md"

@@ -12,6 +12,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/plan"
 	"github.com/mananos/nxy.dev/v2/internal/review"
+	"github.com/mananos/nxy.dev/v2/internal/route"
 )
 
 // reviewerInstruction words the DispatchReviewer step: every pending lens in one response,
@@ -114,6 +115,10 @@ func instruction(f domain.Feature, note, exe string, stop bool) string {
 		a.Kind = domain.Close // Close is not a main-thread action, so Next never keeps it
 	}
 	switch a.Kind {
+	case domain.ChooseRoute:
+		s = "nxy: feature " + f.ID + " — " + route.Guide(f, exe)
+	case domain.EditInline:
+		s = "nxy: feature " + f.ID + " — " + route.QuickGuide(f, exe)
 	case domain.DesignDebate:
 		s = "nxy: feature " + f.ID + " — " + design.Guide(f, exe)
 	case domain.DispatchPlanner:

@@ -11,8 +11,66 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/app"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
+	"github.com/mananos/nxy.dev/v2/internal/host/claudecode"
 	"github.com/mananos/nxy.dev/v2/internal/memory"
 )
+
+const featureRouteUsage = `uso: nxy feature route small|large --why "<motivo>" [--feature <id>]`
+const featureDoneUsage = `uso: nxy feature done --risk "Risk: none" | "Risk: item N (motivo)" [--visual] [--feature <id>]`
+
+// featureRoute is `nxy feature route small|large` and `nxy feature done`: the main thread records the
+// path it took and, in the quick path, that it finished editing with its risk. They print the next step.
+func featureRoute(action string, args []string, stdout, stderr io.Writer) int {
+	usage := featureRouteUsage
+	if action == "done" {
+		usage = featureDoneUsage
+	}
+	var pick string
+	if action == "route" {
+		if len(args) == 0 || (args[0] != "small" && args[0] != "large") {
+			fmt.Fprintln(stderr, usage)
+			return 1
+		}
+		pick, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("feature "+action, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	id := fs.String("feature", "", "")
+	why := fs.String("why", "", "")
+	risk := fs.String("risk", "", "")
+	visual := fs.Bool("visual", false, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		fmt.Fprintln(stderr, usage)
+		return 1
+	}
+	if (action == "route" && strings.TrimSpace(*why) == "") || (action == "done" && strings.TrimSpace(*risk) == "") {
+		fmt.Fprintln(stderr, usage)
+		return 1
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(stderr, "nxy feature %s: %v\n", action, err)
+		return 1
+	}
+	h, st := newHooksStore()
+	defer st.Close()
+	var f domain.Feature
+	if action == "route" {
+		f, err = h.ChooseRoute(context.Background(), dir, *id, pick == "small", *why)
+	} else {
+		f, err = h.QuickDone(context.Background(), dir, *id, *risk, *visual)
+	}
+	if errors.Is(err, app.ErrNoActiveFeature) {
+		fmt.Fprintln(stderr, "nxy: no hay una feature activa en este repo")
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "nxy feature %s: %v\n", action, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, claudecode.InstructionFor(f, "", exePath()))
+	return 0
+}
 
 // runPlan is `nxy plan save --feature <id>`: the plan JSON comes on stdin.
 // `nxy plan gaps --feature <id>` sends design holes back to the design.
@@ -87,6 +145,12 @@ func runStatus(_ []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if v.Failure != "" {
 		fmt.Fprintf(stdout, "última falla: %s\n", v.Failure)
 	}
+	if v.Route != "" {
+		fmt.Fprintf(stdout, "camino: %s\n", v.Route)
+	}
+	if v.Risk != "" {
+		fmt.Fprintf(stdout, "riesgo: %s\n", v.Risk)
+	}
 	for _, d := range v.Decisions {
 		fmt.Fprintf(stdout, "decisión: %s\n", d)
 	}
@@ -130,6 +194,9 @@ func runFeature(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 	if action == "rule" {
 		return featureRule(args, stdout, stderr)
+	}
+	if action == "route" || action == "done" {
+		return featureRoute(action, args, stdout, stderr)
 	}
 	byID := ""
 	if action == "stop" && len(args) == 2 && args[0] == "--feature" && args[1] != "" {

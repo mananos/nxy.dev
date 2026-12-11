@@ -5,6 +5,8 @@ type Phase string
 
 const (
 	PhaseNone               Phase = ""
+	PhaseRouting            Phase = "routing"
+	PhaseQuick              Phase = "quick"
 	PhaseDesigning          Phase = "designing"
 	PhasePlanning           Phase = "planning"
 	PhaseQuestions          Phase = "questions"
@@ -37,7 +39,7 @@ const (
 
 // Phases lists every internal phase (not the empty initial one).
 var Phases = []Phase{
-	PhaseDesigning, PhasePlanning, PhaseQuestions, PhaseNoTests, PhaseApproval, PhaseChangeNote,
+	PhaseRouting, PhaseQuick, PhaseDesigning, PhasePlanning, PhaseQuestions, PhaseNoTests, PhaseApproval, PhaseChangeNote,
 	PhasePlannerFailed, PhaseRepoClash, PhaseBranch, PhaseRunningBatch, PhaseVerifyingBatch, PhaseBatchFailed, PhaseBatchPause,
 	PhaseAffected, PhaseAffectedFix, PhaseAffectedFailed, PhaseAffectedUnverified, PhaseReviewing,
 	PhaseRefuting, PhaseChoosingFindings, PhaseFixing,
@@ -60,6 +62,8 @@ type phaseInfo struct {
 }
 
 var phaseTable = map[Phase]phaseInfo{
+	PhaseRouting:            {Working, "Eligiendo camino"},
+	PhaseQuick:              {Working, "Cambio rápido"},
 	PhaseDesigning:          {NeedsYou, "Diseñando"},
 	PhasePlanning:           {Working, "Planificando"},
 	PhaseQuestions:          {NeedsYou, "Preguntas del plan"},
@@ -122,6 +126,7 @@ type State struct {
 	Outcome Outcome `json:"outcome,omitempty"`
 	Steps   []Step  `json:"steps,omitempty"` // one per batch; empty in a state saved before parallel batches
 	Held    bool    `json:"held,omitempty"`  // batches.pause: ready batches wait for the answer while others finish
+	Quick   bool    `json:"quick,omitempty"` // the small road: the main thread edits without planner or batches
 }
 
 // StepStatus is where one batch is.

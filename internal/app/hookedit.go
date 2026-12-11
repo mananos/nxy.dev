@@ -33,7 +33,11 @@ func (h Hooks) preToolEdit(ctx context.Context, ev HookEvent) HookResponse {
 	if ev.FilePath != "" && ev.AgentID == "" && h.Gate != nil && ev.ProjectDir != "" {
 		if active {
 			if within(normPath(ev.ProjectDir, ""), normPath(ev.FilePath, ev.Cwd)) {
-				h.recordEdit(ev, resp.Deny == "", "feature")
+				reason := "feature"
+				if f, ok := h.activeFeature(ctx, ev); ok && quickPath(f) {
+					reason = "quick"
+				}
+				h.recordEdit(ev, resp.Deny == "", reason)
 			}
 		} else if r := h.writeGate(ctx, ev, ev.Tool, ev.FilePath); r.Deny != "" {
 			return r
@@ -170,7 +174,15 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 		}
 		return HookResponse{}
 	}
+	if quickPath(f) {
+		return HookResponse{}
+	}
 	return HookResponse{Deny: mainThreadWriteDeny(f)}
+}
+
+// quickPath is true while the main thread edits the feature itself: the quick path's one phase.
+func quickPath(f domain.Feature) bool {
+	return f.State.Phase == domain.PhaseQuick
 }
 
 // editBatch is the running batch an edit of target counts in: the one whose change list names the

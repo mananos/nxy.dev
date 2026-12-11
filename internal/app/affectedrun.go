@@ -153,13 +153,14 @@ func (h Hooks) RunAffected(ctx context.Context, id string) (AffectedResult, erro
 	}
 
 	kind := flow.Green
+	noReview := f.State.Quick && !f.Risk.Fires()
 	switch res.Verdict {
 	case AffectedRed:
 		kind = flow.Red
 	case AffectedUnverified:
 		kind = flow.Unverified
 	}
-	nf, _, err := h.advanceWith(ctx, id, flow.Event{Kind: kind}, func(x *domain.Feature) error {
+	nf, _, err := h.advanceWith(ctx, id, flow.Event{Kind: kind, NoReview: noReview}, func(x *domain.Feature) error {
 		if x.State.Phase != domain.PhaseAffected && x.State.Phase != domain.PhaseFixVerify {
 			return errNoChange
 		}

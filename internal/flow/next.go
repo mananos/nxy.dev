@@ -31,6 +31,24 @@ func decided(d Decision) func(state, Event) bool {
 	return func(_ state, ev Event) bool { return ev.Decision == d }
 }
 
+func quickNoReview(s state, ev Event) bool { return s.Quick && ev.NoReview }
+
+func small(_ state, ev Event) bool { return ev.Small }
+
+func notSmall(_ state, ev Event) bool { return !ev.Small }
+
+// toQuick takes the small road: the main thread edits, nothing is planned.
+func toQuick(s state, _ Event) (state, []action) {
+	s.Phase, s.Attempt, s.Quick = domain.PhaseQuick, 0, true
+	return s, acts(domain.EditInline)
+}
+
+// toLarge takes the large road: the planner starts.
+func toLarge(s state, ev Event) (state, []action) {
+	s.Quick = false
+	return replan(s, ev)
+}
+
 func blocked(_ state, ev Event) bool { return ev.Blocked }
 
 func attempt(n int) func(state, Event) bool {
@@ -62,7 +80,12 @@ func finish(o domain.Outcome) func(state, Event) (state, []action) {
 
 // closeOK is the end of a feature that went well: the docs that name the change are looked for
 // first, and the feature closes after that step.
-var closeOK = to(domain.PhaseDocsCheck, domain.CheckDocs)
+func closeOK(s state, ev Event) (state, []action) {
+	if s.Quick { // the main thread updated the docs inline: there is no search
+		return closeSuccess(s, ev)
+	}
+	return to(domain.PhaseDocsCheck, domain.CheckDocs)(s, ev)
+}
 
 // closeSuccess ends a feature that went well: with rule candidates it asks which to keep first.
 func closeSuccess(s state, ev Event) (state, []action) {
@@ -416,7 +439,15 @@ func failTo(p domain.Phase) func(state, Event) (state, []action) {
 var table = map[domain.Phase][]row{
 	domain.PhaseNone: {
 		{Requested, engineer, to(domain.PhaseDesigning, domain.DesignDebate)},
-		{Requested, always, replan},
+		{Requested, always, to(domain.PhaseRouting, domain.ChooseRoute)},
+	},
+	domain.PhaseRouting: {
+		{RouteChosen, small, toQuick},
+		{RouteChosen, always, toLarge},
+	},
+	domain.PhaseQuick: {
+		{RouteChosen, notSmall, toLarge},
+		{QuickDone, always, to(domain.PhaseAffected, domain.RunAffected)},
 	},
 	domain.PhaseDesigning: {
 		{DesignClosed, always, replan},
@@ -427,17 +458,20 @@ var table = map[domain.Phase][]row{
 		{PlannerReturned, blocked, to(domain.PhaseRepoClash, domain.AskClash, domain.Notify)},
 		{PlannerReturned, attempt(0), plannerAgain},
 		{PlannerReturned, attempt(1), failTo(domain.PhasePlannerFailed)},
+		{RouteChosen, small, toQuick},
 	},
 	domain.PhaseQuestions: {
 		{ToEngineer, always, to(domain.PhaseDesigning, domain.DesignDebate)},
 		{Answered, always, replan},
+		{RouteChosen, small, toQuick},
 	},
 	domain.PhaseNoTests:    {{NoTestsAnswered, always, replan}},
-	domain.PhaseChangeNote: {{ChangeNoted, always, replan}},
+	domain.PhaseChangeNote: {{ChangeNoted, always, replan}, {RouteChosen, small, toQuick}},
 	domain.PhaseApproval: {
 		{Approved, always, approved},
 		{ChangeRequested, always, changeRequested},
 		{ViewFull, always, viewFull},
+		{RouteChosen, small, toQuick},
 	},
 	domain.PhaseBranch: {{BranchReady, always, branchReady}},
 	domain.PhasePlannerFailed: {
@@ -475,6 +509,7 @@ var table = map[domain.Phase][]row{
 		{Decided, decided(DecisionStop), stop},
 	},
 	domain.PhaseAffected: {
+		{Green, quickNoReview, closeOK},
 		{Green, always, review},
 		{Red, attempt(0), retryAs(domain.PhaseAffectedFix, domain.DispatchAffectedFix)},
 		{Red, attempt(1), failTo(domain.PhaseAffectedFailed)},

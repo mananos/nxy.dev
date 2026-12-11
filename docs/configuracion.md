@@ -176,6 +176,7 @@ Cómo se cambia, de lo más cómodo a lo más manual:
 | `filter.engine` | `auto`, `rtk` u `off` |
 | `batches.pause` | `true` o `false` (por defecto `false`): frena entre tandas de lotes, ver [Plan y lotes](plan-y-lotes.md#frenar-entre-lotes). Aparece en la pestaña Config como «Frenar entre lotes» |
 | `branch.propose` | `true` o `false` (por defecto `true`): al aprobar el plan, nxy pregunta la rama con la opción **Seguir en la actual**. En `false` sigue en la rama actual sin preguntar, también con varios repos. Pregunta igual si la feature va en un worktree por carpeta ocupada o si algún repo tiene el HEAD suelto. Con varios repos rige la config de la carpeta de la sesión. Aparece en la pestaña Config como «Proponer rama al aprobar» |
+| `route.riskPaths` | Mapa glob -> ítem de riesgo (1 a 6) que sube el riesgo si el diff toca esa ruta; sólo a mano en el JSON. Un repo agrega globs o saca uno poniéndole `0`. Por defecto: `.github/**`, `go.mod`, `go.sum`, lockfiles (`package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `Gemfile.lock`, `composer.lock`), `Dockerfile`, `docker-compose*`, `compose*`, `.goreleaser.yaml`, `deploy/**`, `k8s/**` y `**/*.tf` → 5; `**/migrations/**` → 1; `**/auth/**` → 2. Ver [Una feature](feature.md) |
 | `roles.<rol>.model` | `haiku`, `sonnet`, `opus` o `fable` |
 | `roles.<rol>.effort` | `low`, `medium`, `high`, `xhigh` o `max` |
 

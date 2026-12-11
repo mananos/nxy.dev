@@ -33,7 +33,7 @@ Cuando frena, ves el rechazo en el chat (Claude lo lee y cambia de camino). Los 
 
 **El freno de escritura.** Sin una feature activa, el hilo principal no edita **archivos de código** del repo: ni con `Edit`, `Write`, `NotebookEdit` o `MultiEdit`, ni por consola (`echo > archivo`, `sed -i`, `tee`, `cp`, `mv`, y lo equivalente en PowerShell). Es un análisis del texto del comando, no una garantía: scripts, `xargs`, variables y comodines no se reconocen. Cuenta como código lo que el mapa del repo indexa (JS/TS, Java, Scala, Python, Go, C#; ver [Buscar](buscar.md)) más la extensión de los tests de tus runners (por ejemplo `.kt`). Pasan: los docs y el texto, lo que está afuera del repo y todo lo que hace un subagente (el implementer nunca se frena). El freno de escritura **no** depende de cuánto contexto tenga la sesión.
 
-Con una feature activa el freno es otro y total: el hilo principal no escribe el repo, escribe el implementer (`nxy: feature <id> is in progress — the main thread and its subagents do not write code; …`). El freno también alcanza a los subagentes que no son de nxy (`general-purpose`, `Plan`…): lanzarlos y leer sigue permitido, pero si escriben dentro del repo (con `Edit`/`Write` o por consola) reciben el mismo rechazo. Para un cambio extra, el rechazo le pide al modelo que te pida escribir `/nxy:change <qué cambiar>`. Eso lo explica [Una feature, paso a paso](feature.md).
+Con una feature activa el freno es otro y total: el hilo principal no escribe el repo, escribe el implementer (`nxy: feature <id> is in progress — the main thread and its subagents do not write code; …`). El freno también alcanza a los subagentes que no son de nxy (`general-purpose`, `Plan`…): lanzarlos y leer sigue permitido, pero si escriben dentro del repo (con `Edit`/`Write` o por consola) reciben el mismo rechazo. **Excepción, el camino rápido:** en un cambio chico ([Una feature, paso a paso](feature.md)) el freno deja editar al hilo principal, sólo para esa feature; al pasar al flujo completo vuelve el freno total. Para un cambio extra, el rechazo le pide al modelo que te pida escribir `/nxy:change <qué cambiar>`. Eso lo explica [Una feature, paso a paso](feature.md).
 
 **El freno de lectura.** Frena una búsqueda **amplia** del hilo principal cuando su contexto llega al umbral (`gate.contextTokens`, 100k por defecto). Es amplia un `Grep` o `Glob` que no apunta a un solo archivo, y por consola `rg`, `git grep`, `grep -r`, `find`, `fd`, `Get-ChildItem -Recurse` o `Select-String` sin ruta de archivo. Nunca frena un `Read` (entero, con `offset`/`limit`), una búsqueda sobre un archivo ni a un subagente. Si no puede medir el contexto, deja pasar. Límite conocido: una carpeta con un punto en el nombre (`v1.2`) el chequeo rápido la toma por un archivo, así que una búsqueda sobre ella no se frena.
 
@@ -74,6 +74,7 @@ Casi siempre, nada: Claude lee el rechazo y manda un scout o arranca una feature
 | Comando | Qué hace |
 | --- | --- |
 | `/nxy:gate [status]` · `nxy gate [status]` | El estado completo |
+| `nxy feature route small` | Camino rápido: el hilo principal edita sólo para esa feature |
 | `/nxy:gate once` | Un permiso de edición de código, una sola vez |
 | `/nxy:gate once search` | Un permiso de búsqueda amplia, una sola vez |
 | `/nxy:gate reads on\|off [--repo]` | Prende o apaga el freno de búsquedas |

@@ -25,5 +25,31 @@
     },
     "cacheBreakThreshold": 100000
   },
+  "route": {
+    "riskPaths": {
+      ".github/**": 5,
+      "go.mod": 5,
+      "go.sum": 5,
+      "package.json": 5,
+      "package-lock.json": 5,
+      "yarn.lock": 5,
+      "pnpm-lock.yaml": 5,
+      "Cargo.lock": 5,
+      "poetry.lock": 5,
+      "Gemfile.lock": 5,
+      "composer.lock": 5,
+      "**/migrations/**": 1,
+      "**/auth/**": 2,
+      "Dockerfile": 5,
+      "docker-compose*.yml": 5,
+      "docker-compose*.yaml": 5,
+      "compose*.yml": 5,
+      "compose*.yaml": 5,
+      ".goreleaser.yaml": 5,
+      "deploy/**": 5,
+      "k8s/**": 5,
+      "**/*.tf": 5
+    }
+  },
   "gate": { "enabled": true, "contextTokens": 100000, "escapeMinutes": 5, "reads": true }
 }

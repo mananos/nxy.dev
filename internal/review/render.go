@@ -383,10 +383,13 @@ func Summary(f domain.Feature) string {
 		}
 		return ""
 	}
+	quick := f.Route == domain.RouteSmall && !f.Risk.Fires() && len(rv.Criteria) == 0
 	var parts []string
 	for _, r := range criteriaOf(f) {
 		rc, ok := answered[r.ID]
 		switch {
+		case !ok && quick && verified:
+			parts = append(parts, r.ID+" ✔ afectados")
 		case !ok:
 			parts = append(parts, r.ID+" ?")
 		case rc.OK:
@@ -407,8 +410,34 @@ func Summary(f domain.Feature) string {
 		b.WriteString(s)
 	}
 	b.WriteString(strings.Join(append([]string{"Listo"}, parts...), " · "))
-	if f.Review == nil || len(rv.Criteria) == 0 {
+	if quick {
+		if f.Risk.Visual {
+			line("Camino rápido: sin review (Risk: item 6, visual)")
+		} else {
+			line("Camino rápido: sin review (Risk: none)")
+		}
+	} else if f.Review == nil || len(rv.Criteria) == 0 {
 		line("La review no corrió: los criterios quedan sin chequear (?).")
+	}
+	if len(f.Risk.Items) > 0 {
+		var its []string
+		raised := false
+		for _, it := range f.Risk.Items {
+			s := fmt.Sprintf("item %d", it.N)
+			if it.Why != "" {
+				s += " (" + it.Why + ")"
+			}
+			its = append(its, s)
+			raised = raised || it.Raised
+		}
+		s := "Risk: " + strings.Join(its, ", ")
+		if raised {
+			s += " (subido por nxy)"
+		}
+		line(s)
+	}
+	if f.Risk.Visual {
+		line("Cambio visual: ningún test lo cubre. Miralo antes de commitear.")
 	}
 	if rv.Warning != "" {
 		line("Aviso: " + rv.Warning)
