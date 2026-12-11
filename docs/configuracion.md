@@ -52,6 +52,8 @@ Las variables que usan los tests o la TUI por dentro (`NXY_WRITE_GOLDEN`, `NXY_T
 ```json
 {
   "modules": { "filter": true, "metrics": true },
+  "batches": { "pause": false },
+  "branch": { "propose": true },
   "filter": { "engine": "auto", "excludeCommands": [], "onlyCommands": [], "autoAllowWhenOriginalAllowed": true },
   "metrics": {
     "projectsDir": null,
@@ -177,6 +179,7 @@ Cómo se cambia, de lo más cómodo a lo más manual:
 | `modules.filter` | `true` o `false` |
 | `filter.engine` | `auto`, `rtk` u `off` |
 | `batches.pause` | `true` o `false` (por defecto `false`): frena entre tandas de lotes, ver [Plan y lotes](plan-y-lotes.md#frenar-entre-lotes). Aparece en la pestaña Config como «Frenar entre lotes» |
+| `branch.propose` | `true` o `false` (por defecto `true`): al aprobar el plan, nxy pregunta la rama con la opción **Seguir en la actual**. En `false` sigue en la rama actual sin preguntar, también con varios repos. Pregunta igual si la feature va en un worktree por carpeta ocupada o si algún repo tiene el HEAD suelto. Con varios repos rige la config de la carpeta de la sesión. Aparece en la pestaña Config como «Proponer rama al aprobar» |
 | `roles.<rol>.model` | `haiku`, `sonnet`, `opus` o `fable` |
 | `roles.<rol>.effort` | `low`, `medium`, `high`, `xhigh` o `max` |
 

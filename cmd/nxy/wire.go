@@ -55,6 +55,17 @@ func (batchPause) Pause(projectDir string) bool {
 	return b
 }
 
+// branchPropose reads branch.propose of the merged config; a missing or non-boolean key is on.
+type branchPropose struct{}
+
+func (branchPropose) Propose(projectDir string) bool {
+	cfg := platform.LoadConfig(projectDir, os.Getenv)
+	if b, ok := lookupPath(cfg, []string{"branch", "propose"}).(bool); ok {
+		return b
+	}
+	return true
+}
+
 type permissionRules struct{}
 
 func (permissionRules) Rules(projectDir string) filter.Rules {
@@ -870,7 +881,7 @@ func exePath() string {
 func newHooksStore() (app.Hooks, *lazyStore) {
 	st := &lazyStore{}
 	return app.Hooks{
-		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{},
+		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{}, Propose: branchPropose{},
 		Store: st, Repos: repoKeys{}, Legacy: legacyPlugin{}, Viewer: planViewer{}, Shell: shellRunner{}, Format: gofmtCheck{}, Files: fileProbe{}, Exe: exePath(),
 		Changes: gitChanges{}, Graph: &codegraphGraph{}, Runners: runnerRows{}, Trees: fileTrees{},
 		Lenses: lensDirs{}, Diffs: gitDiffs{}, ReviewLog: st, ReviewFiles: reviewDocs{}, Docs: docsFinder{},

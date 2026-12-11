@@ -35,15 +35,15 @@ set "NXY_OWN="
 rem Temp files left by dead runs (a day old or more).
 if defined NXY_NEED if not defined NXY_FAIL forfiles /p "%NXY_DIR%\bin\%NXY_VERSION%" /m *.tmp /d -1 /c "cmd /c del @path" >nul 2>nul
 if defined NXY_NEED if not defined NXY_FAIL forfiles /p "%NXY_DIR%\bin\%NXY_VERSION%" /m *.sums /d -1 /c "cmd /c del @path" >nul 2>nul
-rem A lock older than a minute belongs to a dead run (the download itself is capped at 8 s).
-if defined NXY_NEED if not defined NXY_FAIL if exist "%NXY_LOCK%" powershell -NoProfile -NonInteractive -Command "if (((Get-Date) - (Get-Item -LiteralPath $env:NXY_LOCK).LastWriteTime).TotalSeconds -gt 60) { Remove-Item -LiteralPath $env:NXY_LOCK -Force -Recurse }" <nul >nul 2>nul
+rem A lock older than two minutes belongs to a dead run (the download itself is capped at 70 s).
+if defined NXY_NEED if not defined NXY_FAIL if exist "%NXY_LOCK%" powershell -NoProfile -NonInteractive -Command "if (((Get-Date) - (Get-Item -LiteralPath $env:NXY_LOCK).LastWriteTime).TotalSeconds -gt 120) { Remove-Item -LiteralPath $env:NXY_LOCK -Force -Recurse }" <nul >nul 2>nul
 if defined NXY_NEED if not defined NXY_FAIL mkdir "%NXY_LOCK%" 2>nul && set "NXY_OWN=1"
 if defined NXY_NEED if not defined NXY_FAIL if not defined NXY_OWN set "NXY_FAIL=downloading its binary in another hook - this hook was skipped"
 if defined NXY_FAIL if not defined NXY_OWN set "NXY_SOFT=1"
 if defined NXY_OWN if exist "%NXY_EXE%" set "NXY_NEED="
-rem 8 s in total (6 + 2), well under the 10 s hook timeout.
-if defined NXY_NEED if not defined NXY_FAIL curl -fsSL --connect-timeout 3 --max-time 6 -o "%NXY_TMP%" "%NXY_URL%/%NXY_ASSET%" <nul || set "NXY_FAIL=download of %NXY_ASSET% failed"
-if defined NXY_NEED if not defined NXY_FAIL curl -fsSL --connect-timeout 3 --max-time 2 -o "%NXY_SUMS%" "%NXY_URL%/checksums.txt" <nul || set "NXY_FAIL=download of checksums.txt failed"
+rem 70 s in total (60 + 10), under the 90 s hook timeout.
+if defined NXY_NEED if not defined NXY_FAIL curl -fsSL --connect-timeout 3 --max-time 60 -o "%NXY_TMP%" "%NXY_URL%/%NXY_ASSET%" <nul || set "NXY_FAIL=download of %NXY_ASSET% failed"
+if defined NXY_NEED if not defined NXY_FAIL curl -fsSL --connect-timeout 3 --max-time 10 -o "%NXY_SUMS%" "%NXY_URL%/checksums.txt" <nul || set "NXY_FAIL=download of checksums.txt failed"
 rem The checksum comes from the same release as the binary: it catches corruption, not a compromised release.
 if defined NXY_NEED if not defined NXY_FAIL for /f "usebackq tokens=1,2" %%a in ("%NXY_SUMS%") do if "%%b"=="%NXY_ASSET%" set "NXY_WANT=%%a"
 if defined NXY_NEED if not defined NXY_FAIL for /f "skip=1 delims=" %%h in ('certutil -hashfile "%NXY_TMP%" SHA256') do if not defined NXY_GOT set "NXY_GOT=%%h"
@@ -145,12 +145,12 @@ nxy_skip() {
 }
 
 # Download $asset into $tmp and install it as $bin. Uses the caller's variables; the caller cleans up.
-# 8 s in total (6 + 2), well under the 10 s hook timeout.
+# 70 s in total (60 + 10), under the 90 s hook timeout.
 nxy_fetch() {
-  if ! curl -fsSL --connect-timeout 3 --max-time 6 -o "$tmp" "$base/$asset" </dev/null; then
+  if ! curl -fsSL --connect-timeout 3 --max-time 60 -o "$tmp" "$base/$asset" </dev/null; then
     nxy_say "download of $asset failed"; return 1
   fi
-  if ! curl -fsSL --connect-timeout 3 --max-time 2 -o "$sums" "$base/checksums.txt" </dev/null; then
+  if ! curl -fsSL --connect-timeout 3 --max-time 10 -o "$sums" "$base/checksums.txt" </dev/null; then
     nxy_say "download of checksums.txt failed"; return 1
   fi
   # The checksum comes from the same release as the binary: it catches corruption, not a compromised release.
@@ -205,9 +205,9 @@ nxy_main() {
       lock=$bin.lock
       # Temp files left by dead runs (older than a day).
       find "$home/bin/$NXY_VERSION" -maxdepth 1 \( -name '*.tmp' -o -name '*.sums' \) -mmin +1440 -exec rm -f {} + 2>/dev/null
-      # A lock older than a minute belongs to a dead run (the download itself is capped at 8 s).
+      # A lock older than two minutes belongs to a dead run (the download itself is capped at 70 s).
       # (A lock left as a directory by an older shim is cleaned up too.)
-      if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+      if [ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
         if [ -d "$lock" ]; then rmdir "$lock" 2>/dev/null; else rm -f "$lock"; fi
       fi
       # mkdir is not atomic in every coreutils (uutils on Ubuntu 26.04); a noclobber redirect is (O_EXCL).

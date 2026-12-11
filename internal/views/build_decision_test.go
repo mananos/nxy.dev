@@ -100,10 +100,14 @@ func TestBuildDecision(t *testing.T) {
 	f.Next = domain.Action{Kind: domain.AskBranch}
 	f.BranchOffer = &domain.BranchOffer{
 		Suggest: []string{"feat/x", "main"},
-		Repos:   []domain.BranchRepoOffer{{Name: "api", Current: "main", Bases: []string{"main", "develop"}}},
+		Branch:  "feat/x",
+		Repos: []domain.BranchRepoOffer{
+			{Name: "api", Current: "main", Bases: []string{"main", "develop"}},
+			{Name: "web", Current: "main", Bases: []string{"main", "develop"}},
+		},
 	}
 	d, ok = BuildDecision(f, 0, waitingOf(t, f, "A3"))
-	if !ok || d.Kind != "branch" || len(d.Rest) != 1 || d.Header != "Rama" {
+	if !ok || d.Kind != "branch" || len(d.Rest) != 1 || d.Header != "Base" {
 		t.Fatalf("branch = %+v, %v", d, ok)
 	}
 	if !d.Options[0].Recommended || d.Rest[0].Options[0].Action.Argv[4] != "A3" {

@@ -799,6 +799,77 @@ func TestShimFreshLockSkips(t *testing.T) {
 	}
 }
 
+func TestShimTimeouts(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "bin", "nxy.cmd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := []struct{ half, marker, want string }{
+		{"batch binary", `-o "%NXY_TMP%"`, "--max-time 60 "},
+		{"batch checksums", `-o "%NXY_SUMS%"`, "--max-time 10 "},
+		{"sh binary", `-o "$tmp"`, "--max-time 60 "},
+		{"sh checksums", `-o "$sums"`, "--max-time 10 "},
+	}
+	for _, c := range checks {
+		found := false
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "curl -fsSL") && strings.Contains(line, c.marker) {
+				found = true
+				if !strings.Contains(line, c.want) {
+					t.Errorf("%s: want %q in %q", c.half, c.want, line)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: curl line not found", c.half)
+		}
+	}
+}
+
+func TestShimLockAge(t *testing.T) {
+	fake := buildFake(t)
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	for _, sh := range shells(t) {
+		for _, tc := range []struct {
+			name string
+			age  time.Duration
+			kept bool
+		}{{"90s kept", 90 * time.Second, true}, {"3min removed", 3 * time.Minute, false}} {
+			t.Run(sh.name+"/"+tc.name, func(t *testing.T) {
+				rel, _ := releaseDir(t, fake, false)
+				h := t.TempDir()
+				dir := filepath.Join(h, "bin", version.Version)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				lock := filepath.Join(dir, exeName("nxy")+".lock")
+				if err := os.WriteFile(lock, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				when := time.Now().Add(-tc.age)
+				if err := os.Chtimes(lock, when, when); err != nil {
+					t.Fatal(err)
+				}
+				r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel)})
+				_, err := os.Stat(filepath.Join(dir, exeName("nxy")))
+				if tc.kept {
+					assertWarned(t, r, "in another hook")
+					if err == nil {
+						t.Fatal("downloaded despite a lock younger than 2 minutes")
+					}
+					if _, err := os.Stat(lock); err != nil {
+						t.Fatal("the lock was removed")
+					}
+				} else if err != nil {
+					t.Fatalf("lock older than 2 minutes not cleared: %q %q", r.stdout, r.stderr)
+				}
+			})
+		}
+	}
+}
+
 func TestShimVersion(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "bin", "nxy.cmd"))
 	if err != nil {

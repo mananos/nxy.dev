@@ -169,6 +169,18 @@ func TestHooksManifest(t *testing.T) {
 	if len(have) != len(want) {
 		t.Errorf("hooks have %d event/matcher entries, want %d", len(have), len(want))
 	}
+	for ev, entries := range h.Hooks {
+		for _, e := range entries {
+			if ev == "PreToolUse" && e.Matcher == "AskUserQuestion" {
+				continue
+			}
+			for _, hk := range e.Hooks {
+				if hk.Timeout != 90 {
+					t.Errorf("%s %q needs timeout 90, got %d", ev, e.Matcher, hk.Timeout)
+				}
+			}
+		}
+	}
 	for _, e := range h.Hooks["PreToolUse"] {
 		if e.Matcher != "AskUserQuestion" {
 			continue
