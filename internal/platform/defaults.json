@@ -1,6 +1,7 @@
 {
   "modules": { "filter": true, "metrics": true },
   "batches": { "pause": false },
+  "branch": { "propose": true },
   "filter": {
     "engine": "auto",
     "excludeCommands": [],

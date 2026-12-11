@@ -68,9 +68,10 @@ func (h Hooks) branchOffer(ctx context.Context, f domain.Feature) *domain.Branch
 		title = f.Plan.Title
 	}
 	o.Suggest = worktree.SuggestBranch(title, pool)
-	// git refuses a branch that another worktree has checked out: with worktrees the current one is not offered
-	if cur := o.Repos[0].Current; cur != "" && !f.WantsWorktrees() && len(o.Suggest) < 3 && !hasString(o.Suggest, cur) {
-		o.Suggest = append(o.Suggest, cur)
+	// staying needs a branch in every repo (no detached HEAD) and a feature that is not in a worktree
+	o.CanStay = !f.InWorktree
+	for _, r := range o.Repos {
+		o.CanStay = o.CanStay && r.Current != ""
 	}
 	for _, fallback := range []string{"feature/" + f.ID, "feature/nxy_" + f.ID} {
 		if len(o.Suggest) < 2 && !hasString(o.Suggest, fallback) {
@@ -120,13 +121,32 @@ func (h Hooks) answerBranch(ctx context.Context, f domain.Feature, answers map[s
 	o := *f.BranchOffer
 	o.Repos = append([]domain.BranchRepoOffer(nil), o.Repos...)
 	o.Error = ""
+	stay := false
 	if a := strings.TrimSpace(answers[plan.BranchQuestion(f.ID)]); a != "" {
 		o.Branch = a
+		if a == plan.StayBranch {
+			o.Branch = ""
+			if o.CanStay {
+				stay = true
+			} else {
+				o.Error = "Seguir en la actual no se puede: la feature va en un worktree o un repo tiene el HEAD suelto. Elegí una rama"
+			}
+		}
 	}
-	complete := o.Branch != ""
+	complete := o.Branch != "" || stay
+	dirs := map[string]string{}
+	for _, r := range branchRepos(f) {
+		dirs[r.Name] = repoDir(r)
+	}
 	for i := range o.Repos {
+		if stay {
+			continue // no base: nothing is created
+		}
 		if a := strings.TrimSpace(answers[plan.BaseQuestion(f.ID, o.Repos[i].Name)]); a != "" {
 			o.Repos[i].Base = a
+		}
+		if o.Branch != "" && h.Branches != nil && hasString(h.Branches.List(ctx, dirs[o.Repos[i].Name]).Branches, o.Branch) {
+			o.Repos[i].Base = o.Branch // the branch exists here: no base to ask
 		}
 		complete = complete && o.Repos[i].Base != ""
 	}
@@ -146,18 +166,28 @@ func (h Hooks) answerBranch(ctx context.Context, f domain.Feature, answers map[s
 	if !complete {
 		return store("")
 	}
-	results, err := h.makeBranches(ctx, f, o)
+	var results map[string]branchResult
+	var err error
+	if stay {
+		results, err = h.stayBranches(ctx, f, o)
+	} else {
+		results, err = h.makeBranches(ctx, f, o)
+	}
 	if err != nil {
 		o.Branch = ""
 		for i := range o.Repos {
-			if len(o.Repos[i].Bases) != 1 {
-				o.Repos[i].Base = ""
+			o.Repos[i].Base = ""
+			if len(o.Repos[i].Bases) == 1 {
+				o.Repos[i].Base = o.Repos[i].Bases[0]
 			}
+		}
+		if stay {
+			o.CanStay = false
 		}
 		o.Error = err.Error()
 		return store("")
 	}
-	worktrees := f.WantsWorktrees()
+	worktrees := f.WantsWorktrees() && !stay
 	nf, _, err := h.advanceWith(ctx, f.ID, flow.Event{Kind: flow.BranchReady}, func(x *domain.Feature) error {
 		if x.State.Phase != domain.PhaseBranch {
 			return errNoChange
@@ -204,6 +234,32 @@ func (h Hooks) answerBranch(ctx context.Context, f domain.Feature, answers map[s
 		note = "Tell the user, briefly: " + strings.Join(notes, " ")
 	}
 	return HookResponse{Next: &Next{Feature: nf, Note: note}}
+}
+
+// stayBranches reads the branch and the HEAD each offered repo is on now, without touching git. A repo
+// with a detached HEAD is an error.
+func (h Hooks) stayBranches(ctx context.Context, f domain.Feature, o domain.BranchOffer) (map[string]branchResult, error) {
+	out := map[string]branchResult{}
+	for _, r := range branchRepos(f) {
+		offered := false
+		for _, ro := range o.Repos {
+			offered = offered || ro.Name == r.Name
+		}
+		if !offered {
+			continue
+		}
+		dir := repoDir(r)
+		cur := h.Branches.List(ctx, dir).Current
+		if cur == "" {
+			return nil, fmt.Errorf("%s tiene el HEAD suelto: no se puede seguir en la actual", r.Name)
+		}
+		res := branchResult{Branch: cur, root: r.Root, Note: fmt.Sprintf("%s: sigue en la rama %s, sin crear rama ni worktree.", r.Name, cur)}
+		if h.Changes != nil {
+			res.Base = h.Changes.Head(dir)
+		}
+		out[r.Name] = res
+	}
+	return out, nil
 }
 
 // makeBranches runs the git of the branch step for every repo of the offer, by repo name. With worktrees

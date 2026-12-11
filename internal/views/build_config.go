@@ -49,6 +49,7 @@ var settingLabels = map[string]string{
 	"modules.filter": "Filtro de salida",
 	"filter.engine":  "Motor del filtro",
 	"batches.pause":  "Frenar entre lotes",
+	"branch.propose": "Proponer rama al aprobar",
 }
 
 // BuildConfig joins the values read with the fixed tables (stage and "does" per role, the models and

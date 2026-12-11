@@ -10,6 +10,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/ask"
 	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
+	"github.com/mananos/nxy.dev/v2/internal/plan"
 	"github.com/mananos/nxy.dev/v2/internal/review"
 )
 
@@ -236,7 +237,11 @@ func branchAsk(f domain.Feature, stop bool) string {
 		b.WriteString(". The last try failed: " + a.Context[0] + ". Tell the user that in one line and ask again")
 	}
 	if f.WantsWorktrees() {
-		b.WriteString(". The feature opens its own worktree in <repo>.worktrees/<branch>")
+		if f.BranchOffer != nil && f.BranchOffer.CanStay {
+			b.WriteString(". Unless the user picks \"" + plan.StayBranch + "\" (no branch, no worktree), the feature opens its own worktree in <repo>.worktrees/<branch>")
+		} else {
+			b.WriteString(". The feature opens its own worktree in <repo>.worktrees/<branch>")
+		}
 	}
 	if stop {
 		b.WriteString(". The user already sees this above: do not repeat it; ask with AskUserQuestion, copying the questions and their options as they are, with exactly this input.\nInput:\n")

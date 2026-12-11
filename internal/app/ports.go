@@ -435,6 +435,12 @@ type BatchPause interface {
 	Pause(projectDir string) bool
 }
 
+// BranchPropose tells whether branch.propose is on for the project: approving the plan asks which
+// branch to work on. Off, the feature stays on the current branch without asking.
+type BranchPropose interface {
+	Propose(projectDir string) bool
+}
+
 // ShellResult is the outcome of a command run by Shell: Output is the tail of stdout and stderr.
 type ShellResult struct {
 	Exit   int

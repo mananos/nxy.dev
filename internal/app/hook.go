@@ -203,6 +203,8 @@ type Hooks struct {
 	Roles Roles
 	// Pause says whether to ask between batches (batches.pause); nil is off.
 	Pause BatchPause
+	// Propose says whether to ask the branch on approval (branch.propose); nil is on.
+	Propose BranchPropose
 	// Store, Repos, Legacy and Viewer serve the feature flow; a nil Store answers nothing there.
 	Store  Store
 	Repos  Repos

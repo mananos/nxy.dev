@@ -165,6 +165,19 @@ func goldenCases() []goldenCase {
 			{Name: "web", Current: "develop", Bases: []string{"develop", "main"}},
 		},
 	}))
+	add("branch/stay", branch(&domain.BranchOffer{
+		Suggest: []string{"feature/export", "feature/export-2"},
+		CanStay: true,
+		Repos:   []domain.BranchRepoOffer{{Name: "api", Current: "main", Bases: []string{"main", "develop"}}},
+	}))
+	add("branch/stay-two-repos", branch(&domain.BranchOffer{
+		Suggest: []string{"feature/export", "feature/export-2"},
+		CanStay: true,
+		Repos: []domain.BranchRepoOffer{
+			{Name: "api", Current: "main", Bases: []string{"main", "develop"}},
+			{Name: "web", Current: "develop", Bases: []string{"develop", "main"}},
+		},
+	}))
 	add("branch/no-offer", branch(nil))
 
 	// AskDecision per phase, and an unknown phase.

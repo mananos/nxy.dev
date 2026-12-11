@@ -11,7 +11,7 @@ Dos casos que en el chat salen mal. El primero: el cambio cruza repos (la API ex
 ![El flujo de una feature con varios repos: lote de contrato, un lote por repo y worktrees por feature](assets/diagrams/varios-repos.png)
 
 - **El plan** trae una sección `### Repos` con cada repo, su rol (api, web, lib compartida) y su ruta, y cada lote toca **un solo repo**. El primer lote suele ser el **contrato** (lo que comparten los repos) y el de cada repo declara `Depende de:` ese lote.
-- **Al aprobar**, Claude te pregunta la rama (`¿en qué rama trabajamos?`, con sugerencias) y, por cada repo, la base de la que sale.
+- **Al aprobar**, Claude te pregunta la rama (`¿en qué rama trabajamos?`, con sugerencias y **Seguir en la actual** al final) y, sólo si elegiste una rama nueva, por cada repo la base de la que sale. **Seguir en la actual** no crea rama ni worktree (tampoco con varios repos) y deja cada repo en su rama; no se ofrece si la feature va en un worktree por carpeta ocupada ni si algún repo tiene el HEAD suelto.
 - **Después**, nxy te avisa qué hizo en cada repo (por ejemplo `api: worktree en <ruta> (rama feature/x, creada desde main). Para abrirlo: cd '<ruta>' && claude`).
 - **La review** suma la lente de **contrato entre repos**, que compara lo que expone un lado con lo que consume el otro y cita ambos ([Review](review.md)).
 - **En la TUI**, la pantalla Worktrees (`w` desde Inicio) lista las carpetas con su rama, la feature que las usa y su estado ([La TUI](tui.md)).
@@ -42,8 +42,8 @@ En el repo de ejemplo no hay features ni worktrees extra, así que ves sólo la 
 | **Sacar `<repo>` del plan** | Sólo si hay varios repos y no todos están ocupados: nxy vuelve a planificar sin ese repo |
 | **Parar esta feature** | Cierra la feature sin tocar nada |
 
-- **Una feature nueva mientras otra corre en la misma carpeta.** Si abrís otra terminal en la carpeta y escribís `/nxy:feature`, y la feature de la carpeta sigue viva en otra sesión, la nueva va sola a su propio worktree: no ves «repo ocupado». Hace el flujo normal (plan, aprobación) y al aprobar te pregunta el nombre de la rama y la base; la rama que tiene abierta la otra feature no se sugiere, porque git la rechaza en un segundo worktree. Si preferís pausar la otra, hacelo con `nxy feature pause`.
-- **Cuándo hay worktrees.** Con un solo repo, la rama se crea en tu carpeta (`git switch -c <rama> <base>`, o pasa a la rama si ya existe). Con dos o más repos, o si elegiste **Abrir en un worktree**, nxy crea un worktree por repo en `<repo>.worktrees/<nombre de la rama>`, al lado de la carpeta del repo (sin el `feature/` y con `_` en vez de espacios y símbolos). La rama que ya está abierta en otro worktree, o una carpeta que ya existe, se rechazan con el mensaje de git.
+- **Una feature nueva mientras otra corre en la misma carpeta.** Si abrís otra terminal en la carpeta y escribís `/nxy:feature`, y la feature de la carpeta sigue viva en otra sesión, la nueva va sola a su propio worktree: no ves «repo ocupado». Hace el flujo normal (plan, aprobación) y al aprobar te pregunta el nombre de la rama (sin **Seguir en la actual**, porque ya va en un worktree) y la base; la rama que tiene abierta la otra feature no se sugiere, porque git la rechaza en un segundo worktree. Si preferís pausar la otra, hacelo con `nxy feature pause`.
+- **Cuándo hay worktrees.** Con un solo repo, la rama se crea en tu carpeta (`git switch -c <rama> <base>`, o pasa a la rama si ya existe). Con dos o más repos (salvo que elijas **Seguir en la actual**), o si elegiste **Abrir en un worktree**, nxy crea un worktree por repo en `<repo>.worktrees/<nombre de la rama>`, al lado de la carpeta del repo (sin el `feature/` y con `_` en vez de espacios y símbolos). La rama que ya está abierta en otro worktree, o una carpeta que ya existe, se rechazan con el mensaje de git.
 - **Editar el original se rechaza.** Si la feature trabaja en un worktree y el implementer intenta editar el checkout original, el hook responde `nxy: feature <id> works in a worktree — edit in <worktree>`, y Claude edita ahí.
 - **Un repo fuera del plan.** Si un implementer edita un archivo de otro repo git, nxy lo suma a la feature una sola vez, como «sin declarar», y avisa (`<repo> is a repo outside the plan; added to the feature as undeclared`).
 - **Un worktree nuevo no trae dependencias** (`node_modules`, build). nxy avisa cuando falta `node_modules` y **no instala nada**: el primer `Accept:` puede fallar hasta que lo hagas vos.
@@ -52,7 +52,7 @@ En el repo de ejemplo no hay features ni worktrees extra, así que ves sólo la 
 
 ## Qué hacer
 
-Abrí Claude Code en un repo, o en una carpeta padre que no es repo, y nombrá en el pedido los otros repos. Después es una feature común ([Una feature, paso a paso](feature.md)): leé el plan, contestá la rama y las bases al aprobar, y abrí cada worktree con el comando que nxy te muestra.
+Abrí Claude Code en un repo, o en una carpeta padre que no es repo, y nombrá en el pedido los otros repos. Después es una feature común ([Una feature, paso a paso](feature.md)): leé el plan, contestá la rama (y las bases, si es nueva) al aprobar, y abrí cada worktree con el comando que nxy te muestra.
 
 Para manejar los worktrees a mano, con `/nxy:worktree` en Claude Code o `nxy feature` en la terminal:
 
@@ -84,7 +84,7 @@ nxy nunca hace `stash`, nunca fuerza nada por su cuenta y nunca commitea ni push
 | `nxy feature close [--feature <id>] [--force]` | Cierra todos los worktrees de una feature terminada o pausada |
 | `nxy feature stop [--feature <id>]` | Termina una feature en cualquier punto |
 
-`feature stop` no figura entre las acciones de `/nxy:worktree`: lo normal es correrlo desde la terminal. Los worktrees no tienen claves de config.
+`feature stop` no figura entre las acciones de `/nxy:worktree`: lo normal es correrlo desde la terminal. Los worktrees no tienen claves de config propias, pero `branch.propose` decide si al aprobar se pregunta la rama (con `false` sigue en la actual, salvo carpeta ocupada o HEAD suelto); con varios repos rige la config de la carpeta de la sesión. Ver [Configuración](configuracion.md).
 
 ## Relacionados
 

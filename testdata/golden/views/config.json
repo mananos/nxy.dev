@@ -670,6 +670,45 @@
           "planned": false
         }
       ]
+    },
+    {
+      "id": "branch.propose",
+      "label": "Proponer rama al aprobar",
+      "value": true,
+      "source": "default",
+      "options": [
+        true,
+        false
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "branch.propose",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "branch.propose",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
     }
   ],
   "statusline": {

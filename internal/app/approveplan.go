@@ -309,6 +309,23 @@ func (h Hooks) answerApproval(ctx context.Context, f domain.Feature, answer stri
 		if !extension {
 			offer = h.branchOffer(ctx, f)
 		}
+		// branch.propose off: stay on the current branch without asking, unless the folder is taken
+		// or a HEAD is detached (CanStay false), where the question is asked anyway.
+		var stay map[string]branchResult
+		if offer != nil && offer.CanStay && h.Propose != nil && !h.Propose.Propose(f.ProjectDir) {
+			if res, serr := h.stayBranches(ctx, f, *offer); serr == nil {
+				stay, offer = res, nil
+				var notes []string
+				for _, r := range branchRepos(f) {
+					if x, ok := res[r.Name]; ok && x.Note != "" {
+						notes = append(notes, x.Note)
+					}
+				}
+				if len(notes) > 0 {
+					note = "Tell the user, briefly: " + strings.Join(notes, " ")
+				}
+			}
+		}
 		nf, _, err = h.advanceSteps(ctx, f.ID, func(x *domain.Feature) ([]flow.Event, error) {
 			x.BranchOffer = offer
 			if extension {
@@ -323,6 +340,16 @@ func (h Hooks) answerApproval(ctx context.Context, f domain.Feature, answer stri
 			}
 			if offer != nil {
 				return []flow.Event{{Kind: flow.Approved}}, nil
+			}
+			if stay != nil {
+				rs := branchRepos(*x)
+				for i := range rs {
+					if res, ok := stay[rs[i].Name]; ok {
+						rs[i].Branch, rs[i].Base = res.Branch, res.Base
+					}
+				}
+				x.Repos = rs
+				x.Base = rs[0].Base
 			}
 			if x.Base == "" && h.Changes != nil {
 				x.Base = h.Changes.Head(x.ProjectDir)

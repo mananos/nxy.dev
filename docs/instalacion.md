@@ -14,7 +14,7 @@ Una vez instalado, lo primero visible es la statusline (paso 3) y los comandos `
 
 ### 1. Requisitos
 
-No hay nada obligatorio salvo **`curl`** (viene con Windows 10 y 11 y con macOS; en Linux, instalalo con tu gestor de paquetes si falta). La primera vez que Claude Code corre un hook, el lanzador de nxy (`bin/nxy.cmd`) baja el binario de la versión desde el release de GitHub, verifica su SHA-256 y lo deja en `~/.nxy/bin/<versión>/`. Tarda unos segundos, una sola vez por versión. Hay binarios para Windows, Linux y macOS, en amd64 y arm64.
+No hay nada obligatorio salvo **`curl`** (viene con Windows 10 y 11 y con macOS; en Linux, instalalo con tu gestor de paquetes si falta). La primera vez que Claude Code corre un hook, el lanzador de nxy (`bin/nxy.cmd`) baja el binario de la versión desde el release de GitHub, verifica su SHA-256 y lo deja en `~/.nxy/bin/<versión>/`. El binario pesa unos 20 MB: tarda unos segundos, o hasta un minuto con una conexión lenta, una sola vez por versión. Hay binarios para Windows, Linux y macOS, en amd64 y arm64.
 
 Opcionales, que suman ahorro:
 

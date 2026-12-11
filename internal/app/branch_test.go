@@ -71,6 +71,72 @@ func approveToBranch(t *testing.T, h Hooks, st *memStore, f domain.Feature) doma
 	return g
 }
 
+type fakePropose bool
+
+func (p fakePropose) Propose(string) bool { return bool(p) }
+
+func approveOnly(h Hooks, f domain.Feature) {
+	h.Handle(context.Background(), askPost(f, plan.ApprovalQuestion(f.ID, 1), plan.Approve))
+}
+
+func TestBranchProposeUnsetAndOnAsk(t *testing.T) {
+	for name, p := range map[string]BranchPropose{"nil": nil, "on": fakePropose(true)} {
+		h, st, _, f := branchHooks(t)
+		h.Propose = p
+		g := approveToBranch(t, h, st, f)
+		if !g.BranchOffer.CanStay {
+			t.Errorf("%s: offer = %+v", name, g.BranchOffer)
+		}
+	}
+}
+
+func TestBranchProposeOffStaysOneRepo(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	h.Propose = fakePropose(false)
+	approveOnly(h, f)
+	got := st.feats[f.ID]
+	if got.State.Phase != domain.PhaseRunningBatch || got.BranchOffer != nil || len(fb.switches) != 0 || len(fb.added) != 0 {
+		t.Fatalf("state = %+v offer = %+v", got.State, got.BranchOffer)
+	}
+	rs := got.RepoList()
+	if rs[0].Branch != "main" || rs[0].Base != "sha1" || got.Base != "sha1" || got.InWorktree {
+		t.Errorf("repos = %+v", rs)
+	}
+}
+
+func TestBranchProposeOffStaysTwoRepos(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	h.Propose = fakePropose(false)
+	stayTwoRepos(t, st, f.ID)
+	approveOnly(h, st.feats[f.ID])
+	got := st.feats[f.ID]
+	if got.State.Phase != domain.PhaseRunningBatch || len(fb.switches) != 0 || len(fb.added) != 0 || got.InWorktree {
+		t.Fatalf("state = %+v", got.State)
+	}
+	for _, r := range got.Repos {
+		if r.Branch != "main" || r.Base != "sha1" {
+			t.Errorf("repo = %+v", r)
+		}
+	}
+}
+
+func TestBranchProposeOffAsksInWorktreeOrDetached(t *testing.T) {
+	h, st, _, f := branchHooks(t)
+	h.Propose = fakePropose(false)
+	g := st.feats[f.ID]
+	g.InWorktree = true
+	st.feats[f.ID] = g
+	if g = approveToBranch(t, h, st, g); g.BranchOffer.CanStay {
+		t.Errorf("offered in a worktree: %+v", g.BranchOffer)
+	}
+	h2, st2, fb2, f2 := branchHooks(t)
+	h2.Propose = fakePropose(false)
+	fb2.info.Current = ""
+	if g2 := approveToBranch(t, h2, st2, f2); g2.BranchOffer.CanStay {
+		t.Errorf("offered with a detached HEAD: %+v", g2.BranchOffer)
+	}
+}
+
 func TestApproveAsksBranch(t *testing.T) {
 	h, st, _, f := branchHooks(t)
 	g := approveToBranch(t, h, st, f)
@@ -79,11 +145,32 @@ func TestApproveAsksBranch(t *testing.T) {
 		t.Errorf("offer = %+v", o)
 	}
 	qs := plan.BranchQuestions(g)
-	if len(qs) != 2 || qs[0].Question != plan.BranchQuestion(f.ID) || len(qs[0].Options) < 2 || len(qs[1].Options) != 3 {
+	if len(qs) != 1 || qs[0].Question != plan.BranchQuestion(f.ID) || len(qs[0].Options) < 2 {
 		t.Errorf("questions = %+v", qs)
 	}
-	if !isNxyQuestion(g, qs[1].Question) {
-		t.Errorf("%q is not an nxy question", qs[1].Question)
+}
+
+func TestBranchAsksBaseAfterBranch(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	g := approveToBranch(t, h, st, f)
+	h.Handle(context.Background(), askPost(g, plan.BranchQuestion(f.ID), "feature/new"))
+	got := st.feats[f.ID]
+	qs := plan.BranchQuestions(got)
+	if got.State.Phase != domain.PhaseBranch || len(fb.switches) != 0 || len(qs) != 1 ||
+		qs[0].Question != plan.BaseQuestion(f.ID, got.BranchOffer.Repos[0].Name) || len(qs[0].Options) != 3 {
+		t.Fatalf("state = %+v questions = %+v", got.State, qs)
+	}
+	if !isNxyQuestion(got, qs[0].Question) {
+		t.Errorf("%q is not an nxy question", qs[0].Question)
+	}
+}
+
+func TestBranchExistingSkipsBase(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	g := approveToBranch(t, h, st, f)
+	h.Handle(context.Background(), askPost(g, plan.BranchQuestion(f.ID), "feature/old"))
+	if st.feats[f.ID].State.Phase != domain.PhaseRunningBatch || len(fb.switches) != 1 {
+		t.Errorf("phase = %s switches = %q", st.feats[f.ID].State.Phase, fb.switches)
 	}
 }
 
@@ -146,7 +233,7 @@ func TestBranchGitErrorAsksAgain(t *testing.T) {
 	if got.State.Phase != domain.PhaseBranch || got.BranchOffer.Error == "" || got.BranchOffer.Branch != "" {
 		t.Fatalf("state = %+v offer = %+v", got.State, got.BranchOffer)
 	}
-	if len(plan.BranchQuestions(got)) != 2 {
+	if len(plan.BranchQuestions(got)) != 1 {
 		t.Errorf("questions = %+v", plan.BranchQuestions(got))
 	}
 }
@@ -216,6 +303,95 @@ func TestParallelFeatureAsksBranchForItsWorktree(t *testing.T) {
 	}
 	if ss.rows["s2"].FeatureID != id {
 		t.Errorf("link = %q", ss.rows["s2"].FeatureID)
+	}
+}
+
+func stayTwoRepos(t *testing.T, st *memStore, id string) {
+	t.Helper()
+	g := st.feats[id]
+	g.Repos = []domain.FeatureRepo{{Name: "api", Key: "repo:/p/api", Root: "/p/api"}, {Name: "web", Key: "repo:/p/web", Root: "/p/web"}}
+	st.feats[id] = g
+}
+
+func TestBranchStayIsTheLastOptionAndNotRecommended(t *testing.T) {
+	h, st, _, f := branchHooks(t)
+	g := approveToBranch(t, h, st, f)
+	if !g.BranchOffer.CanStay || hasString(g.BranchOffer.Suggest, "main") {
+		t.Fatalf("offer = %+v", g.BranchOffer)
+	}
+	qs := plan.BranchQuestions(g)
+	opts := qs[0].Options
+	last := opts[len(opts)-1]
+	if len(opts) < 2 || len(opts) > 4 || last.Label != plan.StayBranch || last.Recommended || !opts[0].Recommended || !strings.Contains(last.Description, "main") {
+		t.Errorf("options = %+v", opts)
+	}
+}
+
+func TestBranchStayOneRepo(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	g := approveToBranch(t, h, st, f)
+	h.Handle(context.Background(), askPost(g, plan.BranchQuestion(f.ID), plan.StayBranch))
+	got := st.feats[f.ID]
+	if got.State.Phase != domain.PhaseRunningBatch || len(fb.switches) != 0 || len(fb.added) != 0 {
+		t.Fatalf("state = %+v switches = %q added = %q", got.State, fb.switches, fb.added)
+	}
+	rs := got.RepoList()
+	if rs[0].Branch != "main" || rs[0].Base != "sha1" || got.InWorktree || got.BranchOffer != nil {
+		t.Errorf("repos = %+v", rs)
+	}
+}
+
+func TestBranchStayTwoRepos(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	stayTwoRepos(t, st, f.ID)
+	g := approveToBranch(t, h, st, st.feats[f.ID])
+	if !g.BranchOffer.CanStay {
+		t.Fatalf("offer = %+v", g.BranchOffer)
+	}
+	holds := append([]string(nil), g.Holds...)
+	h.Handle(context.Background(), askPost(g, plan.BranchQuestion(f.ID), plan.StayBranch))
+	got := st.feats[f.ID]
+	if got.State.Phase != domain.PhaseRunningBatch || len(fb.switches) != 0 || len(fb.added) != 0 {
+		t.Fatalf("state = %+v switches = %q added = %q", got.State, fb.switches, fb.added)
+	}
+	if got.InWorktree || strings.Join(got.Holds, ",") != strings.Join(holds, ",") {
+		t.Errorf("inworktree = %v holds = %v want %v", got.InWorktree, got.Holds, holds)
+	}
+	for _, r := range got.Repos {
+		if r.Branch != "main" || r.Base != "sha1" || r.Checkout != "" && r.Checkout != r.Root {
+			t.Errorf("repo = %+v", r)
+		}
+	}
+}
+
+func TestBranchStayNotOfferedInWorktreeNorDetached(t *testing.T) {
+	h, st, _, f := branchHooks(t)
+	g := st.feats[f.ID]
+	g.InWorktree = true
+	st.feats[f.ID] = g
+	if g = approveToBranch(t, h, st, g); g.BranchOffer.CanStay {
+		t.Errorf("offered in a worktree: %+v", g.BranchOffer)
+	}
+	for _, o := range plan.BranchQuestions(g)[0].Options {
+		if o.Label == plan.StayBranch {
+			t.Errorf("option in a worktree: %+v", o)
+		}
+	}
+	h2, st2, fb2, f2 := branchHooks(t)
+	fb2.info.Current = ""
+	if g2 := approveToBranch(t, h2, st2, f2); g2.BranchOffer.CanStay {
+		t.Errorf("offered with a detached HEAD: %+v", g2.BranchOffer)
+	}
+}
+
+func TestBranchStayWrittenAnywayAsksAgain(t *testing.T) {
+	h, st, fb, f := branchHooks(t)
+	fb.info.Current = ""
+	g := approveToBranch(t, h, st, f)
+	h.Handle(context.Background(), askPost(g, plan.BranchQuestion(f.ID), plan.StayBranch))
+	got := st.feats[f.ID]
+	if got.State.Phase != domain.PhaseBranch || got.BranchOffer.Error == "" || got.BranchOffer.Branch != "" || len(fb.switches) != 0 {
+		t.Fatalf("state = %+v offer = %+v", got.State, got.BranchOffer)
 	}
 }
 

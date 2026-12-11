@@ -16,6 +16,7 @@
        Filtro de salida                                                  sí   
        Motor del filtro                                                auto   
        Frenar entre lotes                                                no   
+       Proponer rama al aprobar                                          sí   
 
     ▌HERRAMIENTAS                                                             
        ✓ rtk                                                         0.39.0   

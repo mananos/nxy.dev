@@ -264,8 +264,12 @@ func TestMultiRepoParentFolderWorktreesEndToEnd(t *testing.T) {
 		t.Fatalf("checkpoint without the repos: %s", out)
 	}
 	out = mrAnswersAs(t, "s1", parent, map[string]any{"¿Aprobás el plan " + id + " r1 de nxy?": "Aprobar"})
-	if !strings.Contains(out, "¿en qué rama trabajamos?") || !strings.Contains(out, "¿desde qué base se crea la rama en api?") || !strings.Contains(out, "web?") {
-		t.Fatalf("no branch and base questions: %s", out)
+	if !strings.Contains(out, "¿en qué rama trabajamos?") || strings.Contains(out, "¿desde qué base") {
+		t.Fatalf("approve must ask only the branch: %s", out)
+	}
+	out = mrAnswersAs(t, "s1", parent, map[string]any{plan.BranchQuestion(id): "feature/contract"})
+	if !strings.Contains(out, "¿desde qué base se crea la rama en api?") || !strings.Contains(out, "web?") {
+		t.Fatalf("no base questions after the branch: %s", out)
 	}
 	mrAnswersAs(t, "s1", parent, map[string]any{
 		plan.BranchQuestion(id): "feature/contract", plan.BaseQuestion(id, "api"): "main", plan.BaseQuestion(id, "web"): "dev"})
@@ -373,6 +377,35 @@ func TestMultiRepoParentFolderWorktreesEndToEnd(t *testing.T) {
 		if _, err := os.Stat(wt); !os.IsNotExist(err) {
 			t.Fatalf("worktree %s still there: %v", wt, err)
 		}
+	}
+}
+
+func TestMultiRepoStayOnCurrentBranch(t *testing.T) {
+	needSh(t)
+	parent := mrParent(t, "api", "web")
+	api, web := filepath.Join(parent, "api"), filepath.Join(parent, "web")
+	hookCall(t, map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": parent, "prompt": "/nxy:feature add a thing"})
+	id := featureID(t)
+	mrAgentPre(t, "s1", parent, "nxy:planner", "feature "+id)
+	if code, out, errb := runCmd(t, mrMultiPlan(), "plan", "save", "--feature", id); code != 0 {
+		t.Fatalf("plan save: code %d, out %q, err %q", code, out, errb)
+	}
+	mrAgentPost(t, "s1", parent, "nxy:planner")
+	out := mrAnswersAs(t, "s1", parent, map[string]any{"¿Aprobás el plan " + id + " r1 de nxy?": "Aprobar"})
+	if !strings.Contains(out, plan.StayBranch) {
+		t.Fatalf("the branch question lacks the stay option: %s", out)
+	}
+	mrAnswersAs(t, "s1", parent, map[string]any{plan.BranchQuestion(id): plan.StayBranch})
+	for _, r := range []string{api, web} {
+		if got := gitIn(t, r, "branch", "--show-current"); got != "main" {
+			t.Fatalf("checkout %s moved to %q", r, got)
+		}
+		if _, err := os.Stat(r + ".worktrees"); !os.IsNotExist(err) {
+			t.Fatalf("worktrees folder of %s: %v", r, err)
+		}
+	}
+	if _, st, _ := runCmd(t, "", "status"); !strings.Contains(st, "Lote 1") {
+		t.Fatalf("status: %q", st)
 	}
 }
 

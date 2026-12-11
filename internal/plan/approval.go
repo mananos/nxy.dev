@@ -59,6 +59,9 @@ func BranchQuestion(featureID string) string {
 	return fmt.Sprintf("nxy feature %s: ¿en qué rama trabajamos?", featureID)
 }
 
+// StayBranch is the option of the branch question that keeps every repo on the branch it is on.
+const StayBranch = "Seguir en la actual"
+
 // BasePrefix starts every base question of the feature.
 func BasePrefix(featureID string) string {
 	return fmt.Sprintf("nxy feature %s: ¿desde qué base se crea la rama", featureID)
@@ -90,16 +93,27 @@ func BranchQuestions(f domain.Feature) []BranchAsk {
 	if o.Branch == "" {
 		var opts []domain.Option
 		for i, b := range o.Suggest {
-			d := "Rama nueva con este nombre. Otra: escribila en Other"
-			if len(o.Repos) > 0 && b == o.Repos[0].Current {
-				d = "La rama en la que ya estás. Otra: escribila en Other"
+			if o.CanStay && len(opts) >= maxOptions-1 {
+				break
 			}
+			d := "Rama nueva con este nombre. Otra: escribila en Other"
 			if i == 0 {
 				d += " (recomendada)"
 			}
 			opts = append(opts, domain.Option{Label: b, Description: d, Recommended: i == 0})
 		}
-		out = append(out, BranchAsk{Question: BranchQuestion(f.ID), Header: "Rama", Options: opts})
+		if o.CanStay {
+			var cur []string
+			for _, r := range o.Repos {
+				cur = append(cur, r.Name+": "+r.Current)
+			}
+			d := "No crea rama ni worktree; sigue en " + strings.Join(cur, ", ")
+			if len(o.Repos) == 1 {
+				d = "No crea rama ni worktree; sigue en " + o.Repos[0].Current
+			}
+			opts = append(opts, domain.Option{Label: StayBranch, Description: d})
+		}
+		return []BranchAsk{{Question: BranchQuestion(f.ID), Header: "Rama", Options: opts}}
 	}
 	for _, r := range o.Repos {
 		if r.Base != "" || len(out) >= maxAsk {

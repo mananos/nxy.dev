@@ -129,6 +129,7 @@ type BranchOffer struct {
 	Branch  string            `json:"branch,omitempty"`
 	Repos   []BranchRepoOffer `json:"repos,omitempty"`
 	Error   string            `json:"error,omitempty"`
+	CanStay bool              `json:"can_stay,omitempty"` // "Seguir en la actual" can be chosen
 }
 
 // BranchRepoOffer is the bases offered for one repo; Base is the one the user picked.
@@ -184,7 +185,8 @@ func (f Feature) UsesWorktrees() bool {
 	return f.InWorktree
 }
 
-// WantsWorktrees is what the branch step decides at approval: 2+ declared repos, or a busy checkout.
+// WantsWorktrees is what the branch step decides at approval: 2+ declared repos (unless the user
+// stays on the current branch), or a busy checkout.
 func (f Feature) WantsWorktrees() bool {
 	return len(f.Repos) > 1 || f.InWorktree
 }
