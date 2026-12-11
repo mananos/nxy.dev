@@ -8,7 +8,7 @@ import (
 )
 
 // Version is the nxy version; the shim pins the same string.
-var Version = "2.7.0"
+var Version = "2.8.0"
 
 // parsed is X.Y.Z with an optional -rc.N; rc < 0 means a final release.
 type parsed struct {
