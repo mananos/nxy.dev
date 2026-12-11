@@ -7,7 +7,7 @@ import (
 	"io"
 )
 
-// Views lists the ids of the views of the contract (the screens live in internal/tui).
+// Views lists the ids of the views of the contract.
 var Views = []string{"cockpit", "agents", "plan", "decision", "memory", "file", "stats", "trend", "config", "engineer"}
 
 // New returns a pointer to the struct of a view, or nil when unknown.

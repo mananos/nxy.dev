@@ -57,8 +57,6 @@ type HookEvent struct {
 	// the tool_input already carries answers put there by the model.
 	Questions       []string
 	InputHasAnswers bool
-	// Asked are the questions of the AskUserQuestion call with their options' labels (PreToolUse).
-	Asked []domain.AskedQuestion
 	// Answers maps question to the user's answer (PostToolUse AskUserQuestion).
 	Answers map[string]string
 	// AgentAsync is true on PostToolUse Agent/Task when the agent was launched in the background.
@@ -129,9 +127,6 @@ type HookResponse struct {
 	Ask *AskSpec
 	// Block keeps the main thread from stopping (Stop), with this instruction as the reason.
 	Block string
-	// Answers answers an AskUserQuestion call from the TUI (PreToolUse); the call then runs with them
-	// and shows no dialog. A pointer so a HookResponse stays comparable.
-	Answers *AskAnswers
 	// Title sets the terminal title: a decision of nxy is pending, or the title goes back to the host's.
 	Title Title
 }
@@ -146,32 +141,6 @@ const (
 	// TitleRestore gives the title back to the host.
 	TitleRestore
 )
-
-// AskAnswers maps each question of an AskUserQuestion call to the chosen label (a multiSelect one
-// joins its labels with ", ").
-type AskAnswers struct {
-	ByQuestion map[string]string
-}
-
-// AskWait sets how the hook waits for the TUI to answer a question; zero values mean 300 ms and 25 min.
-type AskWait struct {
-	Every time.Duration
-	Max   time.Duration
-}
-
-func (w AskWait) every() time.Duration {
-	if w.Every <= 0 {
-		return 300 * time.Millisecond
-	}
-	return w.Every
-}
-
-func (w AskWait) max() time.Duration {
-	if w.Max <= 0 {
-		return 25 * time.Minute
-	}
-	return w.Max
-}
 
 // HandBackWait sets how long a hand-back waits for the SubagentStop of its agent; zero values mean
 // 200 ms and 5 s.
@@ -256,10 +225,6 @@ type Hooks struct {
 	// AgentFiles and Runs record what each subagent cost at SubagentStop; either nil means no record.
 	AgentFiles AgentFiles
 	Runs       AgentRuns
-	// Asks and TUI let a live TUI answer nxy's questions; either nil means the hook never waits.
-	Asks    PendingAsks
-	TUI     TUILiveness
-	AskWait AskWait
 	// HandBackWait is how the hand-back of a background agent waits for its SubagentStop.
 	HandBackWait HandBackWait
 	// D2 tries the d2 of the design before it is saved; nil tests nothing.
@@ -303,7 +268,7 @@ func (h Hooks) askedByNxy(ctx context.Context, ev HookEvent) bool {
 
 // handlePrompt is the UserPromptSubmit flow once the bootstrap's typed answer is ruled out.
 func (h Hooks) handlePrompt(ctx context.Context, ev HookEvent) HookResponse {
-	return h.withPick(ctx, ev, h.handlePromptFlow(ctx, ev))
+	return h.withReopened(ctx, ev, h.handlePromptFlow(ctx, ev))
 }
 
 func (h Hooks) handlePromptFlow(ctx context.Context, ev HookEvent) HookResponse {

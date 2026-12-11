@@ -10,8 +10,6 @@ No tenés que aprender nada para aprovechar la mayor parte de nxy. Esta página 
 
 nxy se engancha en los eventos de Claude Code (los hooks de `hooks/hooks.json`: inicio de sesión, antes y después de usar una herramienta, cada mensaje tuyo, fin de un subagente y fin de sesión). Cuando no hay nada que decir, no ves nada. Cuando frena o te avisa, ves un mensaje que empieza con `nxy:`.
 
-La TUI, si la abrís en otra terminal, muestra todo lo que nxy sabe de tu repo. Probala sin datos: `nxy tui --demo`.
-
 ## Qué significa
 
 ### Lo que pasa solo
@@ -51,11 +49,10 @@ Cada mensaje reenvía todo el contexto acumulado: con 200k encima, cada paso cue
 
 Un orden razonable para la primera semana:
 
-1. **Mirá la TUI en modo demo.** `nxy tui --demo` (o `/nxy:tui` para el comando exacto). No toca tu repo.
-2. **Pedí un cambio chico y real.** Con `/nxy:feature <pedido>`: leé el plan antes de aprobar (los `Accept:` son comandos que nxy va a correr), mirá los lotes y elegí qué hallazgos de la review arreglar. Está explicado paso a paso en [Una feature](feature.md).
-3. **Contestá la pregunta de reglas** y revisá lo que quedó guardado con `/nxy:mem show`.
-4. **Buscá algo** con `/nxy:locate <pregunta>` cuando no sepas dónde está el código.
-5. **Mirá el gasto** con `/nxy:stats` al final de una sesión larga, y la statusline durante.
+1. **Pedí un cambio chico y real.** Con `/nxy:feature <pedido>`: leé el plan antes de aprobar (los `Accept:` son comandos que nxy va a correr), mirá los lotes y elegí qué hallazgos de la review arreglar. Está explicado paso a paso en [Una feature](feature.md).
+2. **Contestá la pregunta de reglas** y revisá lo que quedó guardado con `/nxy:mem show`.
+3. **Buscá algo** con `/nxy:locate <pregunta>` cuando no sepas dónde está el código.
+4. **Mirá el gasto** con `/nxy:stats` al final de una sesión larga, y la statusline durante.
 
 Si algo frena y no entendés por qué, el mensaje le dice a Claude qué hacer y casi siempre se resuelve solo. Si querés cortar una feature: `nxy feature stop`.
 
@@ -71,7 +68,6 @@ Si algo frena y no entendés por qué, el mensaje le dice a Claude qué hacer y 
 | `/nxy:stats` | La sesión actual, al detalle |
 | `nxy status` | Dónde está la feature de esta carpeta |
 | `nxy feature stop` | Termina la feature en cualquier punto |
-| `nxy tui --demo` | La TUI con datos de ejemplo |
 
 Casi nadie necesita tocar la config: los defaults están elegidos para funcionar sin calibrar ([Configuración](configuracion.md)).
 
@@ -81,7 +77,6 @@ Casi nadie necesita tocar la config: los defaults están elegidos para funcionar
 - [Una feature, paso a paso](feature.md)
 - [Plan y lotes](plan-y-lotes.md)
 - [Memoria](memoria.md)
-- [La TUI](tui.md) · [Decidir desde la TUI](decidir.md)
 - [Buscar](buscar.md) · [Ver en qué se gasta](gasto.md)
 - [Modo ingeniero](ingeniero.md) · [Varios repos y worktrees](varios-repos.md)
 - [El freno](gate.md) · [El filtro](rtk.md) · [Mensajes de nxy](mensajes.md)

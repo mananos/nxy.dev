@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -162,5 +163,38 @@ func TestSetupRunReportsTheOutcome(t *testing.T) {
 	code, out, _ = runCmd(t, "", "setup", "run", "rtk", "--yes", "--cwd", t.TempDir())
 	if code != 1 || out[strings.Index(out, "boom"):] != "boom\nFalló en: step 2\nPara correrlo en una terminal: sudo x\n" || len(*calls) != 1 {
 		t.Fatalf("failed (%d): %s", code, out)
+	}
+}
+
+func TestNxyOnPathSkipsPluginBin(t *testing.T) {
+	root := t.TempDir()
+	goos, name := runtime.GOOS, "nxy"
+	if goos == "windows" {
+		name = "nxy.exe"
+	}
+	mk := func(dir string) string {
+		d := filepath.Join(root, filepath.FromSlash(dir))
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, name), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	plugin := mk(".claude/plugins/x/bin")
+	other := mk("pluginroot/bin")
+	user := mk("user/bin")
+	sep := string(os.PathListSeparator)
+
+	if got := lookNxy(plugin, "", "", goos); got != "" {
+		t.Errorf("plugin bin only: got %q", got)
+	}
+	if got := lookNxy(other, "", filepath.Join(root, "pluginroot"), goos); got != "" {
+		t.Errorf("CLAUDE_PLUGIN_ROOT/bin only: got %q", got)
+	}
+	want := filepath.Join(user, name)
+	if got := lookNxy(plugin+sep+other+sep+user, "", filepath.Join(root, "pluginroot"), goos); got != want {
+		t.Errorf("with a user dir: got %q, want %q", got, want)
 	}
 }

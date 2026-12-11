@@ -18,7 +18,7 @@ type Memory struct {
 	Create Action `json:"create"`
 }
 
-// Rule flags: the view says what is odd about a rule, the TUI has no thresholds.
+// Rule flags: the view says what is odd about a rule, the reader has no thresholds.
 const (
 	FlagUncited = "uncited" // delivered many times and never cited
 	FlagLegacy  = "legacy"  // brought from the 1.x
@@ -41,7 +41,7 @@ type Rule struct {
 	// Roles a global rule reaches; empty is every role.
 	Roles []string `json:"roles"`
 	// Actions are edit, delete and restore (ids "edit", "delete", "restore"), all real: nxy mem
-	// edit, nxy mem rm and nxy mem restore (the TUI's undo `u`). Only live rules are listed:
+	// edit, nxy mem rm and nxy mem restore. Only live rules are listed:
 	// a deleted one is not, restore is for the moment right after deleting.
 	Actions []Action `json:"actions"`
 }

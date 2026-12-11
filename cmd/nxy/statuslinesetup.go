@@ -20,7 +20,7 @@ import (
 // inside the versioned plugin folder: that path changes with every update. The copy is the shim of
 // the binary that wrote it (embedded), and every SessionStart puts it back in line with the running
 // binary, so after an update the statusline follows the hooks. It is always there (SessionStart
-// writes it) and is never removed: the PATH entry and /nxy:tui use it too.
+// writes it) and is never removed: the PATH entry uses it too.
 
 type statuslineSetup struct {
 	home    string // OS home: Claude Code's settings live in <home>/.claude
@@ -177,7 +177,7 @@ func (s statuslineSetup) remove(w io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(w, "statusLine de nxy quitada de %s\n", filepath.ToSlash(path))
-	fmt.Fprintf(w, "shim: %s (queda: lo usan el PATH y /nxy:tui)\n", filepath.ToSlash(stableShimPath(s.userDir)))
+	fmt.Fprintf(w, "shim: %s (queda: lo usa el PATH)\n", filepath.ToSlash(stableShimPath(s.userDir)))
 	fmt.Fprintf(w, "backup: %s (se conservan %d)\n", filepath.ToSlash(b), kept)
 	fmt.Fprintln(w, "Reiniciá Claude Code para aplicarlo.")
 	return 0
@@ -207,7 +207,7 @@ func runStatuslineSetup(args []string, stdout, stderr io.Writer) int {
 }
 
 // ensureStableShim keeps the stable shim equal to this binary's (SessionStart) and creates it when
-// missing: the statusline, the PATH entry and /nxy:tui all run it. Cost: one read of ~13.5 KB, and a
+// missing: the statusline and the PATH entry both run it. Cost: one read of ~13.5 KB, and a
 // write only when the version changed. No exec bit needed: on Linux/macOS it is always run with sh.
 func ensureStableShim(userDir string) error {
 	p := stableShimPath(userDir)

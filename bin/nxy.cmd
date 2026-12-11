@@ -54,6 +54,8 @@ if defined NXY_NEED if not defined NXY_FAIL if not exist "%NXY_EXE%" move /y "%N
 if defined NXY_NEED if not defined NXY_FAIL if not exist "%NXY_EXE%" set "NXY_FAIL=cannot install %NXY_EXE%"
 if defined NXY_NEED del "%NXY_TMP%" "%NXY_SUMS%" 2>nul
 if defined NXY_OWN rmdir "%NXY_LOCK%" 2>nul
+rem After a download: delete the N.N.N version folders below this one and the orphan run folder. Errors (an exe in use) are silent.
+if defined NXY_NEED if not defined NXY_FAIL powershell -NoProfile -NonInteractive -Command "try { $v = [version]$env:NXY_VERSION; Get-ChildItem -LiteralPath (Join-Path $env:NXY_DIR 'bin') -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and [version]$_.Name -lt $v } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath (Join-Path $env:NXY_DIR 'run') -Recurse -Force -ErrorAction SilentlyContinue } catch {}" <nul >nul 2>nul
 if not defined NXY_FAIL if not exist "%NXY_RUN%" set "NXY_HINT=1" & set "NXY_FAIL=binary not found at %NXY_RUN%"
 rem Failures must be visible: stdout JSON {"systemMessage"} is shown to the user (stderr is not). Delayed expansion keeps & and ) in paths harmless.
 if defined NXY_FAIL setlocal EnableDelayedExpansion
@@ -178,6 +180,39 @@ nxy_fetch() {
   return 0
 }
 
+# After a download: delete the N.N.N version folders numerically below NXY_VERSION, and the orphan run folder. Silent.
+nxy_prune() {
+  for d in "$home"/bin/*/; do
+    v=${d%/}
+    v=${v##*/}
+    case "$v" in
+      *[!0-9.]*|.*|*.|*..*|'') continue ;;
+    esac
+    # Exactly two dots.
+    x=${v#*.}
+    case "$x" in
+      *.*) case "${x#*.}" in *.*) continue ;; esac ;;
+      *) continue ;;
+    esac
+    old=0
+    rest_a=$v
+    rest_b=$NXY_VERSION
+    n=0
+    while [ "$n" -lt 3 ]; do
+      a=${rest_a%%.*}
+      b=${rest_b%%.*}
+      rest_a=${rest_a#*.}
+      rest_b=${rest_b#*.}
+      if [ "$a" -lt "$b" ] 2>/dev/null; then old=1; break; fi
+      if [ "$a" -gt "$b" ] 2>/dev/null; then break; fi
+      n=$((n+1))
+    done
+    if [ "$old" = 1 ]; then rm -rf "$home/bin/$v" 2>/dev/null; fi
+  done
+  rm -rf "$home/run" 2>/dev/null
+  return 0
+}
+
 nxy_main() {
   if [ -n "${NXY_BIN:-}" ]; then
     bin=$NXY_BIN
@@ -221,6 +256,7 @@ nxy_main() {
       fi
       rm -f "$tmp" "$sums" "$lock"
       [ "$ok" = 0 ] || return 0
+      nxy_prune
     fi
   fi
   if [ ! -f "$bin" ]; then

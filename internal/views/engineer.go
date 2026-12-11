@@ -10,7 +10,7 @@ const (
 // Diagram is a D2 diagram already drawn as text. Where it is rendered for real (F5.2): the view
 // builder calls internal/tools with `d2 --stdout-format txt` and caches the lines by source hash
 // plus d2 version, so a 500 ms refresh does not redraw. Without d2 installed Lines is empty and
-// the TUI shows Source with a hint to install it from Config. In the demo the lines are written
+// the reader shows Source with a hint to install it from Config. In the demo the lines are written
 // by hand and Renderer is "demo".
 type Diagram struct {
 	Source   string   `json:"source"`   // d2 code
@@ -27,9 +27,6 @@ type EngFork struct {
 	Title  string `json:"title"`
 	Status string `json:"status"` // decided|current|pending
 	Choice string `json:"choice"` // what was decided, when decided
-	// Reopen drops the decision and opens the fork again; empty argv when the feature is past the
-	// design (then the plan approval's Cambiar is the way).
-	Reopen Action `json:"reopen"`
 }
 
 // EngOption is one way to resolve the current fork.
@@ -50,11 +47,9 @@ type Engineer struct {
 	Feature  FeatureHeader `json:"feature"`
 	Agenda   []EngFork     `json:"agenda"`
 	Current  string        `json:"current"` // ID of the current fork
-	AskID    string        `json:"ask_id"`  // the pending ask of the fork question; empty when none waits
 	Question string        `json:"question"`
 	Options  []EngOption   `json:"options"`
 	Opinion  string        `json:"opinion"`
-	Picked   string        `json:"picked"`  // label of the option the user saved with enter; empty when none
 	Pending  string        `json:"pending"` // text of the proposal waiting for the current fork; empty when none
 	Today    Diagram       `json:"today"`   // how the code is today
 	Other    string        `json:"other"`

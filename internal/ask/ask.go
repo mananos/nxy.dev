@@ -1,4 +1,4 @@
-// Package ask builds, from the state of a feature, every question the main thread (and the TUI)
+// Package ask builds, from the state of a feature, every question the main thread
 // puts to the user: its verbatim block, its short context lines and its AskUserQuestion questions.
 // It is pure: the host words the instruction around it, views read it as data.
 package ask

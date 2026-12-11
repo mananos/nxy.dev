@@ -23,7 +23,7 @@ salida de emergencia: poné NXY_RAW=1 antes de un comando (o agregale "# raw") p
 
 Si rtk está en una carpeta de instalación conocida pero no en el PATH de ese proceso, la línea `rtk:` lo aclara y avisa que una terminal nueva ya lo va a tener. Las líneas `excluidos:` y `solo:` aparecen únicamente si configuraste `filter.excludeCommands` o `filter.onlyCommands`. Si rtk no está, `status` dice `no está en el PATH ni en las carpetas de instalación conocidas` y suma una línea `instalar:` con el comando para tu sistema. Si `rg` no está, suma `instalar rg:`.
 
-El ahorro se ve en la pantalla Gasto de la TUI y en `/nxy:stats` (`rtk saved`: los tokens que rtk recortó; sale del registro propio de rtk, porque nxy sólo ve la salida ya filtrada). Ver [Gasto](gasto.md).
+El ahorro se ve en `/nxy:stats` (`rtk saved`: los tokens que rtk recortó; sale del registro propio de rtk, porque nxy sólo ve la salida ya filtrada). Ver [Gasto](gasto.md).
 
 ## Qué significa
 

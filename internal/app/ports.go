@@ -398,29 +398,10 @@ type AgentRuns interface {
 	RecordAgentRun(ctx context.Context, r domain.AgentRun) error
 }
 
-// PendingAsks keeps the questions of nxy held by the hook until the TUI answers them.
-type PendingAsks interface {
-	CreatePendingAsk(ctx context.Context, a domain.PendingAsk) (domain.PendingAsk, error)
-	// PendingAsk reads one row; it fails when it is gone.
-	PendingAsk(ctx context.Context, id string) (domain.PendingAsk, error)
-	// TouchPendingAsk renews an unanswered row; rows nobody renews stop being listed, read or answerable.
-	TouchPendingAsk(ctx context.Context, id string) error
-	OpenPendingAsks(ctx context.Context) ([]domain.PendingAsk, error)
-	// AnswerPendingAsk is false when the row was already answered or is gone.
-	AnswerPendingAsk(ctx context.Context, id string, answers []string, by string) (bool, error)
-	ReleaseFeatureAsks(ctx context.Context, featureID, by string) error
-	DeletePendingAsk(ctx context.Context, id string) error
-}
-
 // D2Check tries to draw a d2 source; it is nil when d2 is missing or took too long (nothing can be
 // said), and the error carries what d2 complained about.
 type D2Check interface {
 	CheckD2(ctx context.Context, src string) error
-}
-
-// TUILiveness tells whether a TUI is open and can answer questions.
-type TUILiveness interface {
-	Alive() bool
 }
 
 // Roles gives the model and effort the config sets for a subagent role ("planner", "scout"...);

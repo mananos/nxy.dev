@@ -27,65 +27,28 @@
       "id": "B1",
       "title": "Dónde vive el cobro",
       "status": "decided",
-      "choice": "El cobro vive en el servicio de facturación",
-      "reopen": {
-        "id": "reopen-B1",
-        "label": "Reabrir B1",
-        "argv": [
-          "nxy",
-          "action",
-          "reopen",
-          "--feature",
-          "FEAT-E",
-          "--fork",
-          "B1"
-        ],
-        "confirm": "Reabrir B1: se borra D1",
-        "planned": false
-      }
+      "choice": "El cobro vive en el servicio de facturación"
     },
     {
       "id": "B2",
       "title": "Cómo se reintenta",
       "status": "current",
-      "choice": "",
-      "reopen": {
-        "id": "",
-        "label": "",
-        "argv": null,
-        "confirm": "",
-        "planned": false
-      }
+      "choice": ""
     },
     {
       "id": "B3",
       "title": "Formato de los recibos",
       "status": "decided",
-      "choice": "la decide el planner",
-      "reopen": {
-        "id": "",
-        "label": "",
-        "argv": null,
-        "confirm": "",
-        "planned": false
-      }
+      "choice": "la decide el planner"
     },
     {
       "id": "B4",
       "title": "Moneda",
       "status": "pending",
-      "choice": "",
-      "reopen": {
-        "id": "",
-        "label": "",
-        "argv": null,
-        "confirm": "",
-        "planned": false
-      }
+      "choice": ""
     }
   ],
   "current": "B2",
-  "ask_id": "",
   "question": "¿Cómo se reintenta un cobro fallido?",
   "options": [
     {
@@ -114,17 +77,7 @@
       "action": {
         "id": "decide-A",
         "label": "Cola de reintentos",
-        "argv": [
-          "nxy",
-          "action",
-          "pick",
-          "--feature",
-          "FEAT-E",
-          "--fork",
-          "B2",
-          "--option",
-          "Cola de reintentos"
-        ],
+        "argv": [],
         "confirm": "",
         "planned": false
       }
@@ -149,24 +102,13 @@
       "action": {
         "id": "decide-B",
         "label": "Reintento en línea",
-        "argv": [
-          "nxy",
-          "action",
-          "pick",
-          "--feature",
-          "FEAT-E",
-          "--fork",
-          "B2",
-          "--option",
-          "Reintento en línea"
-        ],
+        "argv": [],
         "confirm": "",
         "planned": false
       }
     }
   ],
   "opinion": "Reintento con cola: es lo que menos toca.",
-  "picked": "",
   "pending": "",
   "today": {
     "source": "cobro: Cobro\nCobro -> Pasarela",

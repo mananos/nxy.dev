@@ -1,7 +1,6 @@
 package views
 
 import (
-	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
 
@@ -10,8 +9,6 @@ import (
 type EngineerIn struct {
 	FeatureIn
 	Draw func(src string) Diagram
-	// Waiting are the questions the hook holds in the TUI; the one of the current fork gives AskID.
-	Waiting []domain.PendingAsk
 }
 
 // BuildEngineer builds the engineer mode screen; false when the feature has no design.
@@ -46,17 +43,6 @@ func BuildEngineer(in EngineerIn) (Engineer, bool) {
 		switch fk.Status {
 		case domain.ForkDecided:
 			e.Status, e.Choice = ForkDecided, choice[fk.ID]
-			if in.Feature.State.Phase == domain.PhaseDesigning {
-				what := fk.ID
-				if id := decID[fk.ID]; id != "" {
-					what = id
-				}
-				e.Reopen = Action{
-					ID: "reopen-" + fk.ID, Label: "Reabrir " + fk.ID,
-					Argv:    []string{"nxy", "action", "reopen", "--feature", in.Feature.ID, "--fork", fk.ID},
-					Confirm: "Reabrir " + fk.ID + ": se borra " + what,
-				}
-			}
 		case domain.ForkDelegated:
 			e.Status, e.Choice = ForkDecided, "la decide el planner"
 		default:
@@ -75,29 +61,18 @@ func BuildEngineer(in EngineerIn) (Engineer, bool) {
 	if out.Question == "" {
 		out.Question = cur.Title
 	}
-	row := waitingRow(in.Feature, in.Waiting, []string{design.ForkQuestion(in.Feature.ID, cur.ID)})
-	if row != nil {
-		out.AskID = row.ID
-	}
 	if d.Pending != nil && d.Pending.Fork == cur.ID {
 		out.Pending = d.Pending.Text
-	}
-	if design.ValidPick(d) {
-		out.Picked = d.Pick.Label
 	}
 	for i, o := range cur.Options {
 		key := o.Key
 		if key == "" {
 			key = string(rune('A' + i))
 		}
-		argv := decideArgv(row, o.Label)
-		if row == nil {
-			argv = []string{"nxy", "action", "pick", "--feature", in.Feature.ID, "--fork", cur.ID, "--option", o.Label}
-		}
 		out.Options = append(out.Options, EngOption{
 			Key: key, Label: o.Label, Summary: o.Summary, Pros: nonNilStrings(o.Pros), Cons: nonNilStrings(o.Cons),
 			Touches: o.Touches, Diagram: draw(o.D2),
-			Action: Action{ID: "decide-" + key, Label: o.Label, Argv: argv},
+			Action: Action{ID: "decide-" + key, Label: o.Label, Argv: []string{}},
 		})
 	}
 	return out, true

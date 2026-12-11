@@ -33,11 +33,9 @@ var (
 	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/host/claudecode/transcript")
 	// agnostic packages: pure and also free of any host package.
 	agnostic = set("internal/memory")
-	adapters = set("internal/store/sqlite", "internal/host/claudecode", "internal/runner", "internal/tools", "internal/update", "internal/tui")
+	adapters = set("internal/store/sqlite", "internal/host/claudecode", "internal/runner", "internal/tools", "internal/update")
 	// support packages: may not import adapters, may only be imported by adapters and cmd.
 	support = set("internal/platform", "internal/views")
-	// viewsOnly: inside the module these may import internal/views and pure non-host packages only.
-	viewsOnly = set("internal/tui")
 	// forbidden for pure packages and app, anywhere in their dependency tree.
 	forbiddenStd = []string{"os/exec", "net", "net/http", "database/sql"}
 )
@@ -94,24 +92,6 @@ func Check(pkgs []Pkg) []Violation {
 			out = append(out, checkApp(p)...)
 		case adapters[r] || support[r]:
 			out = append(out, checkAdapter(p, r)...)
-		}
-		if viewsOnly[r] {
-			out = append(out, checkViewsOnly(p)...)
-		}
-	}
-	return out
-}
-
-// checkViewsOnly looks at direct imports: views, or a pure package that is not a host one.
-func checkViewsOnly(p Pkg) []Violation {
-	var out []Violation
-	for _, d := range p.Imports {
-		dr, in := rel(d)
-		if !in || dr == "internal/views" {
-			continue
-		}
-		if !pure[dr] || strings.HasPrefix(dr, "internal/host/") {
-			out = append(out, Violation{p.ImportPath, d, "tui may only import views and pure non-host packages"})
 		}
 	}
 	return out

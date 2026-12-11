@@ -1235,10 +1235,6 @@ func (s *Store) SweepNotes(ctx context.Context, now time.Time) (int, error) {
 		now.Add(-agentRunTTL).UTC().UnixMilli()); err != nil {
 		return int(n), err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM pending_asks WHERE created_at < ?`,
-		now.Add(-pendingAskTTL).UTC().UnixMilli()); err != nil {
-		return int(n), err
-	}
 	return int(n), nil
 }
 

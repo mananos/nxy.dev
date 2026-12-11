@@ -94,7 +94,6 @@ func TestReopen(t *testing.T) {
 		t.Fatal("reopened with a proposal waiting")
 	}
 	Approve(d)
-	d.Pick = &domain.ForkPick{Fork: "B1", Label: "x"}
 	d.Agenda[0].Answer = "x"
 	if p := Reopen(d, "B2"); len(p) != 0 {
 		t.Fatal(p)
@@ -190,34 +189,6 @@ func TestGuideCarriesForkQuestion(t *testing.T) {
 	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
 	if !strings.Contains(g, ForkQuestion("f1", "B1")) || !strings.Contains(g, "En disco") {
 		t.Errorf("guide lacks the fork question: %s", g)
-	}
-}
-
-func TestSetPickClearsAnswerAndRefusesWithPending(t *testing.T) {
-	d := &domain.Design{}
-	SetAgenda(d, []string{"a"})
-	if p := SetForkOptions(d, ForkInput{Fork: "B1", Opinion: "o", Options: []domain.ForkOption{
-		{Label: "En memoria", Summary: "s"}, {Label: "En disco", Summary: "s"}}}); p != nil {
-		t.Fatal(p)
-	}
-	d.Agenda[0].Answer = "En memoria"
-	Propose(d, prop("B1"))
-	if p := SetPick(d, "B1", "En disco"); len(p) == 0 {
-		t.Fatal("pick saved with a proposal waiting")
-	}
-	if d.Pick != nil || d.Agenda[0].Answer != "En memoria" {
-		t.Fatalf("refused pick changed the design: %+v", d)
-	}
-	d.Pending = nil
-	if p := SetPick(d, "B1", "En disco"); p != nil {
-		t.Fatal(p)
-	}
-	if d.Agenda[0].Answer != "" {
-		t.Errorf("answer kept: %q", d.Agenda[0].Answer)
-	}
-	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
-	if strings.Contains(g, "El usuario ya respondió") || strings.Contains(Agenda(d), "ya respondió") {
-		t.Errorf("old answer still told: %s", g)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mananos/nxy.dev/v2/internal/ask"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/plan"
 	"github.com/mananos/nxy.dev/v2/internal/repos"
@@ -30,8 +29,6 @@ type PlanIn struct {
 	Source string
 	// Draw turns a d2 source into a drawn diagram; nil leaves only the source.
 	Draw func(src string) Diagram
-	// Waiting are the questions the hook holds in the TUI; the approval one gives approve and change their argv.
-	Waiting []domain.PendingAsk
 }
 
 var atLineRe = regexp.MustCompile(`:(\d+)(?:-\d+)?$`)
@@ -121,14 +118,10 @@ func BuildPlan(in PlanIn) (Plan, bool) {
 		out.Actions = append(out.Actions, lifeAction(f))
 	}
 	if out.State == PlanApproval {
-		var row *domain.PendingAsk
-		if a, ok := ask.For(f); ok {
-			row = waitingRow(f, in.Waiting, asked(a.Questions))
-		}
 		out.Actions = append(out.Actions,
-			Action{ID: "approve", Label: "Aprobar", Argv: decideArgv(row, plan.Approve)},
-			Action{ID: "change", Label: "Cambiar", Argv: decideArgv(row, plan.Change)},
-			Action{ID: "stop", Label: "Parar", Argv: []string{"nxy", "feature", "stop", "--feature", f.ID}, Confirm: "Termina la feature y suelta la pregunta"},
+			Action{ID: "approve", Label: "Aprobar", Argv: []string{}},
+			Action{ID: "change", Label: "Cambiar", Argv: []string{}},
+			Action{ID: "stop", Label: "Parar", Argv: []string{"nxy", "feature", "stop", "--feature", f.ID}, Confirm: "Termina la feature"},
 		)
 	}
 	if out.Impact.Source == "" {

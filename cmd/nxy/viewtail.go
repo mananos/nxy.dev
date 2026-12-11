@@ -15,7 +15,7 @@ import (
 )
 
 // tail is what one transcript file says so far. It is fed with only the bytes that grew since the
-// last read, so a long-lived process (the TUI) never parses a file twice.
+// last read, so a long-lived process never parses a file twice.
 type tail struct {
 	offset   int64 // end of the last complete line read
 	since    int64

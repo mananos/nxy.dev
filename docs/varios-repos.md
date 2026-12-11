@@ -14,7 +14,6 @@ Dos casos que en el chat salen mal. El primero: el cambio cruza repos (la API ex
 - **Al aprobar**, Claude te pregunta la rama (`¿en qué rama trabajamos?`, con sugerencias y **Seguir en la actual** al final) y, sólo si elegiste una rama nueva, por cada repo la base de la que sale. **Seguir en la actual** no crea rama ni worktree (tampoco con varios repos) y deja cada repo en su rama; no se ofrece si la feature va en un worktree por carpeta ocupada ni si algún repo tiene el HEAD suelto.
 - **Después**, nxy te avisa qué hizo en cada repo (por ejemplo `api: worktree en <ruta> (rama feature/x, creada desde main). Para abrirlo: cd '<ruta>' && claude`).
 - **La review** suma la lente de **contrato entre repos**, que compara lo que expone un lado con lo que consume el otro y cita ambos ([Review](review.md)).
-- **En la TUI**, la pantalla Worktrees (`w` desde Inicio) lista las carpetas con su rama, la feature que las usa y su estado ([La TUI](tui.md)).
 
 Y desde la terminal, `nxy feature list` (o `/nxy:worktree list`):
 
@@ -91,5 +90,4 @@ nxy nunca hace `stash`, nunca fuerza nada por su cuenta y nunca commitea ni push
 - [Plan y lotes](plan-y-lotes.md): el lote de contrato y `Depende de:`.
 - [Review](review.md): la lente de contrato entre repos.
 - [Una feature, paso a paso](feature.md): dónde entra la pregunta de la rama.
-- [La TUI](tui.md): la pantalla Worktrees.
 - [Memoria](memoria.md): las notas al pausar.

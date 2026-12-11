@@ -763,6 +763,100 @@ func TestShimStaleCleanup(t *testing.T) {
 	}
 }
 
+func TestShimPrunesOldVersions(t *testing.T) {
+	fake := buildFake(t)
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	var maj, min, pat int
+	if _, err := fmt.Sscanf(version.Version, "%d.%d.%d", &maj, &min, &pat); err != nil {
+		t.Fatalf("version %q: %v", version.Version, err)
+	}
+	lower := []string{"0.0.1", fmt.Sprintf("%d.99.99", maj-1)}
+	if min > 0 {
+		lower = append(lower, fmt.Sprintf("%d.%d.9", maj, min-1))
+	}
+	if pat > 0 {
+		lower = append(lower, fmt.Sprintf("%d.%d.%d", maj, min, pat-1))
+	}
+	// Numerically greater but lexically smaller than the current one.
+	keep := []string{version.Version, fmt.Sprintf("%d.0.0", maj+10), fmt.Sprintf("%d.%d.%d", maj, min, pat+1), "dev"}
+	setup := func(t *testing.T, h string) {
+		for _, v := range append(append([]string{}, lower...), keep...) {
+			d := filepath.Join(h, "bin", v)
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(d, "f"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(h, "bin", "nxy.cmd"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(h, "run", "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(h, "run", "sub", "f"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	for _, sh := range shells(t) {
+		t.Run(sh.name, func(t *testing.T) {
+			rel, _ := releaseDir(t, fake, false)
+			h := t.TempDir()
+			setup(t, h)
+			if err := os.Remove(filepath.Join(h, "bin", version.Version, "f")); err != nil {
+				t.Fatal(err)
+			}
+			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel)})
+			if r.code != 0 || r.stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			}
+			for _, v := range lower {
+				if exists(filepath.Join(h, "bin", v)) {
+					t.Errorf("old version %s not deleted", v)
+				}
+			}
+			for _, v := range keep {
+				if !exists(filepath.Join(h, "bin", v)) {
+					t.Errorf("version %s was deleted", v)
+				}
+			}
+			if !exists(filepath.Join(h, "bin", "nxy.cmd")) {
+				t.Error("bin/nxy.cmd was deleted")
+			}
+			if exists(filepath.Join(h, "run")) {
+				t.Error("run/ not deleted")
+			}
+
+			// No download (binary already there): nothing is touched.
+			h2 := t.TempDir()
+			setup(t, h2)
+			b, err := os.ReadFile(fake)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(h2, "bin", version.Version, exeName("nxy")), b, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r = runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h2), "NXY_RELEASE_URL": fileURL(rel)})
+			if r.code != 0 || r.stdout != "" {
+				t.Fatalf("no-download: code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			}
+			for _, v := range lower {
+				if !exists(filepath.Join(h2, "bin", v)) {
+					t.Errorf("no-download: %s deleted", v)
+				}
+			}
+			if !exists(filepath.Join(h2, "run", "sub", "f")) {
+				t.Error("no-download: run/ deleted")
+			}
+		})
+	}
+}
+
 func TestShimFreshLockSkips(t *testing.T) {
 	fake := buildFake(t)
 	if _, err := exec.LookPath("curl"); err != nil {

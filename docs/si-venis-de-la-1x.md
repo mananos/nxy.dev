@@ -26,8 +26,8 @@ Si el repo no tiene datos de la 1.x, no sale ningún aviso. Si la copia falla, v
 | Agentes `tester` y `librarian` | No existen. Hay un `reviewer-quick` y un `refuter` nuevos, y la review corre por lentes ([Review](review.md)) |
 | La skill `nxy-workflow` | No existe: el binario conduce el flujo y le dice a Claude cada paso |
 | Memoria como memorias sueltas (convención, decisión, bug…) | **Reglas** del repo (`K3`), reglas globales (`G2`) y **aprendizajes** (`A7`), con roles, edición y borrado ([Memoria](memoria.md)) |
-| — | Nuevo en la v2: la [TUI](tui.md) (y [contestar desde ella](decidir.md)), el [modo ingeniero](ingeniero.md) y los [varios repos y worktrees](varios-repos.md) |
-| `/nxy:feature`, `filter`, `gate`, `locate`, `mem`, `review`, `setup`, `stats`, `statusline`, `trend` | Los mismos, y suman `/nxy:engineer`, `/nxy:worktree`, `/nxy:config` y `/nxy:tui` |
+| — | Nuevo en la v2: el [modo ingeniero](ingeniero.md) y los [varios repos y worktrees](varios-repos.md) |
+| `/nxy:feature`, `filter`, `gate`, `locate`, `mem`, `review`, `setup`, `stats`, `statusline`, `trend` | Los mismos, y suman `/nxy:engineer`, `/nxy:worktree` y `/nxy:config` |
 | Métricas, statusline, filtro con rtk, scout y freno | Reescritos en Go con los mismos resultados que la 1.x (probados contra los golden de la 1.x) |
 
 El filtro, el freno y la statusline se comportan como antes: [El filtro](rtk.md), [El freno](gate.md) y [Ver en qué se gasta](gasto.md).
@@ -88,7 +88,7 @@ Tus `config.json` de la 1.x siguen sirviendo: las claves que la v2 no usa no hac
 | Clave de la 1.x | Qué pasó |
 | --- | --- |
 | `flow` (`plan`, `pauseAfterBatch`, `orchestrator`) | El flujo lo conduce el binario; ya no se configura |
-| `ui` | La interfaz es la TUI |
+| `ui` | Ya no se configura |
 | `docs` | La v2 no tiene `docs.paths`: nxy busca los docs que nombran lo que cambió y te pregunta si actualizarlos ([Review](review.md)) |
 | `memory` (`mode`, `handoff`) | La memoria es otra ([Memoria](memoria.md)) |
 | El rol `tester` y el rol que relacionaba memorias (`librarian`) | Los agentes ya no existen |

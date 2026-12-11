@@ -1,6 +1,6 @@
 # Ver en qué se gasta
 
-La statusline, `/nxy:stats`, `/nxy:trend` y la pantalla Gasto de la TUI te muestran cuánto cuesta cada sesión, por qué, y cuándo conviene cortar.
+La statusline, `/nxy:stats`, `/nxy:trend` te muestran cuánto cuesta cada sesión, por qué, y cuándo conviene cortar.
 
 ## Para qué sirve
 
@@ -13,12 +13,6 @@ En Claude Code el costo no se ve y se acumula: cada mensaje reenvía todo el con
 ```
 ◆ nxy ⟡ my.app main ⟡ Opus 5 · high ⟡ ctx ▰▰▰▱▱▱▱▱ 41% · 82k ⟡ turno $0.42~ ⟡ sesión $34.74~ · 44M→241k · +4 agentes ⟡ cache 98% · 52m ⟡ 5h 62% · 7d 31%
 ```
-
-**La pantalla Gasto de la TUI**, con la sesión y su tendencia:
-
-![La pestaña Tendencia de la pantalla Gasto: los últimos 7 días con la barra de hoy ($99.97) y el reparto por agente](assets/capturas/gasto.png)
-
-La pestaña **Sesión** trae cuatro tarjetas (gasto, cache, llamadas, turnos), una tabla por modelo (llamadas, entrada, salida, cache, costo), la «forma de la sesión» y lo que ahorró el filtro. La pestaña **Tendencia** agrupa los últimos días por día, semana, modelo o agente, con barras.
 
 **`/nxy:stats`** explica una sesión al detalle y **`/nxy:trend`** muestra cómo evolucionás entre sesiones; los dos imprimen un informe de texto que Claude te copia tal cual.
 
@@ -79,7 +73,7 @@ nxy también cuesta algo, y es mejor que lo sepas:
 
 ### Dónde guarda nxy el gasto
 
-Para no releer todos los transcripts en cada informe, nxy guarda un resumen por sesión en la tabla `session_usage` de `nxy.db`. Sólo guarda sesiones quietas (10 minutos sin cambios), pesa unos 3 KB por sesión y se borra a los 90 días. Si el transcript cambia, nxy relee esa sesión y reemplaza su fila. La escribe la TUI; `/nxy:trend` la lee sin escribir: si no hay base, no la crea y lee los transcripts como siempre. `/nxy:stats` y la statusline leen una sola sesión, así que no la necesitan.
+Para no releer todos los transcripts en cada informe, nxy guarda un resumen por sesión en la tabla `session_usage` de `nxy.db`. Sólo guarda sesiones quietas (10 minutos sin cambios), pesa unos 3 KB por sesión y se borra a los 90 días. Si el transcript cambia, nxy relee esa sesión y reemplaza su fila. La escribe `nxy view`; `/nxy:trend` la lee sin escribir: si no hay base, no la crea y lee los transcripts como siempre. `/nxy:stats` y la statusline leen una sola sesión, así que no la necesitan.
 
 ## Qué hacer
 
@@ -94,8 +88,7 @@ Para no releer todos los transcripts en cada informe, nxy guarda un resumen por 
 - **`/nxy:trend [--since <período>] [--by day|week|session|model|agent] [--here] [--json]`**: por defecto, los últimos 30 días agrupados por día. El período es `7d`, `24h`, `30m` o una fecha ISO. `--here` limita a este proyecto. `--by agent` te dice cuánto y cuándo gasta cada rol.
 - **`/nxy:statusline install`** la instala (ver [Instalación](instalacion.md)); sin argumentos sólo muestra el bloque y si ya está instalada; `remove` la saca, y sólo si es la de nxy.
 - **`nxy config cache-ttl 1h`** escribe `promptCacheTtl` en `~/.claude/settings.json` (con un backup al lado) cuando el informe dice que conviene; `nxy config cache-ttl off` lo quita. Claude Code lo toma en la próxima sesión.
-- **Fuera de un repo**, Gasto muestra la última sesión de cualquier proyecto; si no hay ninguna, dice que todavía no hay sesiones de Claude Code.
-- **En la TUI:** pestaña Gasto → `tab` pasa a Tendencia, `enter` ahí cambia el agrupado (día, semana, modelo, agente), `←` y `→` cambian el período, `shift+tab` vuelve a la sesión y `s` abre la lista de sesiones (con fecha y costo) y `enter` muestra la elegida ([La TUI](tui.md)).
+- **Fuera de un repo**, `/nxy:stats` muestra la última sesión de cualquier proyecto; si no hay ninguna, dice que todavía no hay sesiones de Claude Code.
 
 La statusline la dibuja `nxy statusline`, el mismo binario: lee sólo lo nuevo del transcript en cada refresco. Si algo falla, imprime `nxy ?`; con `NXY_DEBUG=1` ves la causa por stderr.
 
@@ -124,7 +117,6 @@ Todas las claves y sus defaults están en [Configuración](configuracion.md).
 
 ## Relacionados
 
-- [La TUI](tui.md): la pantalla Gasto y su Tendencia.
 - [Buscar](buscar.md): una búsqueda con scout evita arrastrar archivos al contexto.
 - [Instalación](instalacion.md): instalar la statusline.
 - [Una feature, paso a paso](feature.md): `/clear` no pierde la feature.

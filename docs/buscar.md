@@ -79,7 +79,7 @@ nxy locate --index
 | Clave | Qué hace |
 | --- | --- |
 | `scout.codegraph` | `false` desactiva codegraph (por defecto, `true`); se edita a mano en el JSON |
-| `roles.scout.model` · `roles.scout.effort` | Modelo y effort del scout (por defecto sonnet, medium); `nxy config set` o la pantalla Config de la TUI |
+| `roles.scout.model` · `roles.scout.effort` | Modelo y effort del scout (por defecto sonnet, medium); `nxy config set` |
 
 ## Relacionados
 
