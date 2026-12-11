@@ -8,7 +8,7 @@ nxy es un plugin de Claude Code con un solo binario escrito en Go: no necesitás
 
 ## Qué ves
 
-Una vez instalado, lo primero visible es la statusline (paso 3) y los comandos `/nxy:…` en Claude Code. La TUI (paso 4) es una consola que abrís aparte. Probala sin datos: `nxy tui --demo`.
+Una vez instalado, lo primero visible es la statusline (paso 3) y los comandos `/nxy:…` en Claude Code. El paso 4 deja `nxy` en el PATH para usarlo desde cualquier terminal.
 
 ## Qué significa
 
@@ -23,7 +23,7 @@ Opcionales, que suman ahorro:
 | [rtk](https://github.com/rtk-ai/rtk) | Filtra la salida de los comandos (tests, builds, git, logs); [cómo decide](rtk.md) | Los comandos pasan enteros; nada se rompe |
 | [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) | Búsqueda de texto del scout; rtk también lo usa | El scout busca más lento y rtk recorta menos |
 | [codegraph](https://github.com/colbymchenry/codegraph) | «Quién llama a qué» para el scout, y qué tests afecta un cambio | El scout usa el índice propio de nxy y `rg`; los tests afectados se buscan por nombre |
-| [d2](https://d2lang.com) | Dibuja los diagramas del modo ingeniero y del plan en la TUI | La TUI avisa que no hay `d2` en lugar del dibujo |
+| [d2](https://d2lang.com) | Valida y dibuja los diagramas del modo ingeniero y del plan (`nxy view`) | Los diagramas se ven como código d2 |
 
 No hace falta pegar nada a mano: `/nxy:setup` detecta qué te falta, te muestra el comando exacto para tu sistema y lo corre **sólo si le decís que sí**. Elige el gestor que encuentra: `winget`, `brew`, o `apt-get`, `dnf` o `pacman` (con `sudo`: si no puede usarlo, te imprime el comando para que lo pegues vos en una terminal). rtk y codegraph se instalan con el script de su proyecto (`install.sh`; en Windows, `install.ps1` para codegraph); d2, con `https://d2lang.com/install.sh`. Si winget dice que no hay una versión más nueva (ya estaba instalado, por ejemplo d2 en `C:\Program Files\D2`), nxy lo toma como instalado, termina con exit 0 y vuelve a detectar: imprime dónde lo encontró o que no está en el PATH (abrí una terminal nueva).
 
@@ -73,13 +73,9 @@ Queda instalado para tu usuario en todos los proyectos. `/plugin` lo lista y lo 
 ```
 
 La escribe en `~/.claude/settings.json` (con un backup `settings.json.bak-nxy-<ms>` al lado (<ms> es un timestamp en milisegundos); se conservan los 3 últimos) y te pide reiniciar Claude Code para verla. Sin argumentos sólo te muestra el bloque que se escribiría y si ya está instalada; `/nxy:statusline remove` la quita, y sólo si es la de nxy. Una statusline que no es de nxy no se toca nunca.
-### 4. La TUI (opcional)
+### 4. nxy en el PATH (opcional)
 
-La TUI es una consola de control que abrís en **otra terminal**, al lado de Claude Code: tus features, el plan, los agentes, la memoria, el gasto y la config. `/nxy:tui` te muestra el comando exacto para abrirla (es lo mismo que `nxy tui where`); nxy no abre terminales solo.
-
-Para que alcance con escribir `nxy tui`, hace falta que `nxy` esté en el PATH. `nxy setup status` te dice si lo está (`nxy en el PATH: sí/no`) y, si no, el comando que lo deja: `nxy setup run path --yes`. En Windows suma `~/.nxy/bin` al PATH del usuario, y nxy ve el Path nuevo (el de usuario y el de sistema del registro) sin reiniciar la terminal ni la TUI; en Linux y macOS crea `~/.local/bin/nxy`, un script de 2 líneas (esa carpeta tiene que estar en tu PATH). Para sacarlo, quitá esa carpeta del PATH o borrá ese archivo.
-
-`nxy tui --demo` abre el mismo programa con datos de ejemplo, sin tocar tu repo ni tu base: sirve para mirar antes de usarla.
+Para que alcance con escribir `nxy` en cualquier terminal, hace falta que esté en el PATH. `nxy setup status` te dice si lo está (`nxy en el PATH: sí/no`) y, si no, el comando que lo deja: `nxy setup run path --yes`. En Windows suma `~/.nxy/bin` al PATH del usuario, y nxy ve el Path nuevo (el de usuario y el de sistema del registro) sin reiniciar la terminal; en Linux y macOS crea `~/.local/bin/nxy`, un script de 2 líneas (esa carpeta tiene que estar en tu PATH). Para sacarlo, quitá esa carpeta del PATH o borrá ese archivo.
 
 ### 5. Verificá
 
@@ -149,13 +145,11 @@ El binario de nxy no está firmado, y en Windows el antivirus puede ponerlo en c
 | `nxy setup run <rtk\|rg\|codegraph\|d2> --yes [--dry-run]` | Instala esa herramienta; `--dry-run` sólo muestra el comando |
 | `nxy setup run path --yes` | Deja `nxy` en el PATH |
 | `/nxy:statusline [install\|remove]` | Muestra, instala o saca la statusline |
-| `/nxy:tui` · `nxy tui where` | El comando para abrir la TUI en otra terminal |
 | `NXY_HOME`, `NXY_BIN`, `NXY_DEBUG` | Variables de entorno: carpeta de nxy, binario a usar, diagnóstico de la statusline |
 
 ## Relacionados
 
 - [Primer uso](primer-uso.md): qué pasa solo y qué probar primero.
-- [La TUI](tui.md): la consola que abrís en otra terminal.
 - [Ver en qué se gasta](gasto.md): qué muestra la statusline.
 - [Buscar](buscar.md): para qué sirven `rg` y codegraph.
 - [El filtro (rtk)](rtk.md) · [El freno](gate.md): lo que `/nxy:filter status` y `/nxy:gate status` muestran.

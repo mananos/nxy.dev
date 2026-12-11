@@ -2,10 +2,6 @@
 
 Las reglas de tu repo, tus reglas globales y lo que nxy va aprendiendo: guardado en una base local, entregado solo a los agentes que lo necesitan.
 
-▶ [Video: memoria](assets/video/memoria.mp4)
-
-https://github.com/user-attachments/assets/2a97db47-9251-445e-8d55-0676a2554237
-
 ## Para qué sirve
 
 Lo que decidiste en una sesión se va con el `/clear`. La memoria de nxy es una base local (SQLite, sin servidor) en `~/.nxy/nxy.db`, que identifica cada repo por su remote de git (sin remote, por la ruta): el mismo repo es el mismo proyecto en otra carpeta, otra máquina o un worktree. Así el planner, el implementer y el reviewer respetan lo que ya decidiste sin que se lo repitas.
@@ -16,11 +12,7 @@ Tres cosas distintas, y cómo circulan entre sí y hacia los agentes:
 
 ![Reglas, aprendizajes y globales: cómo se crean, cómo se editan y qué agente las lee](assets/diagrams/memoria.png)
 
-En la TUI, la pantalla Memoria las lista y deja editar, borrar y crear sin escribir comandos:
-
-![La pantalla Memoria: las propuestas de nxy (borrar K9, que se entregó 9 veces y nadie citó, y promover A2, que aprendieron 3 features) junto a las reglas](assets/capturas/memoria.png)
-
-Y desde la terminal (o con `/nxy:mem`), en un repo de ejemplo con tres reglas:
+Desde la terminal (o con `/nxy:mem`), en un repo de ejemplo con tres reglas:
 
 ```console
 $ nxy mem show
@@ -73,7 +65,7 @@ Un hallazgo de la review que cita una regla sube a severidad media como mínimo.
 
 `/nxy:mem show` lista las reglas con `entregada N` (cuántas veces se le entregó a un agente) y `citada M` (cuántas veces un reviewer la citó al encontrar que el cambio la rompía). `para revisar` marca las que llevan 90 días sin citarse (desde que se crearon o se citaron por última vez). Debajo van las globales y los aprendizajes, con `visto N veces`: los más vistos van primero y traen el comando para promoverlos. Si juntás más de 3.000 caracteres de reglas, avisa «demasiadas reglas para un despacho».
 
-En la TUI, la pantalla Memoria marca sólo lo raro y lo convierte en una propuesta que contestás con `y` o `n`: una regla entregada 10 veces o más y nunca citada (**Borrarla**), un aprendizaje visto 2 veces o más (**Hacerla regla**), o uno que vino de la 1.x como global. Con `n` la propuesta no se repite (queda «dejada»).
+`show` también marca lo raro como propuesta: una regla entregada 10 veces o más y nunca citada (**Borrarla**), un aprendizaje visto 2 veces o más (**Hacerla regla**), o uno que vino de la 1.x como global. Con `nxy mem keep <ref>` la propuesta no se repite (queda «dejada»).
 
 ### Notas: otra cosa
 
@@ -98,7 +90,6 @@ Una **nota** (`N3`) es algo que dejaste a medias en una carpeta, para retomar en
 - **Reemplazar una regla:** `--supersedes K3` al crear la nueva.
 - **Buscar:** `nxy mem search <texto> [--all]`.
 - **Tareas cerradas:** `/nxy:mem related <archivos>` lista las features cerradas y los aprendizajes que tocaron esos archivos; el planner lo corre antes de armar un plan.
-- **En la TUI:** `/` busca, `e` edita, `x` borra (pide confirmación con `y`/`n`; `u` deshace durante 5 segundos), `+` crea, `[` y `]` cambian de repo.
 
 ### Compartir con el equipo
 
@@ -128,7 +119,6 @@ La memoria no tiene claves de config propias: se prende sola cuando hay base. D�
 - [Una feature, paso a paso](feature.md): cuándo se ofrecen las reglas.
 - [Plan y lotes](plan-y-lotes.md): las decisiones `[repo]` que pasan a ser reglas.
 - [Review](review.md): los hallazgos que citan una regla y los escapes.
-- [La TUI](tui.md): la pantalla Memoria.
 - [Buscar](buscar.md): `/nxy:mem related` y el scout.
 - [Modo ingeniero](ingeniero.md): el hilo principal recibe las reglas del repo.
 - [Instalación](instalacion.md)

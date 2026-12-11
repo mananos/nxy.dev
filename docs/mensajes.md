@@ -10,7 +10,6 @@ Los mensajes están citados tal cual salen. Los que empiezan con `nxy:` en ingl�
 - [El filtro de comandos](#el-filtro-de-comandos)
 - [Una feature y sus preguntas](#una-feature-y-sus-preguntas)
 - [Memoria y notas](#memoria-y-notas)
-- [Contestar desde la TUI](#contestar-desde-la-tui)
 - [Datos de la 1.x](#datos-de-la-1x)
 - [Instalación y arranque](#instalación-y-arranque)
 - [Comandos de terminal](#comandos-de-terminal)
@@ -44,7 +43,7 @@ Más en [El filtro de comandos](rtk.md).
 
 ## Una feature y sus preguntas
 
-Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) y [Review](review.md). Las preguntas aparecen en el chat o en la TUI ([Decidir desde la TUI](decidir.md)); el encabezado es la etiqueta corta que ves arriba de cada una.
+Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) y [Review](review.md). Las preguntas aparecen en el chat; el encabezado es la etiqueta corta que ves arriba de cada una.
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
@@ -62,13 +61,13 @@ Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) 
 | **nxy feature `<id>`: ¿actualizar los docs que nombran este cambio?** (**Actualizar docs** / **Dejar**) | Hay docs de usuario que nombran lo que cambió | **Actualizar docs** si querés que viajen en el mismo PR |
 | **nxy feature `<id>`: ¿qué guardar como regla del repo? (1/2)** | Las decisiones `[repo]` del plan o del diseño pueden quedar como reglas | Marcá sólo las que valen para todo el repo; **Ninguna** no guarda nada |
 | **nxy feature `<id>`: ¿pasar a engineer para decidir esto con vos?** (encabezado «Engineer») | El planner dejó preguntas abiertas | **Decidirlas con Claude** te pasa al [modo ingeniero](ingeniero.md), bifurcación por bifurcación; **Contestar las preguntas acá** las responde ahí mismo |
-| **nxy feature `<id>`: ¿guardar la decisión D`<n>`?** / **¿cerrar el diseño y planificar?** | Preguntas del modo ingeniero | Contestá en el chat: estas dos no se contestan desde la TUI |
-| **nxy feature `<id>`: ¿qué opción elegís para `<bifurcación>`?** | Una bifurcación del diseño | Elegí en el chat o en la pantalla Ingeniero de la TUI |
+| **nxy feature `<id>`: ¿guardar la decisión D`<n>`?** / **¿cerrar el diseño y planificar?** | Preguntas del modo ingeniero | Contestá en el chat |
+| **nxy feature `<id>`: ¿qué opción elegís para `<bifurcación>`?** | Una bifurcación del diseño | Elegí en el chat |
+| El título `● nxy: decisión pendiente` | Hay una pregunta de nxy esperando tu respuesta en el chat | Contestá en el chat |
 | `nxy: feature <id> pendiente (…) — escribí cualquier cosa para seguir` | Hiciste `/clear` con una feature a medias | Escribí cualquier cosa y nxy retoma |
 | `nxy: feature <id> — los reviewers siguen corriendo; su resultado llega cuando terminan` (o `… el implementer sigue corriendo …`) | Un agente trabaja en segundo plano | Nada: el resultado llega solo, una sola vez |
 | `nxy: el veredicto del subagente tarda; cortá el turno sin correr nada, ni nxy status: nxy trae el Next al terminar.` | Volvió un agente en segundo plano y nxy todavía no tiene su veredicto (esperó 5 segundos) | Nada: Claude corta el turno y el paso siguiente llega solo al terminar, sin que escribas ni corras `nxy status` |
 | `nxy: feature <id> — 2 de 4 lentes listas; esperá al resto, nxy trae el resultado cuando terminen.` | La review va por lentes en paralelo | Nada |
-| `nxy: the user stopped feature <id> from the TUI` | Paraste la feature con `x` en la TUI | Nada |
 | `nxy: no arrancó ninguna feature. /nxy:feature (o /nxy:engineer) solo arranca si va al principio del mensaje …` | Escribiste el comando en una línea que no es la primera de tu mensaje | Mandalo de nuevo con el comando al principio |
 | `Solo arranca tipeado por el usuario, no por un Skill. Decile … que escriba /nxy:feature <pedido> …` | Claude intentó arrancar la feature por su cuenta (Skill) y nxy lo rechazó | Escribí `/nxy:feature <pedido>` vos |
 | `Solo arranca tipeado por el usuario, no por un Skill. Decile … que escriba /nxy:change <qué cambiar> …` | Claude intentó disparar `/nxy:change` por su cuenta (Skill) | Escribí `/nxy:change <qué cambiar>` vos |
@@ -79,7 +78,7 @@ Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) 
 | `✔ arreglo` en la línea «Listo» | Un criterio que falló al principio y lo arregló un fix de la review | Nada: cuenta como verde |
 | `nxy: no hay una feature activa en este repo` · `no hay una feature activa` | `nxy feature stop` (o `pause`) y `nxy status` sin una feature en la carpeta | Nada, o arrancá una con `/nxy:feature` |
 
-Los estados que muestran `nxy status` y la TUI: **Trabajando** (un agente hace su parte), **Verificando** (corre un test o una review), **Necesita tu decisión** (te toca) y **Listo** (terminó, o la paraste).
+Los estados que muestran `nxy status`: **Trabajando** (un agente hace su parte), **Verificando** (corre un test o una review), **Necesita tu decisión** (te toca) y **Listo** (terminó, o la paraste).
 
 Si un `Accept:` de un lote falla en Windows con algo como `test -f …`: el planner escribe esos comandos para `sh`; sin `sh` en el PATH se usa `cmd`, donde ese comando no existe. Lo ves como una falla con la salida, no escondida. Usá Git Bash (con `sh` en el PATH) o pedí cambiar el `Accept:` del plan.
 
@@ -94,20 +93,6 @@ Más en [Memoria](memoria.md).
 | `nxy: that message sounds like a repo rule. Ask the user whether to save it; …` | Con una feature activa escribiste «siempre», «nunca» o «de ahora en adelante» | Contestá la pregunta de Claude; nxy nunca guarda una regla sin que confirmes |
 | **Stop hook error** (rótulo de Claude Code) | Claude Code lo pone cuando nxy te entrega un paso al terminar el turno (un checkpoint del planner o de un implementer en segundo plano) | No es un error y no hacés nada: es el rótulo de Claude Code y nxy no puede cambiarlo |
 | `no hay nada que cambiar: pasá --text, --question, --paths o --roles` | `nxy mem edit` de una regla sin ningún cambio | Agregá lo que querés cambiar |
-
-## Contestar desde la TUI
-
-Más en [Decidir desde la TUI](decidir.md) y [La TUI](tui.md).
-
-| Ves | Qué significa | Qué hacés |
-| --- | --- | --- |
-| `nxy: si tenés la TUI abierta, contestá ahí` (debajo del hook) y el título `● nxy: decisión pendiente` | Hay una pregunta de nxy y tenés la TUI abierta: se contesta ahí | Contestá en la TUI, o `t` para que vuelva al diálogo normal |
-| `ya contestada` | La contestó otra TUI (o el diálogo) un instante antes | Nada: la pantalla se recarga |
-| `No hay decisiones pendientes.` · `contestá en la terminal de Claude Code` · `ya no está esperando: contestá en la terminal de Claude Code` | La ventana de decisión no tiene nada, la pregunta no esperaba a la TUI o el hook ya la soltó | Ver [Decidir desde la TUI](decidir.md): si te manda a la terminal, contestá en el chat |
-| `nxy action decide is the user's answer from the TUI; ask with AskUserQuestion` | Claude intentó contestarse solo una pregunta; nxy lo rechaza | Nada: la respuesta es siempre tuya |
-| `nxy se actualizó: cerrá y volvé a abrir` (arriba en la TUI) | Actualizaste nxy con la TUI abierta | Cerrala y abrila de nuevo |
-| `nxy tui: la db es de un nxy más nuevo: abrí la TUI de esa versión` | La base la escribió un nxy más nuevo que este binario | Actualizá nxy o abrí la TUI de la versión nueva |
-| `nxy: el plugin cargado es 2.2.2, lo atiende nxy 2.3.0; reiniciá Claude Code` (al abrir la sesión) | Actualizaste nxy, pero Claude Code sigue con el plugin viejo cargado: los hooks llamaban al binario viejo y nxy los pasó al más nuevo instalado | Reiniciá Claude Code para que cargue el plugin nuevo; mientras tanto todo lo atiende la versión nueva |
 
 ## Datos de la 1.x
 
@@ -126,6 +111,7 @@ Más en [Instalación](instalacion.md#si-algo-no-anda).
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
+| `nxy: el plugin cargado es 2.2.2, lo atiende nxy 2.3.0; reiniciá Claude Code` (al abrir la sesión) | Actualizaste nxy, pero Claude Code sigue con el plugin viejo cargado: los hooks llamaban al binario viejo y nxy los pasó al más nuevo instalado | Reiniciá Claude Code para que cargue el plugin nuevo; mientras tanto todo lo atiende la versión nueva |
 | `nxy: <causa> - nxy hooks do nothing until this is fixed` | El lanzador no pudo bajar o correr el binario | Mirá la causa en [Si algo no anda](instalacion.md#si-algo-no-anda) |
 | `nxy: curl not found, cannot download the binary` · `nxy: download of nxy_… failed` | Sin `curl`, sin red, o el release todavía no existe | Instalá `curl` o revisá la red y abrí una sesión nueva; o compilalo vos |
 | `nxy: checksum mismatch for …` | El archivo bajado no coincide con el SHA-256 del release | Probá de nuevo; si sigue, compilalo |
@@ -148,4 +134,4 @@ Más en [Instalación](instalacion.md#si-algo-no-anda).
 ## Relacionados
 
 - [Instalación](instalacion.md) · [El freno](gate.md) · [El filtro](rtk.md) · [Memoria](memoria.md)
-- [Decidir desde la TUI](decidir.md) · [Si venís de la 1.x](si-venis-de-la-1x.md) · [Configuración](configuracion.md)
+- [Si venís de la 1.x](si-venis-de-la-1x.md) · [Configuración](configuracion.md)

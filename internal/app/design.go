@@ -31,10 +31,6 @@ func cloneDesign(src *domain.Design) domain.Design {
 	d.Decisions = append([]domain.Decision(nil), d.Decisions...)
 	d.Refs = append([]string(nil), d.Refs...)
 	d.Reopened = append([]domain.ForkReopen(nil), d.Reopened...)
-	if d.Pick != nil {
-		p := *d.Pick
-		d.Pick = &p
-	}
 	return d
 }
 
@@ -120,14 +116,6 @@ func (h Hooks) SaveForkOptions(ctx context.Context, id string, r io.Reader) (Des
 	})
 }
 
-// PickFork keeps the option the user chose in the TUI for the open fork; Claude gets it in the next
-// turn. Another call replaces the choice.
-func (h Hooks) PickFork(ctx context.Context, id, fork, label string) (DesignResult, error) {
-	return h.designChange(ctx, id, func(d *domain.Design) []plan.Problem {
-		return design.SetPick(d, fork, label)
-	})
-}
-
 // ReopenFork drops the decision of a decided fork while designing; Claude is told in the next turn.
 func (h Hooks) ReopenFork(ctx context.Context, id, fork string) (DesignResult, error) {
 	return h.designChange(ctx, id, func(d *domain.Design) []plan.Problem {
@@ -144,9 +132,8 @@ func (h Hooks) ReopenFromJSON(ctx context.Context, id string, r io.Reader) (Desi
 	return h.ReopenFork(ctx, id, fork)
 }
 
-// withPick adds to the answer of a prompt what the user chose in the TUI, once; a choice that no
-// longer fits the fork is forgotten.
-func (h Hooks) withPick(ctx context.Context, ev HookEvent, resp HookResponse) HookResponse {
+// withReopened tells a prompt about the forks the user reopened, once.
+func (h Hooks) withReopened(ctx context.Context, ev HookEvent, resp HookResponse) HookResponse {
 	if h.Store == nil || h.Repos == nil || ev.AgentID != "" || ev.PromptFromAgent || resp.Deny != "" || strings.HasPrefix(ev.Prompt, "/") {
 		return resp
 	}
@@ -155,7 +142,7 @@ func (h Hooks) withPick(ctx context.Context, ev HookEvent, resp HookResponse) Ho
 		return resp
 	}
 	untold := slices.ContainsFunc(f.Design.Reopened, func(r domain.ForkReopen) bool { return !r.Told })
-	if f.Design.Pick == nil && !untold {
+	if !untold {
 		return resp
 	}
 	var lines []string
@@ -168,21 +155,7 @@ func (h Hooks) withPick(ctx context.Context, ev HookEvent, resp HookResponse) Ho
 				changed = true
 			}
 		}
-		if d.Pick == nil {
-			return changed
-		}
-		if !design.ValidPick(d) {
-			d.Pick = nil
-			return true
-		}
-		if d.Pick.Told {
-			return changed
-		}
-		p := *d.Pick
-		p.Told = true
-		d.Pick = &p
-		lines = append(lines, fmt.Sprintf("The user chose %s for %s in the TUI: propose it with design propose.", p.Label, p.Fork))
-		return true
+		return changed
 	})
 	line := strings.Join(lines, "\n")
 	if line == "" {
@@ -194,29 +167,6 @@ func (h Hooks) withPick(ctx context.Context, ev HookEvent, resp HookResponse) Ho
 		resp.Context = line
 	}
 	return resp
-}
-
-// pickAnswer answers the question of the current fork by itself with the option the user chose in
-// the TUI, and forgets the choice.
-func (h Hooks) pickAnswer(ctx context.Context, ev HookEvent, f domain.Feature) (HookResponse, bool) {
-	d := f.Design
-	if d == nil || d.Pick == nil || !design.ValidPick(d) || len(ev.Asked) != 1 || ev.Asked[0].Question != design.ForkQuestion(f.ID, d.Pick.Fork) {
-		return HookResponse{}, false
-	}
-	label := d.Pick.Label
-	if !slices.Contains(ev.Asked[0].Options, label) {
-		return HookResponse{}, false
-	}
-	if _, err := h.mutateDesign(ctx, f.ID, func(g *domain.Design) bool {
-		if g.Pick == nil || g.Pick.Label != label {
-			return false
-		}
-		g.Pick = nil
-		return true
-	}); err != nil {
-		return HookResponse{}, false
-	}
-	return HookResponse{Answers: &AskAnswers{ByQuestion: map[string]string{ev.Asked[0].Question: label}}}, true
 }
 
 // SaveToday stores the d2 of how the code is today from {"d2": "..."}.

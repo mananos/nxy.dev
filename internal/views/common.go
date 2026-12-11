@@ -1,6 +1,6 @@
 package views
 
-// Status is the stable key of a feature state; the TUI picks the Spanish label.
+// Status is the stable key of a feature state; whoever draws the view picks the Spanish label.
 type Status string
 
 const (
@@ -22,7 +22,7 @@ const (
 	StepAccepted  StepStatus = "accepted"
 )
 
-// Stage keys of a feature, in flow order (the TUI picks the Spanish label).
+// Stage keys of a feature, in flow order (whoever draws the view picks the Spanish label).
 const (
 	StageDesign  = "design"
 	StagePlan    = "plan"
@@ -31,12 +31,12 @@ const (
 	StageClose   = "close"
 )
 
-// UnknownMs is a duration with no start (a step saved before the start was stamped): the TUI prints nothing.
+// UnknownMs is a duration with no start (a step saved before the start was stamped): nothing is printed.
 const UnknownMs int64 = -1
 
 // Action is a button: a command of the binary. Confirm says what it changes;
 // Planned means the command does not exist yet. An Argv may carry "{value}": the
-// TUI replaces it with the option the user picked (Config uses it for model and effort).
+// The reader replaces it with the option the user picked (Config uses it for model and effort).
 type Action struct {
 	ID      string   `json:"id"`
 	Label   string   `json:"label"`

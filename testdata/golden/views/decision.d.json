@@ -33,15 +33,6 @@
   "context": [],
   "multi_select": false,
   "asked_at": "2026-11-10T14:00:00Z",
-  "fork": null,
-  "ask_id": "",
-  "release": {
-    "id": "",
-    "label": "",
-    "argv": [],
-    "confirm": "",
-    "planned": false
-  },
   "options": [
     {
       "label": "Aprobar",

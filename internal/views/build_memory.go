@@ -115,7 +115,7 @@ func BuildMemory(in MemoryIn) Memory {
 	return m
 }
 
-// restoreAction undoes a delete (the TUI's `u` a few seconds later).
+// restoreAction undoes a delete (a few seconds later).
 func restoreAction(id string) Action {
 	return Action{ID: "restore", Label: "Deshacer", Argv: []string{"nxy", "mem", "restore", id}}
 }

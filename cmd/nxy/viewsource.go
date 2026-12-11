@@ -111,8 +111,6 @@ type viewSource struct {
 	cwd    string
 	loc    *time.Location
 	done   func()
-	// todayApart: the cockpit leaves hoy $ out (the TUI asks CostToday on its own, with Gasto).
-	todayApart bool
 
 	mu      sync.Mutex
 	impacts map[string]planImpact   // by feature id, plan revision and HEAD of each repo
@@ -130,7 +128,7 @@ type fileProbeHit struct {
 var _ views.Source = (*viewSource)(nil)
 
 // newViewSource wires a source over an open store. A fresh one reads every transcript whole once;
-// a long-lived one (the TUI) keeps the offsets and reads only what grew.
+// a long-lived one keeps the offsets and reads only what grew.
 func newViewSource(store *sqlite.Store, getenv func(string) string, cwd string, now func() time.Time, loc *time.Location) *viewSource {
 	if loc == nil {
 		loc = time.Local
@@ -428,17 +426,13 @@ func (v *viewSource) Cockpit(ctx context.Context) (views.Cockpit, error) {
 		return views.Cockpit{}, err
 	}
 	in := views.CockpitIn{Now: now}
-	waiting, err := v.store.OpenPendingAsks(ctx)
-	if err != nil {
-		return views.Cockpit{}, err
-	}
 	var open []domain.Feature
 	for _, row := range rows {
 		fd, err := v.featureData(ctx, row)
 		if err != nil {
 			return views.Cockpit{}, err
 		}
-		it := views.CockpitItem{FeatureIn: fd.featureIn(now), Running: row.Feature.State.Running(), Waiting: waiting}
+		it := views.CockpitItem{FeatureIn: fd.featureIn(now), Running: row.Feature.State.Running()}
 		for _, st := range row.Feature.State.Steps {
 			if st.Status == domain.StepFailed {
 				it.Failed = append(it.Failed, st.N)
@@ -464,9 +458,7 @@ func (v *viewSource) Cockpit(ctx context.Context) (views.Cockpit, error) {
 			open = append(open, row.Feature)
 		}
 	}
-	if !v.todayApart {
-		in.CostTodayUSD, _ = v.CostToday(ctx)
-	}
+	in.CostTodayUSD, _ = v.CostToday(ctx)
 	in.Worktrees = v.worktrees(ctx, open)
 	return views.BuildCockpit(in), nil
 }
@@ -683,11 +675,7 @@ func (v *viewSource) Decision(ctx context.Context, featureID string) (views.Deci
 	if err != nil {
 		return views.Decision{}, false, err
 	}
-	waiting, err := v.store.OpenPendingAsks(ctx)
-	if err != nil {
-		return views.Decision{}, false, err
-	}
-	d, ok := views.BuildDecision(row.Feature, row.UpdatedAt, waiting)
+	d, ok := views.BuildDecision(row.Feature, row.UpdatedAt)
 	return d, ok, nil
 }
 

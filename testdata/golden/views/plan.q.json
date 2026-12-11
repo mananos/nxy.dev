@@ -145,7 +145,7 @@
         "--feature",
         "FEAT-Q"
       ],
-      "confirm": "Termina la feature y suelta la pregunta",
+      "confirm": "Termina la feature",
       "planned": false
     }
   ]

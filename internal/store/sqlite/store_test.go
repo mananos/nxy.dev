@@ -662,3 +662,19 @@ func TestTransitionConcurrent(t *testing.T) {
 		t.Errorf("phase length %d", len(got))
 	}
 }
+
+func TestOldDesignWithPickReads(t *testing.T) {
+	s := mustOpen(t, dbPath(t))
+	id := "OLDpick"
+	state := `{"id":"` + id + `","repo":"r","request":"x","design":{"agenda":[{"id":"B1","title":"t","status":"open"}],"current":"B1","pick":{"fork":"B1","label":"En disco","options":["En memoria","En disco"],"told":true}}}`
+	if _, err := s.db.Exec(`INSERT INTO features (id, version, state, created_at, updated_at, machine_id, repo, done) VALUES (?, 1, ?, 1, 1, 'm', 'r', 0)`, id, state); err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.Feature(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Design == nil || f.Design.Current != "B1" || len(f.Design.Agenda) != 1 {
+		t.Fatalf("design = %+v", f.Design)
+	}
+}

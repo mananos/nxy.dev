@@ -8,9 +8,7 @@ La config de nxy son dos archivos JSON opcionales (uno tuyo y uno del repo) que 
 
 ## Qué ves
 
-La forma más cómoda es la pantalla **Config** de la TUI ([abrirla](tui.md)): muestra cada clave que se puede cambiar, su valor efectivo y de dónde viene, y lo cambia con teclas. Probala sin datos: `nxy tui --demo`.
-
-Con `nxy config` (o `/nxy:config`) ves lo mismo en texto: cada clave, su valor y su origen entre paréntesis (`predeterminado`, `usuario`, `repo` o `env`), y al final los dos archivos con su estado (`existe`, `no existe` o `roto`).
+Con `nxy config` (o `/nxy:config`) ves cada clave que se puede cambiar, su valor y su origen entre paréntesis (`predeterminado`, `usuario`, `repo` o `env`), y al final los dos archivos con su estado (`existe`, `no existe` o `roto`).
 
 ## Qué significa
 
@@ -19,8 +17,8 @@ Con `nxy config` (o `/nxy:config`) ves lo mismo en texto: cada clave, su valor y
 | Archivo | Alcance |
 | --- | --- |
 | `internal/platform/defaults.json` (va dentro del binario) | Los defaults. No se editan |
-| `~/.nxy/config.json` | Vos, en todos tus proyectos. Es donde guardan `nxy config set` y la TUI si no les pedís otra cosa |
-| `<repo>/.nxy/config.json` | El repo. Se elige a propósito (`--repo`, o el botón `r` de la TUI), y se puede commitear: quien lo clone hereda lo mismo |
+| `~/.nxy/config.json` | Vos, en todos tus proyectos. Es donde guarda `nxy config set` si no le pedís otra cosa |
+| `<repo>/.nxy/config.json` | El repo. Se elige a propósito (`--repo`), y se puede commitear: quien lo clone hereda lo mismo |
 
 Se combinan en ese orden con *deep-merge*: los objetos se mezclan; las listas y los valores sueltos se reemplazan. Después se aplican las variables `NXY_FILTER` y `NXY_ENGINE` (abajo), que ganan sobre todo.
 
@@ -40,12 +38,11 @@ Un cambio de config aplica «al próximo agente que se lance» y, para el filtro
 | `NXY_REWRITE_CACHE=0` | Apaga la cache de reescrituras del filtro (`~/.nxy/cache/rewrite-v2.json`) |
 | `NXY_RAW=1` | Como prefijo de un comando (en cualquier segmento de una cadena), ese comando no se filtra |
 | `NXY_DEBUG=1` | Si la statusline falla, imprime la causa en stderr en vez de sólo `nxy ?` |
-| `NXY_ICONS=nerd\|unicode` | Fuerza los íconos de la TUI (por defecto lo adivina; `--icons` de `nxy tui` hace lo mismo) |
 | `NXY_HOME` | Mueve `~/.nxy` a otra carpeta |
 | `NXY_BIN` | Ruta a un binario de nxy para que el lanzador (`bin/nxy.cmd`) corra ése en vez de bajar el de la versión. Para desarrollo: un `NXY_BIN` olvidado corre un build viejo sin avisar |
 | `NXY_RELEASE_URL` | Carpeta de la que el lanzador baja el binario y `checksums.txt` (por defecto, el release de GitHub de la versión) |
 
-Las variables que usan los tests o la TUI por dentro (`NXY_WRITE_GOLDEN`, `NXY_TUI_NONCE`, …) no son para vos.
+Las variables que usan los tests por dentro (`NXY_WRITE_GOLDEN`, …) no son para vos.
 
 ### Los defaults
 
@@ -168,7 +165,6 @@ Ver [Si venís de la 1.x](si-venis-de-la-1x.md#claves-de-la-1x-que-la-v2-ignora)
 
 Cómo se cambia, de lo más cómodo a lo más manual:
 
-- **La pestaña Config de la TUI.** `e` cambia el modelo (o el valor de un módulo), `f` el effort, `r` guarda el valor en el repo en vez de en tu usuario.
 - **`nxy config set <clave> <valor|default> [--repo]`** (o `/nxy:config set …` desde el chat): guarda en `~/.nxy/config.json`; con `--repo`, en `<repo>/.nxy/config.json`, conservando las otras claves. `default` borra la clave.
 - **A mano**, en el JSON, para todo lo demás.
 
@@ -208,10 +204,9 @@ Igual que `.claude`, hay una carpeta tuya y una por repo. `NXY_HOME` mueve `~/.n
 | --- | --- | --- |
 | `~/.nxy/nxy.db` | La base SQLite: features, memoria, notas, resumen del filtro, costos por agente | No: es de tu máquina |
 | `~/.nxy/config.json` | Tu config global | No |
-| `~/.nxy/bin/<versión>/` | El binario de esa versión (el lanzador lo baja la primera vez) y, si instalaste la statusline o la fila del PATH, una copia estable del lanzador (`~/.nxy/bin/nxy.cmd`, unos 13 KB) | No |
+| `~/.nxy/bin/<versión>/` | El binario de esa versión (el lanzador lo baja la primera vez; al bajar una nueva, borra las carpetas de versiones menores y `~/.nxy/run`) y, si instalaste la statusline o la fila del PATH, una copia estable del lanzador (`~/.nxy/bin/nxy.cmd`, unos 13 KB) | No |
 | `~/.nxy/plans/` y `~/.nxy/reviews/` | El plan y la review de cada feature (`<id>.md`, 5 a 15 KB el plan), para **Ver completo**. Se borran al cerrar con éxito o al parar la feature | No |
 | `~/.nxy/cache/` | Lo que nxy puede rehacer: el motor del filtro (`engine-v2.json`), la cache de reescrituras de rtk (`rewrite-v2.json`, hasta 500 comandos, unos 75 KB) y el estado de la statusline (`statusline-v2/`, unos 7 KB por sesión; los de más de 7 días se borran) | No |
-| `~/.nxy/run/` | Una señal `tui-<pid>` (unos 50 bytes) mientras una TUI está abierta; se borra al cerrarla | No |
 | `~/.nxy/lenses/` | Tus lentes de review | No |
 | `<repo>/.nxy/config.json`, `<repo>/.nxy/lenses/`, `<repo>/.nxy/runners.json` | Lo que el equipo comparte: config, lentes y runners de tests | **Sí**, si querés compartirlos |
 | `<repo>/.nxy/local/` | Lo de tu checkout: el índice de búsqueda (`index/`), el registro del freno (`metrics/gate.jsonl`, tope 256 KB), los permisos `once` (`gate-escape*.json`) y la marca de pausa de un worktree (`features/paused.json`) | No: ignoralo en tu `.gitignore`; nxy no lo agrega solo |
@@ -231,13 +226,11 @@ Lo que viaja a otra máquina no es la base sino la memoria exportada (`/nxy:mem 
 | `/nxy:gate reads on\|off [--repo]` | Prender o apagar el freno de búsquedas ([gate](gate.md)) |
 | `/nxy:statusline [install\|remove]` | Mostrar, instalar o sacar la statusline; el bloque que escribe va a `~/.claude/settings.json` con backup |
 | `/nxy:setup` | Estado de rtk, rg, codegraph y d2; instala lo que digas que sí |
-| `nxy tui where` · `/nxy:tui` | El comando para abrir la TUI en otra terminal |
 
 `/nxy:statusline install` además deja una copia estable del lanzador en `~/.nxy/bin/nxy.cmd`, que se actualiza al abrir sesión; `remove` la borra. `/nxy:setup` no instala nada solo: sin `--yes` muestra los pasos, con `--dry-run` los lista. El detalle de cada herramienta, por sistema, está en [Instalación](instalacion.md).
 
 ## Relacionados
 
-- [La TUI](tui.md): la pantalla Config.
 - [El filtro de comandos](rtk.md) · [El freno](gate.md) · [Ver en qué se gasta](gasto.md): las secciones que más se tocan.
 - [Instalación](instalacion.md): rtk, rg, codegraph y d2, y la statusline.
 - [Cómo funciona por dentro](como-funciona.md) · [Mensajes de nxy](mensajes.md)

@@ -2,10 +2,6 @@
 
 `/nxy:feature <pedido>` convierte un pedido en un plan que aprobás vos, lotes que nxy verifica con un test, una review y los arreglos que elijas.
 
-▶ [Video: feature](assets/video/feature.mp4)
-
-https://github.com/user-attachments/assets/3067635a-c9f8-46f7-b102-13c178b77984
-
 ## Para qué sirve
 
 Para los cambios con forma: varios archivos, algo nuevo, o más de un repo. En vez de que Claude edite directo en el chat, nxy conduce el flujo: nada se escribe hasta que aprobás el plan, y el veredicto de cada lote lo decide un test que corre nxy, no el modelo. Todo el estado vive en la base de nxy, así que un `/clear` no pierde nada.
@@ -15,8 +11,6 @@ Para los cambios con forma: varios archivos, algo nuevo, o más de un repo. En v
 El recorrido completo, del pedido al cierre:
 
 ![Flujo de una feature: pedido, plan que aprobás, lotes con su Accept, tests afectados, review y cierre](assets/diagrams/flujo-feature.png)
-
-La TUI muestra una feature en curso con el plan, los lotes y los agentes: probala sin datos con `nxy tui --demo`.
 
 ## Qué significa
 
@@ -104,6 +98,5 @@ Config: `roles.<rol>.model` y `roles.<rol>.effort` para cada agente; en `nxy con
 - [Memoria](memoria.md): las reglas que reciben los agentes.
 - [Modo ingeniero](ingeniero.md): decidir el diseño antes de planificar.
 - [Varios repos y worktrees](varios-repos.md): una feature que cruza repos.
-- [La TUI](tui.md) y [Decidir desde la TUI](decidir.md): seguir la feature y contestar sin volver al chat.
 - [Buscar](buscar.md): cómo el planner encuentra el código.
 - [Primer uso](primer-uso.md)

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/app"
-	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
@@ -108,12 +107,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		FilePath     string          `json:"file_path"`
 		NotebookPath string          `json:"notebook_path"`
 		Questions    []struct {
-			Question    string `json:"question"`
-			Header      string `json:"header"`
-			MultiSelect bool   `json:"multiSelect"`
-			Options     []struct {
-				Label string `json:"label"`
-			} `json:"options"`
+			Question string `json:"question"`
 		} `json:"questions"`
 		Answers map[string]any `json:"answers"`
 	}
@@ -132,11 +126,6 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		ev.FilePath = platform.NativePath(ev.FilePath)
 		for _, q := range ti.Questions {
 			ev.Questions = append(ev.Questions, q.Question)
-			aq := domain.AskedQuestion{Question: q.Question, Header: q.Header, MultiSelect: q.MultiSelect}
-			for _, o := range q.Options {
-				aq.Options = append(aq.Options, o.Label)
-			}
-			ev.Asked = append(ev.Asked, aq)
 		}
 		ev.InputHasAnswers = len(ti.Answers) > 0
 	}
@@ -200,21 +189,6 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 		}}
 	case ev.Name == "UserPromptSubmit" && resp.Deny != "":
 		out = map[string]any{"decision": "block", "reason": resp.Deny}
-	case ev.Name == "PreToolUse" && resp.Answers != nil && len(resp.Answers.ByQuestion) > 0:
-		// The original tool_input stays whole (descriptions of the options included); answers is added.
-		fields := map[string]json.RawMessage{}
-		_ = json.Unmarshal(ev.ToolInput, &fields)
-		b, err := marshal(resp.Answers.ByQuestion)
-		if err != nil {
-			return err
-		}
-		fields["answers"] = b
-		out = map[string]any{"hookSpecificOutput": map[string]any{
-			"hookEventName":            "PreToolUse",
-			"permissionDecision":       "allow",
-			"permissionDecisionReason": "nxy: contestada en la TUI",
-			"updatedInput":             fields,
-		}}
 	case resp.Rewrite != nil:
 		return encodeRewrite(w, ev, resp)
 	case ev.Name == "PreToolUse" && (resp.Prompt != "" || resp.Model != "" || resp.Effort != "" || resp.Foreground):

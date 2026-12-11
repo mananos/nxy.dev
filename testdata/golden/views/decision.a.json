@@ -15,22 +15,6 @@
   "context": [],
   "multi_select": false,
   "asked_at": "2026-11-11T11:00:00Z",
-  "fork": null,
-  "ask_id": "ASK-A",
-  "release": {
-    "id": "release",
-    "label": "Contestar en la terminal",
-    "argv": [
-      "nxy",
-      "action",
-      "decide",
-      "--ask",
-      "ASK-A",
-      "--release"
-    ],
-    "confirm": "",
-    "planned": false
-  },
   "options": [
     {
       "label": "Reintentar",
@@ -39,15 +23,7 @@
       "action": {
         "id": "reintentar",
         "label": "Reintentar",
-        "argv": [
-          "nxy",
-          "action",
-          "decide",
-          "--ask",
-          "ASK-A",
-          "--answer",
-          "Reintentar"
-        ],
+        "argv": [],
         "confirm": "",
         "planned": false
       },
@@ -60,15 +36,7 @@
       "action": {
         "id": "seguir",
         "label": "Seguir",
-        "argv": [
-          "nxy",
-          "action",
-          "decide",
-          "--ask",
-          "ASK-A",
-          "--answer",
-          "Seguir"
-        ],
+        "argv": [],
         "confirm": "",
         "planned": false
       },
@@ -81,15 +49,7 @@
       "action": {
         "id": "parar",
         "label": "Parar",
-        "argv": [
-          "nxy",
-          "action",
-          "decide",
-          "--ask",
-          "ASK-A",
-          "--answer",
-          "Parar"
-        ],
+        "argv": [],
         "confirm": "Termina la feature",
         "planned": false
       },

@@ -2,10 +2,8 @@ package views
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
-	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
 
@@ -56,7 +54,6 @@ func TestBuildEngineerAgendaAndOptions(t *testing.T) {
 	}
 	for i := range want {
 		got := e.Agenda[i]
-		got.Reopen = Action{}
 		if !reflect.DeepEqual(got, want[i]) {
 			t.Errorf("agenda[%d] = %+v, want %+v", i, e.Agenda[i], want[i])
 		}
@@ -71,19 +68,8 @@ func TestBuildEngineerAgendaAndOptions(t *testing.T) {
 	if len(o.Diagram.Lines) != 1 || o.Cons == nil || len(o.Pros) != 1 || o.Action.Planned {
 		t.Errorf("option 0 = %+v", o)
 	}
-	if got := strings.Join(o.Action.Argv, " "); e.AskID != "" || got != "nxy action pick --feature F1 --fork B2 --option json" {
-		t.Errorf("nothing waiting: ask %q argv %q", e.AskID, got)
-	}
-	// with the fork question waiting, enter answers with the label
-	w, _ := BuildEngineer(EngineerIn{
-		FeatureIn: FeatureIn{Feature: engFeature(), Now: testNow},
-		Waiting: []domain.PendingAsk{
-			{ID: "A9", FeatureID: "F1", Questions: []domain.AskedQuestion{{Question: design.ForkQuestion("F1", "B2")}}},
-			{ID: "A8", FeatureID: "F1", Questions: []domain.AskedQuestion{{Question: "otra"}}},
-		},
-	})
-	if got := strings.Join(w.Options[0].Action.Argv, " "); w.AskID != "A9" || got != "nxy action decide --ask A9 --answer json" {
-		t.Errorf("waiting: ask %q argv %q", w.AskID, got)
+	if len(o.Action.Argv) != 0 {
+		t.Errorf("options carry no argv: %v", o.Action.Argv)
 	}
 	if e.Options[1].Diagram.Lines == nil || len(e.Options[1].Diagram.Lines) != 0 {
 		t.Errorf("empty d2 must give empty lines: %+v", e.Options[1].Diagram)
@@ -93,29 +79,6 @@ func TestBuildEngineerAgendaAndOptions(t *testing.T) {
 	}
 	if len(e.Today.Lines) != 1 {
 		t.Errorf("today = %+v", e.Today)
-	}
-}
-
-func TestBuildEngineerReopenDecided(t *testing.T) {
-	e, _ := BuildEngineer(EngineerIn{FeatureIn: FeatureIn{Feature: engFeature(), Now: testNow}})
-	b1 := e.Agenda[0]
-	if b1.Choice != "sqlite" {
-		t.Errorf("choice = %q", b1.Choice)
-	}
-	if got := strings.Join(b1.Reopen.Argv, " "); got != "nxy action reopen --feature F1 --fork B1" {
-		t.Errorf("reopen argv = %q", got)
-	}
-	if !strings.Contains(b1.Reopen.Confirm, "B1") {
-		t.Errorf("confirm = %q", b1.Reopen.Confirm)
-	}
-	if len(e.Agenda[1].Reopen.Argv) != 0 || len(e.Agenda[2].Reopen.Argv) != 0 {
-		t.Errorf("only a decided fork reopens: %+v %+v", e.Agenda[1], e.Agenda[2])
-	}
-	f := engFeature()
-	f.State.Phase = domain.PhasePlanning
-	p, _ := BuildEngineer(EngineerIn{FeatureIn: FeatureIn{Feature: f, Now: testNow}})
-	if len(p.Agenda[0].Reopen.Argv) != 0 {
-		t.Errorf("after the design closes nothing reopens: %+v", p.Agenda[0])
 	}
 }
 

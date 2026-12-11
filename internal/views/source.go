@@ -10,7 +10,7 @@ import (
 var ErrNoSession = errors.New("views: no hay ninguna sesión para mostrar")
 
 // Source gives each view built from the real data of the current repo. cmd/nxy implements it (it
-// reads the db, the transcripts, the config and the tools) and hands it to the TUI.
+// reads the db, the transcripts, the config and the tools) and hands it to nxy view.
 type Source interface {
 	Cockpit(ctx context.Context) (Cockpit, error)
 	Agents(ctx context.Context, featureID string) (Agents, error)

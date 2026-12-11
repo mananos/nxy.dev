@@ -8,10 +8,6 @@ El plan es el contrato de la feature: lo que tiene que cumplirse (criterios), en
 
 ## Qué ves
 
-En la TUI, la pantalla del plan muestra los lotes con su estado, y el plan completo se abre como archivo:
-
-![El plan de una feature esperando tu aprobación: cuatro lotes con su riesgo, el Accept del primero, los archivos que toca cada uno, los criterios R1 a R3 y las decisiones del diseño](assets/capturas/plan.png)
-
 En el chat, el plan llega como un resumen con esta forma:
 
 ```
@@ -26,7 +22,7 @@ En el chat, el plan llega como un resumen con esta forma:
 - Riesgo: bajo
 ```
 
-Si el plan trae un diagrama, el resumen del chat y **Ver completo** suman una sección `### Diagrama` con la fuente en un bloque `d2`: cómo se conectan las piezas que toca el plan. La TUI lo dibuja (nunca muestra el código); si no entra en la pantalla, lo abrís completo con `v`. Leelo antes de aprobar; si el planner no lo pidió o no hizo falta, la sección no aparece. En modo ingeniero, si el plan no trae diagrama propio, se muestra el del diseño.
+Si el plan trae un diagrama, el resumen del chat y **Ver completo** suman una sección `### Diagrama` con la fuente en un bloque `d2`: cómo se conectan las piezas que toca el plan. `nxy view plan` lo entrega como datos para quien lo dibuje. Leelo antes de aprobar; si el planner no lo pidió o no hizo falta, la sección no aparece. En modo ingeniero, si el plan no trae diagrama propio, se muestra el del diseño.
 
 ### Cuando el plan extiende uno terminado
 
@@ -51,8 +47,6 @@ Para cada lote el implementer corre dos comandos que ejecutan el `Accept:` por �
   - **Rojo después de código.** Si antes del `red` el lote ya escribió código que no es test (ni `testdata`, golden o docs), nxy graba el rojo igual, porque no puede saber si el test es bueno, pero lo avisa en la salida con los archivos («code written before the red (…)»). Qué significa: el rojo puede venir de un stub y no probar el test. Qué hacer: nada de tu lado; el reviewer base lista ese lote con sus archivos y verifica que el test falla sin ese código.
 - **`nxy batch green`**, después del código: tiene que **pasar**. Si falla, ve `green failed (exit N): fix and run green again`. Un verde sólo cuenta si no se escribió nada después: si el implementer edita otra vez, tiene que volver a correr `green`.
   - **En Go, el formato también cuenta.** Si el `Accept:` pasa pero algún `.go` que cambió el lote no está formateado con `gofmt`, el verde no se registra: ves `Go files are not gofmt-formatted: <archivos>; run gofmt -w <archivos> and run green again`. Significa que la review iba a encontrar ese formato igual. El implementer corre `gofmt -w` sobre esos archivos y vuelve a correr `green`; vos no hacés nada. Sin `gofmt` en el PATH, sin git o en otros lenguajes, no se chequea.
-
-En el Plan de la TUI, cada test del impacto lleva una marca: **✓** pasó, **✗** falló y **○** todavía no corrió. Cambian solos: el test de un lote pasa a ✓ cuando el lote queda en verde, y los demás se actualizan con la corrida de afectados. No tenés que hacer nada; la leyenda al pie del impacto las explica.
 
 Un lote que sólo se prueba a mano (sin `Accept:`) no pide nada. Si el lote queda en rojo, nxy lo reintenta una vez solo.
 
@@ -106,5 +100,4 @@ En **Afectados fallidos** nxy lista una línea por cada paquete que falló; con 
 - [Review](review.md)
 - [Memoria](memoria.md): las decisiones `[repo]` pueden volverse reglas al cerrar.
 - [Varios repos y worktrees](varios-repos.md): el lote de contrato y `Depende de:`.
-- [Decidir desde la TUI](decidir.md): aprobar el plan con `a`, `c` y `x`.
 - [Configuración](configuracion.md)

@@ -84,6 +84,43 @@ func TestRunDoesNotReadStdin(t *testing.T) {
 	}
 }
 
+func TestTuiRemoved(t *testing.T) {
+	if _, ok := commands["tui"]; ok {
+		t.Fatal("tui is still registered")
+	}
+	if strings.Contains(usage, "tui") {
+		t.Fatalf("usage names tui: %q", usage)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"tui"}, strings.NewReader(""), &out, &errb); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(errb.String(), "no conozco el comando") {
+		t.Fatalf("stderr: %q", errb.String())
+	}
+	if strings.Contains(usage, "tui") {
+		t.Fatalf("usage names tui: %q", usage)
+	}
+}
+
+func TestActionRemoved(t *testing.T) {
+	if _, ok := commands["action"]; ok {
+		t.Fatal("action is still registered")
+	}
+	if strings.Contains(usage, "action") {
+		t.Fatalf("usage names action: %q", usage)
+	}
+	for _, sub := range []string{"decide", "pick", "reopen"} {
+		var out, errb bytes.Buffer
+		if code := run([]string{"action", sub}, strings.NewReader(""), &out, &errb); code != 1 {
+			t.Fatalf("%s: exit %d", sub, code)
+		}
+		if !strings.Contains(errb.String(), "no conozco el comando") {
+			t.Fatalf("%s: stderr: %q", sub, errb.String())
+		}
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"nope"}, strings.NewReader(""), &out, &errb); code != 1 {

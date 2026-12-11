@@ -6,11 +6,7 @@
 
 nxy es un plugin de Claude Code con un solo binario escrito en Go: no necesitás Node ni nada más.
 Convierte tus pedidos en features con plan, lotes verificados y review; recorta lo que Claude lee; guarda las reglas de tu repo y te muestra lo que gastás.
-Funciona con cualquier lenguaje, en Windows, Linux y macOS, y tiene una consola (la TUI) para verlo todo en otra terminal.
-
-▶ [Video: demo](docs/assets/video/demo.mp4)
-
-https://github.com/user-attachments/assets/4d0dbf89-1659-4db1-b432-0dddaa95a28c
+Funciona con cualquier lenguaje, en Windows, Linux y macOS.
 
 ## Una feature, de punta a punta
 
@@ -18,15 +14,11 @@ https://github.com/user-attachments/assets/4d0dbf89-1659-4db1-b432-0dddaa95a28c
 
 <img src="docs/assets/diagrams/flujo-feature.png" alt="Flujo de una feature: pedido, plan que aprobás, lotes con su Accept, tests afectados, review y cierre" width="720">
 
-https://github.com/user-attachments/assets/3067635a-c9f8-46f7-b102-13c178b77984
-
 [Docs → Una feature, paso a paso](docs/feature.md)
 
 ## Plan y lotes
 
 Antes de tocar código ves el plan: qué se hace, qué preguntas quedaron y en cuántos lotes. Cada lote termina con un comando de aceptación (`Accept:`) que corre nxy: verde sigue, rojo se arregla antes de seguir.
-
-<img src="docs/assets/capturas/plan.png" alt="El plan de una feature esperando tu aprobación: cuatro lotes con su riesgo, el Accept del primero, los archivos que toca cada uno, los criterios R1 a R3 y las decisiones del diseño" width="720">
 
 [Docs → Plan y lotes](docs/plan-y-lotes.md)
 
@@ -42,25 +34,11 @@ Las reglas de tu repo, tus reglas globales y lo que nxy va aprendiendo quedan en
 
 <img src="docs/assets/diagrams/memoria.png" alt="De features y sesiones salen aprendizajes, reglas y globales; cada rol lee lo suyo" width="720">
 
-https://github.com/user-attachments/assets/2a97db47-9251-445e-8d55-0676a2554237
-
 [Docs → Memoria](docs/memoria.md)
-
-## La TUI y decidir desde ahí
-
-Una consola que abrís en otra terminal, al lado de Claude Code: tus features, el plan, los agentes, la memoria, el gasto y la config, en vivo. Cuando Claude te hace una pregunta de nxy, la contestás ahí.
-
-<img src="docs/assets/capturas/decidir.png" alt="La ventana de decisión sobre Inicio: el lote 3 sigue en rojo, la línea que falla y tres opciones numeradas con la recomendada" width="720">
-
-https://github.com/user-attachments/assets/9dccc289-c08e-4cbc-937e-5ea99029462d
-
-[Docs → La TUI](docs/tui.md) · [Docs → Decidir desde la TUI](docs/decidir.md)
 
 ## Modo ingeniero
 
 Para los cambios donde querés decidir el diseño vos, bifurcación por bifurcación, antes de que nadie planifique ni toque código.
-
-<img src="docs/assets/capturas/ingeniero.png" alt="La bifurcación 2 de 4 con las opciones A, B y C, los pros y contras de la marcada y su diagrama de componentes" width="720">
 
 [Docs → Modo ingeniero](docs/ingeniero.md)
 
@@ -95,9 +73,7 @@ src/factura.go:5: return Factura{Pedido: pedido, IVA: CalcularIVA(pedido.Total)}
 
 ## Ver en qué se gasta
 
-La statusline, `/nxy:stats`, `/nxy:trend` y la pantalla Gasto de la TUI te muestran cuánto cuesta cada sesión, por qué, y cuándo conviene cortar. Los números salen del `usage` real de Claude Code, no de estimaciones.
-
-<img src="docs/assets/capturas/gasto.png" alt="La pantalla Gasto: los últimos 7 días con la barra de hoy ($99.97) y el reparto por agente" width="720">
+La statusline, `/nxy:stats`, `/nxy:trend` te muestran cuánto cuesta cada sesión, por qué, y cuándo conviene cortar. Los números salen del `usage` real de Claude Code, no de estimaciones.
 
 [Docs → Ver en qué se gasta](docs/gasto.md)
 
@@ -125,7 +101,7 @@ En Claude Code:
 /nxy:statusline install
 ```
 
-La primera vez que corre un hook, nxy baja su binario (sólo hace falta `curl`). `/nxy:setup` te dice qué herramientas opcionales (rtk, rg, codegraph, d2) te suman ahorro y te muestra el comando exacto; no instala nada sin que le digas que sí. Para abrir la TUI: `/nxy:tui` (la abre en un panel al lado de Claude Code si la terminal puede dividirse: Windows Terminal, tmux o WezTerm; si no, te muestra el comando).
+La primera vez que corre un hook, nxy baja su binario (sólo hace falta `curl`). `/nxy:setup` te dice qué herramientas opcionales (rtk, rg, codegraph, d2) te suman ahorro y te muestra el comando exacto; no instala nada sin que le digas que sí.
 
 Todo el detalle, y qué hacer si algo no arranca: [Instalación](docs/instalacion.md).
 
@@ -133,14 +109,12 @@ Todo el detalle, y qué hacer si algo no arranca: [Instalación](docs/instalacio
 
 | Página | De qué trata |
 | --- | --- |
-| [Instalación](docs/instalacion.md) | Requisitos, plugin, statusline, TUI y qué hacer si algo no arranca |
+| [Instalación](docs/instalacion.md) | Requisitos, plugin, statusline y qué hacer si algo no arranca |
 | [Primer uso](docs/primer-uso.md) | Qué hace nxy solo, qué te pregunta al principio y qué probar primero |
 | [Una feature](docs/feature.md) | `/nxy:feature` paso a paso, según el tamaño del cambio |
 | [Plan y lotes](docs/plan-y-lotes.md) | Qué trae el plan, cómo se verifica cada lote y qué hacer con un rojo |
 | [Review](docs/review.md) | Hallazgos, lentes y qué se arregla antes del PR |
 | [Memoria](docs/memoria.md) | Reglas, aprendizajes y globales: ver, editar, exportar |
-| [La TUI](docs/tui.md) | Pantallas y teclas de la consola de control |
-| [Decidir desde la TUI](docs/decidir.md) | Contestar las preguntas de nxy sin volver a Claude Code |
 | [Modo ingeniero](docs/ingeniero.md) | Decidir el diseño vos antes de planificar |
 | [Varios repos](docs/varios-repos.md) | Planes que tocan varios repos y features en worktrees |
 | [Buscar](docs/buscar.md) | `/nxy:locate` y los scouts |

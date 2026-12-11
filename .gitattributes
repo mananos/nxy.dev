@@ -3,4 +3,3 @@
 # Force LF for every text file regardless of the cloning machine.
 * text=auto eol=lf
 *.png binary
-*.mp4 binary

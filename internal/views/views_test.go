@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -81,6 +82,31 @@ func TestViewsNoPersonalPaths(t *testing.T) {
 		for _, bad := range []string{"/home/", "/Users/", `C:\\Users`, `C:\Users`, "C:/Users"} {
 			if strings.Contains(string(data), bad) {
 				t.Errorf("%s contains %q", filepath.Base(f), bad)
+			}
+		}
+	}
+}
+
+func TestViewsCarryNoActionArgv(t *testing.T) {
+	var files []string
+	for _, g := range []string{"../../testdata/views/*.json", "../../testdata/golden/views/*.json"} {
+		f, err := filepath.Glob(g)
+		if err != nil || len(f) == 0 {
+			t.Fatalf("no view files for %s: %v", g, err)
+		}
+		files = append(files, f...)
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if regexp.MustCompile(`"nxy",\s*"action"`).Match(data) {
+			t.Errorf("%s carries an nxy action argv", f)
+		}
+		for _, bad := range []string{"ask_id", `"picked"`, `"release"`, `"reopen"`, `"fork"`} {
+			if strings.Contains(string(data), bad) {
+				t.Errorf("%s contains %q", f, bad)
 			}
 		}
 	}

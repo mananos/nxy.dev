@@ -341,10 +341,6 @@ func (v *viewSource) Plan(ctx context.Context, featureID string) (views.Plan, bo
 	if err != nil {
 		return views.Plan{}, false, err
 	}
-	waiting, err := v.store.OpenPendingAsks(ctx)
-	if err != nil {
-		return views.Plan{}, false, err
-	}
 	// a closed feature lists its files and whether each existed at the base (cheap git check): no rg or codegraph
 	var imp planImpact
 	if f.State.Phase != domain.PhaseDone {
@@ -365,7 +361,7 @@ func (v *viewSource) Plan(ctx context.Context, featureID string) (views.Plan, bo
 			}
 		}
 	}
-	in := views.PlanIn{FeatureIn: fd.featureIn(v.now()), Source: imp.source, Files: map[string]views.FileImpact{}, Waiting: waiting}
+	in := views.PlanIn{FeatureIn: fd.featureIn(v.now()), Source: imp.source, Files: map[string]views.FileImpact{}}
 	cache := v.d2cache()
 	in.Draw = func(src string) views.Diagram { return cache.draw(ctx, src) }
 	for k, r := range imp.files {

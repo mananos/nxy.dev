@@ -49,51 +49,6 @@
       },
       "actions": [
         {
-          "id": "reintentar",
-          "label": "Reintentar",
-          "argv": [
-            "nxy",
-            "action",
-            "decide",
-            "--ask",
-            "ASK-A",
-            "--answer",
-            "Reintentar"
-          ],
-          "confirm": "",
-          "planned": false
-        },
-        {
-          "id": "seguir",
-          "label": "Seguir",
-          "argv": [
-            "nxy",
-            "action",
-            "decide",
-            "--ask",
-            "ASK-A",
-            "--answer",
-            "Seguir"
-          ],
-          "confirm": "",
-          "planned": false
-        },
-        {
-          "id": "parar",
-          "label": "Parar",
-          "argv": [
-            "nxy",
-            "action",
-            "decide",
-            "--ask",
-            "ASK-A",
-            "--answer",
-            "Parar"
-          ],
-          "confirm": "Termina la feature",
-          "planned": false
-        },
-        {
           "id": "pause",
           "label": "Pausar",
           "argv": [

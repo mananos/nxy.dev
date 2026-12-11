@@ -94,36 +94,26 @@ func (h Hooks) answerDecision(ctx context.Context, f domain.Feature, answer stri
 	return HookResponse{Next: &Next{Feature: nf}}
 }
 
-// preToolAskUser refuses nxy questions that arrive with answers the model filled in, and holds the
-// ones a live TUI can answer until the user answers there.
+// preToolAskUser never holds the question: it refuses nxy questions that arrive with answers the
+// model filled in.
 func (h Hooks) preToolAskUser(ctx context.Context, ev HookEvent) HookResponse {
 	if ev.AgentID != "" {
 		return HookResponse{}
 	}
 	h.markBootstrapAsked(ctx, ev)
-	if !ev.InputHasAnswers && h.Store != nil && h.Repos != nil {
-		if f, ok := h.activeFeature(ctx, ev); ok {
-			if r, ok := h.pickAnswer(ctx, ev, f); ok {
-				return r
-			}
-		}
-	}
-	if !ev.InputHasAnswers && (h.Asks == nil || h.TUI == nil) {
+	if !ev.InputHasAnswers {
 		return HookResponse{}
 	}
 	f, ok := h.activeFeature(ctx, ev)
 	if !ok {
 		return HookResponse{}
 	}
-	if ev.InputHasAnswers {
-		for _, q := range ev.Questions {
-			if isNxyQuestion(f, q) {
-				return HookResponse{Deny: "nxy questions are answered by the user, not pre-filled"}
-			}
+	for _, q := range ev.Questions {
+		if isNxyQuestion(f, q) {
+			return HookResponse{Deny: "nxy questions are answered by the user, not pre-filled"}
 		}
-		return HookResponse{}
 	}
-	return h.waitInTUI(ctx, ev, f)
+	return HookResponse{}
 }
 
 // postToolAskUser turns the user's answers to nxy's questions into flow events.

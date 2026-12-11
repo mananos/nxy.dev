@@ -171,23 +171,13 @@ func TestHooksManifest(t *testing.T) {
 	}
 	for ev, entries := range h.Hooks {
 		for _, e := range entries {
-			if ev == "PreToolUse" && e.Matcher == "AskUserQuestion" {
-				continue
-			}
 			for _, hk := range e.Hooks {
 				if hk.Timeout != 90 {
 					t.Errorf("%s %q needs timeout 90, got %d", ev, e.Matcher, hk.Timeout)
 				}
-			}
-		}
-	}
-	for _, e := range h.Hooks["PreToolUse"] {
-		if e.Matcher != "AskUserQuestion" {
-			continue
-		}
-		for _, hk := range e.Hooks {
-			if hk.Timeout != 1800 || hk.StatusMessage != "nxy: si tenés la TUI abierta, contestá ahí" {
-				t.Errorf("PreToolUse AskUserQuestion needs timeout 1800 and the statusMessage, got %d %q", hk.Timeout, hk.StatusMessage)
+				if hk.StatusMessage != "" {
+					t.Errorf("%s %q must not carry a statusMessage, got %q", ev, e.Matcher, hk.StatusMessage)
+				}
 			}
 		}
 	}
@@ -318,7 +308,7 @@ func TestCommandsRunTheShim(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"stats", "trend", "setup", "filter", "statusline", "config", "locate", "worktree", "mem", "review", "gate", "tui"} {
+	for _, name := range []string{"stats", "trend", "setup", "filter", "statusline", "config", "locate", "worktree", "mem", "review", "gate"} {
 		if _, err := os.Stat(filepath.Join(dir, name+".md")); err != nil {
 			t.Errorf("commands/%s.md missing", name)
 		}

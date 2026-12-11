@@ -129,7 +129,7 @@ func TestStatuslineRemove(t *testing.T) {
 		t.Fatal("statusLine still there")
 	}
 	if _, err := os.Stat(stableShimPath(s.userDir)); err != nil {
-		t.Fatal("stable shim removed: the PATH and /nxy:tui use it")
+		t.Fatal("stable shim removed: the PATH uses it")
 	}
 }
 
