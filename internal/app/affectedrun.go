@@ -153,7 +153,8 @@ func (h Hooks) RunAffected(ctx context.Context, id string) (AffectedResult, erro
 	}
 
 	kind := flow.Green
-	noReview := f.State.Quick && !f.Risk.Fires()
+	a, _, _ := h.assessReview(ctx, f)
+	noReview := !reviewDue(f, a)
 	switch res.Verdict {
 	case AffectedRed:
 		kind = flow.Red

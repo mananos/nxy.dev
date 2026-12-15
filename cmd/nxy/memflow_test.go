@@ -66,7 +66,7 @@ func TestMemoryFlowEndToEnd(t *testing.T) {
 		t.Fatalf("green: code %d, out %q, err %q", code, out, errb)
 	}
 	hookCall(t, map[string]any{"hook_event_name": "SubagentStop", "cwd": repo, "agent_id": "a1", "agent_type": "nxy:implementer",
-		"last_assistant_message": "batch 1 done\nlearned: main parses flags before the config loads | files: cmd/main.go"})
+		"last_assistant_message": "batch 1 done\nrisk: none\nlearned: main parses flags before the config loads | files: cmd/main.go"})
 	if out := agentPost(t, repo, "nxy:implementer", nil); !strings.Contains(out, "affected --feature "+id) {
 		t.Fatalf("last green does not name affected: %s", out)
 	}

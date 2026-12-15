@@ -1,6 +1,7 @@
 package nxydev
 
 import (
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -242,6 +243,49 @@ func TestDocSlashCommands(t *testing.T) {
 				if _, err := os.Stat(filepath.Join("commands", m[1]+".md")); err != nil {
 					t.Errorf("%s:%d -> /nxy:%s (no commands/%s.md)", f, i+1, m[1], m[1])
 				}
+			}
+		}
+	}
+}
+
+var (
+	reReadmeVersion = regexp.MustCompile("Versión `(\\d+\\.\\d+\\.\\d+)`")
+	reInstallVer    = regexp.MustCompile(`(?:\bv|bin/)(\d+\.\d+\.\d+)`)
+)
+
+func TestDocVersionMatchesPlugin(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(".claude-plugin", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plugin struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &plugin); err != nil {
+		t.Fatal(err)
+	}
+	if plugin.Version == "" {
+		t.Fatal("plugin.json sin version")
+	}
+	checks := []struct {
+		file string
+		re   *regexp.Regexp
+	}{
+		{"README.md", reReadmeVersion},
+		{filepath.Join("docs", "instalacion.md"), reInstallVer},
+	}
+	for _, c := range checks {
+		doc, err := os.ReadFile(c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms := c.re.FindAllStringSubmatch(string(doc), -1)
+		if len(ms) == 0 {
+			t.Errorf("%s: no aparece ninguna versión (plugin.json: %s)", c.file, plugin.Version)
+		}
+		for _, m := range ms {
+			if m[1] != plugin.Version {
+				t.Errorf("%s: versión %s, plugin.json dice %s", c.file, m[1], plugin.Version)
 			}
 		}
 	}

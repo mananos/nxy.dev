@@ -139,6 +139,8 @@ func TestMultiRepoOneRepoBranchInTheFolder(t *testing.T) {
 	if code, o, errb := runCmd(t, "", "batch", "green", "--feature", id); code != 0 {
 		t.Fatalf("green: code %d, out %q, err %q", code, o, errb)
 	}
+	hookCall(t, map[string]any{"hook_event_name": "SubagentStop", "cwd": repo, "agent_id": "a1", "agent_type": "nxy:implementer",
+		"last_assistant_message": "done\nrisk: none"})
 	if o := agentPost(t, repo, "nxy:implementer", nil); !strings.Contains(o, "affected --feature "+id) {
 		t.Fatalf("no affected step: %s", o)
 	}
@@ -338,6 +340,8 @@ func TestMultiRepoParentFolderWorktreesEndToEnd(t *testing.T) {
 	if code, o, errb := runCmd(t, "", "batch", "green", "--feature", id); code != 0 {
 		t.Fatalf("green 2: code %d, out %q, err %q", code, o, errb)
 	}
+	mrHook(t, "s1", map[string]any{"hook_event_name": "SubagentStop", "cwd": parent, "agent_id": "a1", "agent_type": "nxy:implementer",
+		"last_assistant_message": "done\nrisk: none"})
 	if o := mrAgentPost(t, "s1", parent, "nxy:implementer"); !strings.Contains(o, "affected --feature "+id) {
 		t.Fatalf("no affected step: %s", o)
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -12,12 +13,39 @@ import (
 
 // reviewUser is `nxy review show|status|escape`: what the user runs (/nxy:review).
 func reviewUser(sub string, args []string, stdout, stderr io.Writer) int {
-	opts, pos, _ := memArgs(args)
+	opts, pos, flags := memArgs(args, "json")
 	dir := memCwd(opts)
 	h, st := newHooksStore()
 	defer st.Close()
 	ctx := context.Background()
 	switch sub {
+	case "assess":
+		res, err := h.AssessReview(ctx, dir, optVal(opts, "feature"))
+		if err != nil {
+			fmt.Fprintf(stderr, "nxy review assess: %v\n", err)
+			return 1
+		}
+		if flags["json"] {
+			b, err := json.MarshalIndent(res, "", "  ")
+			if err != nil {
+				fmt.Fprintf(stderr, "nxy review assess: %v\n", err)
+				return 1
+			}
+			fmt.Fprintln(stdout, string(b))
+			return 0
+		}
+		fmt.Fprintf(stdout, "review: %s\nriesgo: %s\n", res.Tier, res.Risk)
+		for _, r := range res.Reasons {
+			fmt.Fprintf(stdout, "- %s: %s\n", r.Code, r.Why)
+		}
+		if res.ReviewDue {
+			fmt.Fprintln(stdout, "review pendiente")
+		} else {
+			fmt.Fprintln(stdout, "sin review pendiente")
+		}
+		if res.Next != "" {
+			fmt.Fprintf(stdout, "siguiente: %s\n", res.Next)
+		}
 	case "show":
 		md, ok, err := h.ReviewShow(ctx, dir)
 		if err != nil {
@@ -69,8 +97,8 @@ func reviewUser(sub string, args []string, stdout, stderr io.Writer) int {
 // runReview is `nxy review save --feature <id> --lens <name>` and `nxy review refute --feature <id>`:
 // the JSON of the reviewer or the refuter comes on stdin.
 func runReview(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	const usage = "uso: nxy review save --feature <id> --lens <name> | nxy review refute --feature <id>  (JSON on stdin) | nxy review docs --feature <id> | nxy review show | nxy review status | nxy review escape \"<text>\" --question \"<q>\" [--lens base]"
-	if len(args) > 0 && (args[0] == "show" || args[0] == "status" || args[0] == "escape") {
+	const usage = "uso: nxy review save --feature <id> --lens <name> | nxy review refute --feature <id>  (JSON on stdin) | nxy review docs --feature <id> | nxy review assess [--json] [--feature <id>] | nxy review show | nxy review status | nxy review escape \"<text>\" --question \"<q>\" [--lens base]"
+	if len(args) > 0 && (args[0] == "assess" || args[0] == "show" || args[0] == "status" || args[0] == "escape") {
 		return reviewUser(args[0], args[1:], stdout, stderr)
 	}
 	if len(args) == 0 || (args[0] != "save" && args[0] != "refute" && args[0] != "docs") {

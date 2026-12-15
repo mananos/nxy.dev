@@ -39,7 +39,12 @@ func (r fakeRunners) Rows(string) ([]affected.Runner, string) { return r.rows, r
 
 type markerTree map[string]bool
 
-func (m markerTree) Read(p string) ([]byte, bool) { return nil, m[p] }
+func (m markerTree) Read(p string) ([]byte, bool) {
+	if m[p] {
+		return []byte("x\n"), true
+	}
+	return nil, false
+}
 
 type fakeTrees struct{ t markerTree }
 

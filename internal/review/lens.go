@@ -31,6 +31,8 @@ type File struct {
 	Path    string
 	Content string
 	Deleted bool
+	// Unread is true when the content could not be read (no tree reader); it is not Deleted.
+	Unread bool
 }
 
 // Selected is a lens that applies, with the files that triggered it (none for an always-on lens).

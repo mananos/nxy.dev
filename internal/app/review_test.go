@@ -40,7 +40,7 @@ func TestSavePlanRaisesRiskAndShowsWhy(t *testing.T) {
 func TestPrepareReviewDepth(t *testing.T) {
 	h, _ := flowHooks(false)
 	h.Changes = fakeChanges{changed: []string{"cmd/main.go"}}
-	low := domain.Feature{ProjectDir: "/p", Plan: &domain.Plan{Batches: []domain.Batch{{Risk: domain.RiskLow}}}}
+	low := domain.Feature{ProjectDir: "/p", Risk: domain.RiskDecl{Declared: true}, Plan: &domain.Plan{Batches: []domain.Batch{{Risk: domain.RiskLow}}}}
 	rv := h.prepareReview(context.Background(), low)
 	if !rv.Quick || len(rv.Lenses) != 1 || rv.Lenses[0].Name != "base" {
 		t.Fatalf("low = %+v", rv)
@@ -80,7 +80,7 @@ func TestPrepareReviewContractLensNeedsTwoRepos(t *testing.T) {
 	if strings.Join(c.Files, ",") != "api/src/a.go,web/src/b.go" {
 		t.Errorf("contract files = %v", c.Files)
 	}
-	one := domain.Feature{ProjectDir: "/w", Plan: plan, Repos: []domain.FeatureRepo{{Name: "api", Root: "/w/api", Checkout: "/w/api"}}}
+	one := domain.Feature{ProjectDir: "/w", Risk: domain.RiskDecl{Declared: true}, Plan: plan, Repos: []domain.FeatureRepo{{Name: "api", Root: "/w/api", Checkout: "/w/api"}}}
 	if rv := h.prepareReview(context.Background(), one); lensOf(rv, "contract") != nil || !rv.Quick {
 		t.Errorf("one repo = %+v", rv)
 	}

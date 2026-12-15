@@ -13,20 +13,22 @@ import (
 // union, never lower. A line that does not parse is ignored.
 func (h Hooks) harvestRisk(ctx context.Context, f domain.Feature, ev HookEvent) {
 	var got []domain.RiskItem
+	declared := false
 	for _, line := range strings.Split(ev.AgentResult, "\n") {
 		line = strings.TrimSpace(line)
 		if len(line) < 5 || !strings.EqualFold(line[:5], "risk:") {
 			continue
 		}
 		if d, err := route.ParseRisk(line); err == nil {
+			declared = true
 			got = append(got, d.Items...)
 		}
 	}
-	if len(got) == 0 {
+	if !declared {
 		return
 	}
 	_, _, _ = h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
-		changed := false
+		changed := !g.Risk.Declared // "risk: none" is a declaration too
 		for _, it := range got {
 			if !g.Risk.Has(it.N) {
 				g.Risk.Items = append(g.Risk.Items, it)

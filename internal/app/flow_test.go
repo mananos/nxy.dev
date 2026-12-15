@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mananos/nxy.dev/v2/internal/affected"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
 
@@ -120,9 +121,18 @@ type fakeLegacy bool
 
 func (l fakeLegacy) Active(string) bool { return bool(l) }
 
+// textTrees answers every file with plain text, so reviews are not closed by unread content.
+type textTrees struct{}
+
+type textTree struct{}
+
+func (textTree) Read(string) ([]byte, bool) { return []byte("package x\n"), true }
+
+func (textTrees) Tree(string) affected.Tree { return textTree{} }
+
 func flowHooks(legacy bool) (Hooks, *memStore) {
 	st := newMemStore()
-	return Hooks{Store: st, Repos: fakeRepos{}, Legacy: fakeLegacy(legacy)}, st
+	return Hooks{Store: st, Repos: fakeRepos{}, Legacy: fakeLegacy(legacy), Trees: textTrees{}}, st
 }
 
 func prompt(p string) HookEvent {
