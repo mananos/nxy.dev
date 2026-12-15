@@ -82,6 +82,19 @@ func TestChangeQueue(t *testing.T) {
 		t.Fatalf("planning: %+v queue=%q", r, st.feats[id].QueuedChanges)
 	}
 
+	// planner retry with a queue: the earlier requests stay in 'plan now' (H2)
+	nf, as, err = h.advance(ctx, id, flow.Event{Kind: flow.PlannerReturned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nf.State.Phase != domain.PhasePlanning || mainThreadAction(as).Kind != domain.DispatchPlanner {
+		t.Fatalf("retry: %s %+v", nf.State.Phase, as)
+	}
+	g = st.feats[id]
+	if len(g.QueuedChanges) != 0 || len(g.ChangeNotes) != 3 || g.ChangeNow != 3 {
+		t.Fatalf("retry: queue=%q notes=%q now=%d", g.QueuedChanges, g.ChangeNotes, g.ChangeNow)
+	}
+
 	// race: the last batch ends between the read and the Transition: replans, nothing stranded
 	h, mst, id := queueFeature(t, domain.PhaseRunningBatch, live...)
 	rs := &raceStore{memStore: mst}
