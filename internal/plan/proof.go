@@ -15,10 +15,10 @@ type Need struct {
 // NeedOf says what batch n (1-based) has to prove. A batch without Accept
 // (manual only) needs nothing; a new test covering a tdd rule needs a red first.
 func NeedOf(p domain.Plan, n int) Need {
-	if n < 1 || n > len(p.Batches) {
+	b, ok := p.Batch(n)
+	if !ok {
 		return Need{}
 	}
-	b := p.Batches[n-1]
 	need := Need{Green: b.Test.Accept != ""}
 	if need.Green && b.Test.Kind == domain.BatchTestNew {
 		kinds := map[string]domain.TestKind{}

@@ -38,9 +38,11 @@ func (h Hooks) harvest(ctx context.Context, f domain.Feature, ev HookEvent) {
 		if n == 0 {
 			n = f.State.Batch
 		}
-		if f.Plan != nil && n >= 1 && n <= len(f.Plan.Batches) {
-			allowed = batchFiles(f.Plan.Batches[n-1])
-			def = max(0, memRepoIndex(mrs, f.Plan.Batches[n-1].Repo))
+		if f.Plan != nil {
+			if pb, found := f.Plan.Batch(n); found {
+				allowed = batchFiles(pb)
+				def = max(0, memRepoIndex(mrs, pb.Repo))
+			}
 		}
 	case domain.PhaseAffectedFix:
 		allowed = h.changedPaths(ctx, f)

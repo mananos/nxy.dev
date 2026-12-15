@@ -60,6 +60,7 @@ type FeatureHeader struct {
 	ElapsedMs     int64     `json:"elapsed_ms"` // -1 (UnknownMs) = no duration
 	CostUSD       float64   `json:"cost_usd"`
 	CostEstimated bool      `json:"cost_estimated"`
+	Queued        []string  `json:"queued"` // /nxy:change texts waiting for the batches; [] when none
 }
 
 // RepoRef names a repo of a feature.

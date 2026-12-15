@@ -16,6 +16,10 @@ type Feature struct {
 	Answers    []Answer `json:"answers,omitempty"`
 	// ChangeNotes are the user's literal notes asking to change the plan.
 	ChangeNotes []string `json:"change_notes,omitempty"`
+	// QueuedChanges are the /nxy:change texts that wait for the running batches to end, in arrival order.
+	QueuedChanges []string `json:"queued_changes,omitempty"`
+	// ChangeNow is how many of the last ChangeNotes the next planner plans now.
+	ChangeNow int `json:"change_now,omitempty"`
 	// Proof is the legacy single proof (before parallel batches); ProofOf reads it, SetProof clears it.
 	Proof *Proof `json:"proof,omitempty"`
 	// Proofs is the evidence of each batch that has any.

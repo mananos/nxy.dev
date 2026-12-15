@@ -180,3 +180,16 @@ func TestDoing(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderQueued(t *testing.T) {
+	f := baseFeature(domain.PhaseRunningBatch)
+	h := Header(FeatureIn{Feature: f, Now: testNow})
+	if h.Queued == nil || len(h.Queued) != 0 {
+		t.Fatalf("empty queue must be an empty slice, got %#v", h.Queued)
+	}
+	f.QueuedChanges = []string{"a", "b"}
+	h = Header(FeatureIn{Feature: f, Now: testNow})
+	if len(h.Queued) != 2 || h.Queued[0] != "a" || h.Queued[1] != "b" {
+		t.Fatalf("queued = %#v", h.Queued)
+	}
+}

@@ -127,8 +127,10 @@ func (h Hooks) preImplementer(ctx context.Context, ev HookEvent, f domain.Featur
 		return HookResponse{Deny: "batch " + strconv.Itoa(n) + " is already running; wait: nxy brings its result when it ends"}
 	}
 	var files []string
-	if nf.Plan != nil && n >= 1 && n <= len(nf.Plan.Batches) {
-		files = batchFiles(nf.Plan.Batches[n-1])
+	if nf.Plan != nil {
+		if pb, found := nf.Plan.Batch(n); found {
+			files = batchFiles(pb)
+		}
 	}
 	return HookResponse{Prompt: plan.ImplementerPromptFor(nf, n, h.Exe, h.implementerMemory(ctx, nf, files))}
 }

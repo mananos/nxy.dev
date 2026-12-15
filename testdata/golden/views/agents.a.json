@@ -27,7 +27,8 @@
     "batches": 4,
     "elapsed_ms": 75600000,
     "cost_usd": 0.45685000000000003,
-    "cost_estimated": false
+    "cost_estimated": false,
+    "queued": []
   },
   "root": {
     "id": "main",

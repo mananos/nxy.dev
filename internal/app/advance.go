@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/flow"
@@ -56,11 +57,17 @@ func (h Hooks) advanceSteps(ctx context.Context, id string, fn func(*domain.Feat
 			if ev.At == 0 {
 				ev.At = h.now().UnixMilli()
 			}
+			ev.Queued = len(f.QueuedChanges)
 			s, a, err := flow.Next(f.State, ev)
 			if err != nil {
 				return f, err
 			}
 			f.State, as = s, a
+			if len(f.QueuedChanges) > 0 && slices.ContainsFunc(a, func(x domain.Action) bool { return x.Kind == domain.DispatchPlanner }) {
+				f.ChangeNotes = append(append([]string(nil), f.ChangeNotes...), f.QueuedChanges...)
+				f.ChangeNow += len(f.QueuedChanges)
+				f.QueuedChanges = nil
+			}
 			f.Next = mainThreadAction(a)
 		}
 		out, acts = f, as

@@ -31,15 +31,34 @@ You may decide only these. Put each in "decisions" with "fork" set to its id, sc
 - {{.}}{{end}}
 {{if .Design}}
 If a note asks for a new criterion, add it after the approved ones with the next id (R<n+1>), in the user's words; the approved criteria do not change.
-{{end}}{{end}}{{if .Done}}
-## Batches already done (the plan is being extended)
+{{end}}{{end}}{{if .Replan}}
+## Replan (the plan is being extended)
+{{if .Done}}
+Batches already done:
 {{range .Done}}
 - {{.N}}: {{.Title}}{{end}}
 
-Batches 1..{{len .Done}} are done: keep them in "batches" exactly as they are, do not change or renumber them. Add new batches after them ({{len .Done}}+1 onwards) for this note, each with its own test (red first). The plan needs at least one new batch.
+The done batches stay in "batches" exactly as they are, with the same n: do not change or renumber them (they are matched by n, not by position).
+{{end}}{{if .Pending}}
+Pending batches (not done yet):
+{{range .Pending}}
+- {{.N}}: {{.Title}}{{end}}
 
+Pending batches: keep each one in "batches" as it is, with its n, unless the request below touches it. A pending batch you rewrite or drop must be listed in "replaced" as {"n": <old n>, "why": "<reason>"}; a rewritten one goes back in "batches" under a new n. nxy rejects the plan if a pending batch is gone without a "replaced" entry.
+{{end}}{{if .Failed}}
+Batches that failed, with the cause (the new plan must fix it):
+{{range .Failed}}
+- {{.N}}: {{.Title}}
+{{.Failure}}
+{{end}}{{end}}
+New batches take numbers after {{.MaxN}} ({{.MaxN}}+1 onwards), each with its own test (red first). The plan needs at least one new batch{{if .Pending}} or at least one pending batch in "replaced"{{end}}.
+{{if .Now}}
+Requests to plan now, all in this one replan, in arrival order; if two clash, the newest wins:
+{{range .Now}}
+{{.}}{{end}}
+{{else}}
 Latest note, the one to plan now: {{.Note}}
-{{end}}{{if .PrevJSON}}
+{{end}}{{end}}{{if .PrevJSON}}
 ## Previous plan (revise it, do not start over)
 
 {{.PrevJSON}}
@@ -69,7 +88,7 @@ Explore the repo with Read, Grep and Glob, then write the plan.
 
 ## Plan format (JSON)
 
-Fields: title, repos[{path, role, suite}], decisions[{scope repo|task, text, question, fork}] (only for delegated forks), criteria[{id, text, test, check}], batches[{n, title, covers, read, change[{at, what}], test{kind new|existing, name, accept}, risk, depends}], suite, d2, risks, no_tests. Unknown fields are rejected.
+Fields: title, repos[{path, role, suite}], decisions[{scope repo|task, text, question, fork}] (only for delegated forks), criteria[{id, text, test, check}], batches[{n, title, covers, read, change[{at, what}], test{kind new|existing, name, accept}, risk, depends}], replaced[{n, why}] (replan only), suite, d2, risks, no_tests. Unknown fields are rejected.
 
 Example of a valid plan (an engineer plan has no questions and, unless a fork was delegated, no decisions):
 

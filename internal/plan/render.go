@@ -61,9 +61,25 @@ func checkpoint(p domain.Plan, withCriteria bool, d2 string) string {
 		}
 		b.WriteString(riskLine(bt))
 	}
+	writeReplaced(&b, p)
 	writeDiagram(&b, d2)
 	writeSuite(&b, p)
 	return b.String()
+}
+
+// writeReplaced lists the pending batches a replan rewrote or dropped, with why.
+func writeReplaced(b *strings.Builder, p domain.Plan) {
+	if len(p.Replaced) == 0 {
+		return
+	}
+	b.WriteString("\n### Lotes reemplazados\n\n")
+	for _, r := range p.Replaced {
+		if r.Title != "" {
+			fmt.Fprintf(b, "- Lote %d — %s: %s\n", r.N, r.Title, r.Why)
+		} else {
+			fmt.Fprintf(b, "- Lote %d: %s\n", r.N, r.Why)
+		}
+	}
 }
 
 // repoTag is "[repo] " for a multi-repo item, empty otherwise.
@@ -180,6 +196,7 @@ func Markdown(f domain.Feature) string {
 		}
 		b.WriteString(riskLine(bt))
 	}
+	writeReplaced(&b, p)
 	writeSuite(&b, p)
 	if len(p.Risks) > 0 {
 		b.WriteString("\n### Riesgos\n\n")

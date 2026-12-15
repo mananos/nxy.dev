@@ -71,7 +71,9 @@ Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) 
 | `nxy: no arrancó ninguna feature. /nxy:feature (o /nxy:engineer) solo arranca si va al principio del mensaje …` | Escribiste el comando en una línea que no es la primera de tu mensaje | Mandalo de nuevo con el comando al principio |
 | `Solo arranca tipeado por el usuario, no por un Skill. Decile … que escriba /nxy:feature <pedido> …` | Claude intentó arrancar la feature por su cuenta (Skill) y nxy lo rechazó | Escribí `/nxy:feature <pedido>` vos |
 | `Solo arranca tipeado por el usuario, no por un Skill. Decile … que escriba /nxy:change <qué cambiar> …` | Claude intentó disparar `/nxy:change` por su cuenta (Skill) | Escribí `/nxy:change <qué cambiar>` vos |
-| `/nxy:change anda cuando los lotes ya terminaron …` | Escribiste `/nxy:change` con la feature en otra fase (o sin feature) | Esperá a que terminen los lotes; en la aprobación del plan usá **Cambiar** |
+| `/nxy:change anda desde los lotes …` | Escribiste `/nxy:change` con la feature en otra fase (o sin feature) | En la aprobación del plan usá **Cambiar**; desde los lotes se acepta |
+| `nxy: cambio en cola, lugar <n>: <texto>. Se aplica cuando terminen los lotes en curso (<lotes>) …` | Escribiste `/nxy:change` con lotes corriendo (o con el planner del replan en curso): quedó en cola | Nada; se aplica solo al terminar el lote. Para anularlo mandá otro `/nxy:change` («ignorá el pedido <n>») |
+| `nxy: replanificando con N cambios` | Terminaron los lotes en curso (o había un lote fallido o en pausa) y la cola se aplica en un solo replan | Nada: el planner agrega lotes sin rehacer los hechos |
 | `uso: /nxy:change <qué cambiar>` | Escribiste `/nxy:change` sin texto | Agregá qué querés cambiar |
 | **Aprobación escrita en el chat** | Si en vez de usar el diálogo respondés «aprobado» en el chat, nxy lo toma como aprobación del plan | Nada; si querés cambios, decilos en el chat |
 | **Afectados fallidos**: una línea por paquete que falló | nxy muestra cada paquete de los tests afectados que falló, no solo el total | Leelas antes de elegir **Reintentar**, **Seguir** o **Parar** |

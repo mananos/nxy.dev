@@ -162,8 +162,68 @@ type plannerData struct {
 	// the latest change note, apart from the older ones in NotesJoined.
 	Done []domain.Batch
 	Note string
+	// Replan is set when batches already ran: the plan is extended, not written from scratch.
+	Replan bool
+	// Now are the queued requests to plan now, numbered in arrival order ("1. text"); empty means
+	// Note is the single latest note.
+	Now []string
+	// Pending are the batches not done yet (when Replan), Failed those among them with a cause.
+	Pending []domain.Batch
+	Failed  []failedBatch
+	// MaxN is the highest batch number of the plan: new batches go after it.
+	MaxN int
 	// Started are the files a quick change already changed before it went large.
 	Started []string
+}
+
+type failedBatch struct {
+	N       int
+	Title   string
+	Failure string
+}
+
+// Ran reports whether any step of the plan left pending: the batches started to run.
+func Ran(f domain.Feature) bool {
+	for _, s := range f.State.Steps {
+		if s.Status != domain.StepPending {
+			return true
+		}
+	}
+	return false
+}
+
+// PendingBatches are the batches of the plan that are not green or accepted, in plan order. Empty
+// when nothing ran yet (then the whole plan is just the previous plan).
+func PendingBatches(f domain.Feature) []domain.Batch {
+	if f.Plan == nil || !Ran(f) {
+		return nil
+	}
+	var out []domain.Batch
+	for _, b := range f.Plan.Batches {
+		done := false
+		for _, s := range f.State.Steps {
+			if s.N == b.N && (s.Status == domain.StepGreen || s.Status == domain.StepAccepted) {
+				done = true
+				break
+			}
+		}
+		if !done {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// MaxN is the highest batch number of the plan, 0 when it has none.
+func MaxN(p *domain.Plan) int {
+	m := 0
+	if p == nil {
+		return m
+	}
+	for _, b := range p.Batches {
+		m = max(m, b.N)
+	}
+	return m
 }
 
 // DoneBatches are the batches of the plan whose step is green or accepted, in plan order.
@@ -197,10 +257,26 @@ func PlannerPrompt(f domain.Feature, exe, mem string) string {
 		NotesJoined:  f.ChangeNotes,
 		Started:      f.Started,
 	}
-	if done := DoneBatches(f); len(done) > 0 && len(f.ChangeNotes) > 0 {
-		d.Done = done
-		d.Note = f.ChangeNotes[len(f.ChangeNotes)-1]
-		d.NotesJoined = f.ChangeNotes[:len(f.ChangeNotes)-1]
+	if len(f.ChangeNotes) > 0 && Ran(f) {
+		d.Replan = true
+		d.Done = DoneBatches(f)
+		d.Pending = PendingBatches(f)
+		d.MaxN = MaxN(f.Plan)
+		for _, b := range d.Pending {
+			if fl := f.ProofOf(b.N).Failure; strings.TrimSpace(fl) != "" {
+				d.Failed = append(d.Failed, failedBatch{N: b.N, Title: b.Title, Failure: strings.TrimSpace(fl)})
+			}
+		}
+		notes := f.ChangeNotes
+		if n := f.ChangeNow; n > 0 && n <= len(notes) {
+			for i, t := range notes[len(notes)-n:] {
+				d.Now = append(d.Now, strconv.Itoa(i+1)+". "+t)
+			}
+			d.NotesJoined = notes[:len(notes)-n]
+		} else {
+			d.Note = notes[len(notes)-1]
+			d.NotesJoined = notes[:len(notes)-1]
+		}
 	}
 	tmpl := plannerTmpl
 	if engineer {
@@ -217,6 +293,7 @@ func PlannerPrompt(f domain.Feature, exe, mem string) string {
 	}
 	if f.Plan != nil {
 		prev := *f.Plan
+		prev.Replaced = nil
 		if engineer {
 			// nxy owns the design's decisions in the plan; the planner only sees (and revises) its own.
 			prev.Decisions = nil
@@ -283,18 +360,22 @@ func ImplementerPrompt(f domain.Feature, exe, mem string) string {
 
 // ImplementerPromptFor builds the implementer prompt of batch n.
 func ImplementerPromptFor(f domain.Feature, n int, exe, mem string) string {
-	if f.Plan == nil || n < 1 || n > len(f.Plan.Batches) {
+	if f.Plan == nil {
 		return "nxy: could not build the implementer prompt: no batch to implement"
 	}
 	p := *f.Plan
+	pb, found := p.Batch(n)
+	if !found {
+		return "nxy: could not build the implementer prompt: no batch to implement"
+	}
 	d := implementerData{
 		Feature:   f,
 		Mem:       mem,
 		Exe:       strings.ReplaceAll(exe, `\`, "/"),
-		Batch:     p.Batches[n-1],
+		Batch:     pb,
 		Total:     len(p.Batches),
 		Decisions: p.Decisions,
-		Accept:    p.Batches[n-1].Test.Accept,
+		Accept:    pb.Test.Accept,
 		Need:      NeedOf(p, n),
 	}
 	if r, ok := f.RepoByName(d.Batch.Repo); ok && len(p.Repos) > 0 {

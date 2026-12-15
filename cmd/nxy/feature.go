@@ -151,6 +151,9 @@ func runStatus(_ []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if v.Risk != "" {
 		fmt.Fprintf(stdout, "riesgo: %s\n", v.Risk)
 	}
+	for i, q := range v.Queued {
+		fmt.Fprintf(stdout, "en cola %d: %s\n", i+1, q)
+	}
 	for _, d := range v.Decisions {
 		fmt.Fprintf(stdout, "decisión: %s\n", d)
 	}

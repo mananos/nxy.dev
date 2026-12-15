@@ -35,6 +35,7 @@ func Header(in FeatureIn) FeatureHeader {
 		ElapsedMs:     elapsedOf(in),
 		CostUSD:       in.CostUSD,
 		CostEstimated: in.CostEstimated,
+		Queued:        append([]string{}, f.QueuedChanges...),
 	}
 	if stage == StageBatches && f.State.Batches > 0 {
 		h.StageDetail = fmt.Sprintf("%d/%d", f.State.Batch, f.State.Batches)
