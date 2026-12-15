@@ -45,7 +45,8 @@ func reviewPath(at string) string {
 	return filepath.ToSlash(changePath(p))
 }
 
-// reviewFiles reads the files with their current content; a file that cannot be read counts as deleted.
+// reviewFiles reads the files with their current content; a file the tree does not have counts as
+// deleted, and without a tree reader every file is Unread (the assessment fails closed on it).
 func (h Hooks) reviewFiles(dir string, paths []string) []review.File {
 	var tree interface {
 		Read(path string) ([]byte, bool)
@@ -56,12 +57,12 @@ func (h Hooks) reviewFiles(dir string, paths []string) []review.File {
 	out := make([]review.File, 0, len(paths))
 	for _, p := range paths {
 		f := review.File{Path: p}
-		if tree != nil {
-			if b, ok := tree.Read(p); ok {
-				f.Content = string(b)
-			} else {
-				f.Deleted = true
-			}
+		if tree == nil {
+			f.Unread = true
+		} else if b, ok := tree.Read(p); ok {
+			f.Content = string(b)
+		} else {
+			f.Deleted = true
 		}
 		out = append(out, f)
 	}
@@ -89,6 +90,21 @@ func (h Hooks) raisePlanRisk(dir string, p *domain.Plan) {
 // raised again with the real diff; low risk gets one quick base pass, medium and high the lenses
 // the changed files select (base always).
 func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Review {
+	a, sel, why := h.assessReview(ctx, f)
+	rv := domain.Review{Risk: a.Risk, RiskWhy: why, Quick: a.Tier == review.TierQuick && a.Risk == domain.RiskLow, Warning: h.reviewWarning(f.ProjectDir)}
+	for _, s := range sel {
+		if rv.Quick && !s.Lens.Always {
+			continue
+		}
+		rv.Lenses = append(rv.Lenses, domain.LensRun{Name: s.Lens.Name, Title: s.Lens.Title, Files: s.Files})
+	}
+	return rv
+}
+
+// assessReview is the one decision about the depth of a review: the assessment (tier from the risk
+// items, never from size), the lenses the changed files select and the Spanish why of the risk.
+// prepareReview and the affected run both go through it, and `nxy review assess` shows it.
+func (h Hooks) assessReview(ctx context.Context, f domain.Feature) (review.Assessment, []review.Selected, string) {
 	planned := domain.RiskLow
 	if f.Plan != nil {
 		for _, b := range f.Plan.Batches {
@@ -101,6 +117,8 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 	var sel []review.Selected
 	var cross [][]review.File
 	var allPaths []string
+	var allFiles []review.File
+	diffOK := true
 	risk, why := planned, ""
 	for _, r := range f.RepoList() {
 		dir, base := repoDir(r), r.Base
@@ -120,6 +138,10 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 				for _, p := range c {
 					paths = append(paths, filepath.ToSlash(p))
 				}
+			} else if base != "" {
+				// a baseline was recorded and git cannot diff against it: fail closed (without a
+				// baseline there is no diff to lose, the plan paths stand)
+				diffOK = false
 			}
 		}
 		allPaths = append(allPaths, paths...)
@@ -131,6 +153,9 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 				lf[i] = rf
 			}
 			cross = append(cross, lf)
+			allFiles = append(allFiles, lf...)
+		} else {
+			allFiles = append(allFiles, rfiles...)
 		}
 		rsel := review.Select(h.reviewLenses(dir), rfiles)
 		rrisk, rwhy := review.Raise(planned, rsel)
@@ -183,14 +208,21 @@ func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Revie
 			}
 		}
 	}
-	rv := domain.Review{Risk: risk, RiskWhy: why, Quick: risk == domain.RiskLow, Warning: h.reviewWarning(f.ProjectDir)}
-	for _, s := range sel {
-		if rv.Quick && !s.Lens.Always {
-			continue
+	a := review.Assess(planned, decl, allFiles, sel, diffOK)
+	risk = review.Max(risk, a.Risk)
+	if why == "" && a.Tier != review.TierQuick && risk != domain.RiskLow {
+		for _, r := range a.Reasons {
+			if r.Code != "no_risk_items" && r.Code != "visual" {
+				why = r.Why
+				if r.Path != "" {
+					why += ": " + r.Path
+				}
+				break
+			}
 		}
-		rv.Lenses = append(rv.Lenses, domain.LensRun{Name: s.Lens.Name, Title: s.Lens.Title, Files: s.Files})
 	}
-	return rv
+	a.Risk = risk
+	return a, sel, why
 }
 
 // ensureReview prepares and stores the review of a feature in reviewing that has none (the process

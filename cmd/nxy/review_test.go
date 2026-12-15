@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -164,6 +165,40 @@ func TestReviewShowAndStatus(t *testing.T) {
 	}
 	if code, out, errb := runCmd(t, "", "review", "status"); code != 0 || !strings.Contains(out, "no hubo actividad de review") {
 		t.Fatalf("status empty: code %d, out %q, err %q", code, out, errb)
+	}
+}
+
+func TestReviewAssess(t *testing.T) {
+	flowRepo(t)
+	if code, _, errb := runCmd(t, "", "review", "assess"); code != 1 || errb == "" {
+		t.Fatalf("assess without feature: code %d, err %q", code, errb)
+	}
+	_, id := affectedFeature(t, "test -f done.txt")
+	if code, out, errb := runCmd(t, "", "affected", "--feature", id); code != 0 {
+		t.Fatalf("affected: code %d, out %q, err %q", code, out, errb)
+	}
+	code, out, errb := runCmd(t, "", "review", "assess", "--json")
+	if code != 0 {
+		t.Fatalf("assess: code %d, out %q, err %q", code, out, errb)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v: %q", err, out)
+	}
+	for _, k := range []string{"version", "feature", "route", "tier", "risk", "reasons", "review_due", "next"} {
+		if _, ok := got[k]; !ok {
+			t.Errorf("missing key %q in %s", k, out)
+		}
+	}
+	if got["version"] != float64(1) || got["tier"] != "quick" || got["review_due"] != true || got["feature"] != id {
+		t.Errorf("unexpected decision: %s", out)
+	}
+	if !strings.Contains(out, "no_risk_items") {
+		t.Errorf("no no_risk_items reason: %s", out)
+	}
+	code, text, errb := runCmd(t, "", "review", "assess")
+	if code != 0 || strings.HasPrefix(strings.TrimSpace(text), "{") || !strings.Contains(text, "quick") {
+		t.Fatalf("text assess: code %d, out %q, err %q", code, text, errb)
 	}
 }
 

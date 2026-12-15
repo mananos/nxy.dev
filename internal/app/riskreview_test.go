@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/mananos/nxy.dev/v2/internal/affected"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
 
@@ -38,7 +40,48 @@ func TestReviewDepthFromRisk(t *testing.T) {
 	if rv := mk([]string{"cmd/main.go", "go.mod"}, domain.RiskDecl{Declared: true}); rv.Quick || rv.Risk != domain.RiskMedium {
 		t.Errorf("path = %+v", rv)
 	}
+	if rv := mk([]string{"cmd/main.go"}, domain.RiskDecl{}); rv.Quick || rv.Risk == domain.RiskLow {
+		t.Errorf("undeclared = %+v", rv)
+	}
+	if rv := mk([]string{"agents/planner.md"}, domain.RiskDecl{Declared: true}); rv.Quick {
+		t.Errorf("agents md = %+v", rv)
+	}
+
+	// empty and unread files go full
+	full := func(tree FileTrees) domain.Review {
+		h, _ := flowHooks(false)
+		h.Trees = tree
+		h.Changes = fakeChanges{changed: []string{"cmd/main.go"}}
+		f := domain.Feature{ProjectDir: "/p", Risk: domain.RiskDecl{Declared: true}, Plan: &domain.Plan{Batches: []domain.Batch{{Risk: domain.RiskLow}}}}
+		return h.prepareReview(ctx, f)
+	}
+	if rv := full(riskEmptyTrees{}); rv.Quick {
+		t.Errorf("empty = %+v", rv)
+	}
+	{
+		h, _ := flowHooks(false)
+		h.Changes = fakeChanges{err: errors.New("git")}
+		f := domain.Feature{ProjectDir: "/p", Base: "abc", Risk: domain.RiskDecl{Declared: true}, Plan: &domain.Plan{Batches: []domain.Batch{{Risk: domain.RiskLow}}}}
+		if rv := h.prepareReview(ctx, f); rv.Quick {
+			t.Errorf("no diff = %+v", rv)
+		}
+	}
+	h, _ := flowHooks(false)
+	h.Trees = nil
+	h.Changes = fakeChanges{changed: []string{"cmd/main.go"}}
+	f := domain.Feature{ProjectDir: "/p", Risk: domain.RiskDecl{Declared: true}, Plan: &domain.Plan{Batches: []domain.Batch{{Risk: domain.RiskLow}}}}
+	if rv := h.prepareReview(ctx, f); rv.Quick {
+		t.Errorf("unread = %+v", rv)
+	}
 }
+
+type riskEmptyTrees struct{}
+
+type riskEmptyTree struct{}
+
+func (riskEmptyTree) Read(string) ([]byte, bool) { return nil, true }
+
+func (riskEmptyTrees) Tree(string) affected.Tree { return riskEmptyTree{} }
 
 func TestImplementerRiskLine(t *testing.T) {
 	stop := func(result string) domain.RiskDecl {

@@ -52,6 +52,8 @@ func affectedFeatureWith(t *testing.T, suite, changed string, files map[string]s
 	if code, out, errb := runCmd(t, "", "batch", "green", "--feature", id); code != 0 {
 		t.Fatalf("green: code %d, out %q, err %q", code, out, errb)
 	}
+	hookCall(t, map[string]any{"hook_event_name": "SubagentStop", "cwd": repo, "agent_id": "a1", "agent_type": "nxy:implementer",
+		"last_assistant_message": "batch 1 done\nrisk: none"})
 	out := agentPost(t, repo, "nxy:implementer", nil)
 	if !strings.Contains(out, "all batches are green") || !strings.Contains(out, "affected --feature "+id) {
 		t.Fatalf("last green does not name affected: %s", out)

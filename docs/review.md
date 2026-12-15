@@ -38,6 +38,18 @@ Una lente es una lista de cosas a mirar que se activa según qué archivos cambi
 
 Las lentes `security` y `database` suben el riesgo a **alto**; `api` y `contract`, a **medio**. Si en el plan ves «subido por nxy», es esto. También lo suben los ítems de riesgo declarados en la feature (los 1 y 2, a alto; cualquier otro que no sea sólo visual, a medio) y las rutas de `route.riskPaths`.
 
+### Quick o completa: por riesgo, no por tamaño
+
+El tier de la review (quick o completa) lo deciden los **ítems de riesgo** del cambio, nunca su tamaño: un diff chico con un ítem de riesgo se revisa completo. Si hay duda, la review es completa. `nxy review assess` muestra esa decisión, la misma que toma el flujo. El riesgo medio o alto del lote del planner sigue subiendo la review a completa (motivo `plan_risk`).
+
+Falla cerrado: pasa a review completa cuando
+
+- el implementer no declaró riesgo (`risk_undeclared`);
+- un archivo del cambio no se pudo leer;
+- no hay diff;
+- el archivo es binario o está vacío;
+- hay un `.md` en rutas operativas (agents, commands, prompts, lenses, hooks, internal, cmd…): `active_doc`.
+
 ### Los hallazgos
 
 - Cada hallazgo trae severidad (alta, media o baja), lugar, escenario concreto y arreglo propuesto. Si cita una regla del repo (`K3`) o tuya (`G2`), sube a media como mínimo.
@@ -68,10 +80,11 @@ Al final, nxy busca (por código, sin gastar tokens) documentos para usuarios qu
 
 | Comando | Qué hace |
 | --- | --- |
+| `/nxy:review assess [--json] [--feature <id>]` | Qué review le toca a la feature: tier, riesgo, motivos y si está pendiente (sólo lectura) |
 | `/nxy:review show` | La última review; `todavía no hay review` si no hubo |
 | `/nxy:review status` | Elegidos, ignorados y escapes por lente, últimos 30 días |
 | `/nxy:review escape "<texto>" --question "<q>" [--lens base]` | Reporta algo que se le escapó |
-| `nxy review show\|status\|escape` | Lo mismo desde la terminal |
+| `nxy review assess\|show\|status\|escape` | Lo mismo desde la terminal |
 
 Qué modelo usa cada reviewer se cambia con `roles.reviewer.model`, `roles.reviewer-quick.model`, `roles.refuter.model` y sus `effort` ([Configuración](configuracion.md)).
 
