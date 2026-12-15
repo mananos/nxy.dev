@@ -80,6 +80,8 @@ El hilo principal tampoco escribe el repo: ni con `Edit` ni por consola (`echo >
 
 Cuando los lotes terminaron (desde la verificación de lo afectado hasta la documentación) y querés algo más, escribí `/nxy:change <qué cambiar>`. Sólo funciona tipeado por vos: Claude no puede dispararlo, nxy lo rechaza. El texto es la nota y vuelve al planner, que **agrega lotes nuevos sin rehacer los ya hechos**; los lotes nuevos van con TDD (`nxy batch red|green`) y después se repiten lo afectado, la review y la documentación. En otra fase se rechaza y el mensaje dice cuándo se puede; en la aprobación del plan usá **Cambiar**.
 
+**Durante los lotes** también lo aceptás: con lotes corriendo, `/nxy:change` no se pierde, **queda en cola**. nxy te avisa el lugar en la cola, el texto y qué lotes se esperan, y que se anula con otro `/nxy:change` (por ejemplo «ignorá el pedido 2»; no se saca de la cola). `nxy status` muestra la cola numerada en orden de llegada. nxy deja de lanzar lotes nuevos; cuando terminan los lotes en curso replanifica **una sola vez con toda la cola** (ante un choque manda el pedido más nuevo) y avisa «nxy: replanificando con N cambios». Un pedido que llega mientras corre el planner del replan se encola para el siguiente. Con un lote fallido o en pausa no hay nada corriendo: `/nxy:change` replanifica ya, reemplaza la decisión pendiente y el planner recibe la causa del fallo.
+
 Hay **una sola feature sin terminar por checkout**; si ya hay una, `/nxy:feature` la rechaza con `feature <id> in progress (<estado>); next step …; to end it: nxy feature stop`. Un `/clear`, una compactación o abrir otra sesión no pierden nada. Una sesión nueva puede tener su propia feature en la misma carpeta sólo si la que la ocupa pertenece a otra sesión viva.
 
 ## Qué hacer
@@ -101,8 +103,8 @@ Una nota (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otr
 | --- | --- |
 | `/nxy:feature <pedido>` | Arranca la feature |
 | `/nxy:engineer <pedido>` | Arranca la feature en modo ingeniero |
-| `/nxy:change <qué cambiar>` | Con los lotes ya hechos, agrega lotes nuevos (sólo tipeado por vos) |
-| `nxy status` | Dónde está la feature de esta carpeta |
+| `/nxy:change <qué cambiar>` | Agrega lotes nuevos; durante los lotes queda en cola y se aplica al terminar el lote (sólo tipeado por vos) |
+| `nxy status` | Dónde está la feature de esta carpeta, con la cola de `/nxy:change` numerada |
 | `nxy feature stop [--feature <id>]` | La termina en cualquier punto |
 | `nxy feature rule "<texto>" --question "<qué resuelve>"` | Anota una regla candidata de la feature activa; se pregunta al cerrar, no se guarda ahora |
 | `nxy note save "<título>"` · `list [--all]` · `done <id>` | Notas para retomar (el cuerpo va por stdin, hasta 2 KB) |

@@ -25,6 +25,8 @@ type row struct {
 
 func always(state, Event) bool { return true }
 
+func hasNote(_ state, ev Event) bool { return ev.HasNote }
+
 func engineer(_ state, ev Event) bool { return ev.Engineer }
 
 func decided(d Decision) func(state, Event) bool {
@@ -198,14 +200,15 @@ func ready(ss []domain.Step, st domain.Step) bool {
 // schedule starts every batch whose dependencies are done and says what to do: dispatch the ones
 // not launched yet, wait for the launched ones, ask about a failed batch once nothing runs or
 // starts, or go to the affected tests when every batch is done.
-func schedule(s state, ss []domain.Step) (state, []action) {
-	return scheduleAfter(s, ss, 0)
+func schedule(s state, ss []domain.Step, queued int) (state, []action) {
+	return scheduleAfter(s, ss, 0, queued)
 }
 
 // scheduleAfter is schedule; with pausedAfter > 0 (the batch that just went green with batches.pause
 // on) it starts nothing: once no batch runs or is verified and one is ready to start, it asks first.
-func scheduleAfter(s state, ss []domain.Step, pausedAfter int) (state, []action) {
-	hold := pausedAfter > 0 || s.Held
+// With queued > 0 (changes waiting) no pending batch starts; once nothing runs or is verified it replans.
+func scheduleAfter(s state, ss []domain.Step, pausedAfter, queued int) (state, []action) {
+	hold := pausedAfter > 0 || s.Held || queued > 0
 	if pausedAfter == 0 {
 		pausedAfter = s.Batch
 	}
@@ -262,6 +265,9 @@ func scheduleAfter(s state, ss []domain.Step, pausedAfter int) (state, []action)
 	case verifying:
 		s.Phase = domain.PhaseRunningBatch
 		return s, nil
+	case queued > 0:
+		s.Phase = domain.PhasePlanning
+		return s, acts(domain.DispatchPlanner)
 	case failed > 0:
 		s.Phase, s.Batch = domain.PhaseBatchFailed, failed
 		return s, acts(domain.AskDecision, domain.Notify)
@@ -280,7 +286,7 @@ func mark(f func(*domain.Step)) func(state, Event) (state, []action) {
 		if st := findStep(ss, batchOf(s, ev)); st != nil {
 			f(st)
 		}
-		return schedule(s, ss)
+		return schedule(s, ss, ev.Queued)
 	}
 }
 
@@ -305,12 +311,16 @@ func batchGreen(s state, ev Event) (state, []action) {
 	if !ev.Pause {
 		return greenMark(s, ev)
 	}
+	if ev.Queued > 0 {
+		// the queue replans anyway: no pause question
+		return greenMark(s, ev)
+	}
 	ss := steps(s)
 	n := batchOf(s, ev)
 	if st := findStep(ss, n); st != nil {
 		st.Status = domain.StepGreen
 	}
-	return scheduleAfter(s, ss, n)
+	return scheduleAfter(s, ss, n, ev.Queued)
 }
 
 // batchReturned sends the batch to its proof.
@@ -324,14 +334,14 @@ func batchReturned(s state, ev Event) (state, []action) {
 }
 
 // relaunch: the implementers that were launched are gone with the old process.
-func relaunch(s state, _ Event) (state, []action) {
+func relaunch(s state, ev Event) (state, []action) {
 	ss := steps(s)
 	for i := range ss {
 		if ss[i].Status == domain.StepRunning {
 			ss[i].Launched = false
 		}
 	}
-	return schedule(s, ss)
+	return schedule(s, ss, ev.Queued)
 }
 
 // reverify runs the affected tests again after a fix, keeping the attempt: a
@@ -350,6 +360,7 @@ func verifyFixes(s state, _ Event) (state, []action) {
 
 func planSaved(s state, ev Event) (state, []action) {
 	old := s.Steps
+	s.Held = false
 	s.Batches, s.Attempt = ev.Batches, 0
 	// Without steps the schedule is one batch after the other (see steps).
 	s.Steps = append([]domain.Step(nil), ev.Steps...)
@@ -382,9 +393,9 @@ func approved(s state, _ Event) (state, []action) {
 	return s, acts(domain.AskBranch, domain.Notify)
 }
 
-func branchReady(s state, _ Event) (state, []action) {
+func branchReady(s state, ev Event) (state, []action) {
 	s.Batch = 0
-	return schedule(s, steps(s))
+	return schedule(s, steps(s), ev.Queued)
 }
 
 func reviewed(s state, ev Event) (state, []action) {
@@ -502,11 +513,17 @@ var table = map[domain.Phase][]row{
 		{Decided, and(decided(DecisionRetry), hasStep(domain.StepFailed)), retryBatch},
 		{Decided, and(decided(DecisionContinue), hasStep(domain.StepFailed)), acceptBatch},
 		{Decided, decided(DecisionStop), stop},
+		// With nothing running the change replans now and replaces the pending decision.
+		{ChangeRequested, and(hasNote, hasStep(domain.StepFailed)), replan},
 	},
 	// batches.pause: the next batches wait; Seguir starts them, Parar ends like in a failed batch.
 	domain.PhaseBatchPause: {
-		{Decided, decided(DecisionContinue), func(s state, _ Event) (state, []action) { s.Held = false; return schedule(s, steps(s)) }},
+		{Decided, decided(DecisionContinue), func(s state, ev Event) (state, []action) {
+			s.Held = false
+			return schedule(s, steps(s), ev.Queued)
+		}},
 		{Decided, decided(DecisionStop), stop},
+		{ChangeRequested, hasNote, replan},
 	},
 	domain.PhaseAffected: {
 		{Green, quickNoReview, closeOK},

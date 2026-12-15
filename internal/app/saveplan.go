@@ -7,6 +7,7 @@ import (
 	"io"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/design"
 	"github.com/mananos/nxy.dev/v2/internal/domain"
@@ -43,19 +44,25 @@ func (h Hooks) SavePlan(ctx context.Context, featureID string, r io.Reader) (Sav
 		return SaveResult{}, err
 	}
 	// A plan that extends a finished one keeps the done batches as they were stored.
-	if done := plan.DoneBatches(f); len(done) > 0 {
-		if len(p.Batches) <= len(done) {
-			return SaveResult{Problems: []plan.Problem{{Where: "batches",
-				Msg: fmt.Sprintf("batches 1..%d are done and stay as they are: add at least one new batch after them", len(done))}}}, nil
+	// Done batches are found by N, pending ones are kept or replaced with a reason.
+	replan := f.Plan != nil && plan.Ran(f)
+	if replan {
+		if probs := mergeReplan(f, &p); len(probs) > 0 {
+			return SaveResult{Problems: probs}, nil
 		}
-		p.Batches = append(append([]domain.Batch(nil), done...), p.Batches[len(done):]...)
+	} else if len(p.Replaced) > 0 {
+		return SaveResult{Problems: []plan.Problem{{Where: "replaced", Msg: "only a replan replaces batches; this plan has nothing running yet"}}}, nil
 	}
 	rs, probs := h.resolvePlanRepos(f, &p)
 	if len(probs) > 0 {
 		return SaveResult{Problems: probs}, nil
 	}
 	names := planRepoNames(rs)
-	probs = append(plan.ValidateRepos(p, names), plan.Validate(p)...)
+	valid := plan.Validate
+	if replan {
+		valid = plan.ValidateExtended
+	}
+	probs = append(plan.ValidateRepos(p, names), valid(p)...)
 	if len(probs) > 0 {
 		return SaveResult{Problems: probs}, nil
 	}
@@ -154,6 +161,7 @@ func (h Hooks) SavePlan(ctx context.Context, featureID string, r io.Reader) (Sav
 		}
 		f.Plan = &p
 		f.PlanRev++
+		f.ChangeNow = 0
 		f.Repos = frs
 		f.Holds = holds
 		f.PendingPlan, f.Clash = nil, nil
@@ -169,6 +177,90 @@ func (h Hooks) SavePlan(ctx context.Context, featureID string, r io.Reader) (Sav
 		return SaveResult{}, err
 	}
 	return SaveResult{Rev: nf.PlanRev}, nil
+}
+
+// mergeReplan rebuilds p.Batches of a replan from the stored plan: done and pending batches stay as
+// stored (found by N), a pending one missing must be in p.Replaced with its why, and new batches
+// are numbered after the stored max. The plan needs a new batch or a replaced one.
+func mergeReplan(f domain.Feature, p *domain.Plan) []plan.Problem {
+	var probs []plan.Problem
+	bad := func(where, format string, a ...any) {
+		probs = append(probs, plan.Problem{Where: where, Msg: fmt.Sprintf(format, a...)})
+	}
+	isDone := map[int]bool{}
+	for _, b := range plan.DoneBatches(f) {
+		isDone[b.N] = true
+	}
+	pending := map[int]domain.Batch{}
+	for _, b := range plan.PendingBatches(f) {
+		pending[b.N] = b
+	}
+	maxN := plan.MaxN(f.Plan)
+
+	replaced := map[int]bool{}
+	var reps []domain.Replaced
+	for _, r := range p.Replaced {
+		w := fmt.Sprintf("replaced %d", r.N)
+		b, ok := pending[r.N]
+		switch {
+		case replaced[r.N]:
+			bad(w, "listed twice")
+		case isDone[r.N]:
+			bad(w, "batch %d is done and stays as it is", r.N)
+		case !ok:
+			bad(w, "batch %d is not a pending batch of the plan", r.N)
+		case strings.TrimSpace(r.Why) == "":
+			bad(w, "needs why: the reason it is replaced")
+		default:
+			reps = append(reps, domain.Replaced{N: r.N, Why: r.Why, Title: b.Title})
+		}
+		replaced[r.N] = true
+	}
+
+	byN := map[int]bool{}
+	var out []domain.Batch
+	added := 0
+	for _, b := range p.Batches {
+		if byN[b.N] {
+			bad(fmt.Sprintf("batch %d", b.N), "listed twice")
+			continue
+		}
+		byN[b.N] = true
+		if old, ok := f.Plan.Batch(b.N); ok {
+			if replaced[b.N] {
+				bad(fmt.Sprintf("batch %d", b.N), "is in replaced: a new batch takes a new number after %d", maxN)
+				continue
+			}
+			out = append(out, old)
+			continue
+		}
+		if b.N <= maxN {
+			bad(fmt.Sprintf("batch %d", b.N), "is new: new batches are numbered after %d", maxN)
+			continue
+		}
+		added++
+		out = append(out, b)
+	}
+	for n := range isDone {
+		if !byN[n] {
+			old, _ := f.Plan.Batch(n)
+			out = append(out, old)
+		}
+	}
+	for _, b := range f.Plan.Batches {
+		if _, ok := pending[b.N]; ok && !byN[b.N] && !replaced[b.N] {
+			bad(fmt.Sprintf("batch %d", b.N), "is pending and missing: keep it or list it in replaced with why")
+		}
+	}
+	if len(probs) == 0 && added == 0 && len(reps) == 0 {
+		bad("batches", "add at least one new batch (numbered after %d) or replace a pending one", maxN)
+	}
+	if len(probs) > 0 {
+		return probs
+	}
+	slices.SortFunc(out, func(a, b domain.Batch) int { return a.N - b.N })
+	p.Batches, p.Replaced = out, reps
+	return nil
 }
 
 // planHolds is the checkouts a feature holds once its plan is saved: with declared repos the home

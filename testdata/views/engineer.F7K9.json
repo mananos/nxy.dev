@@ -14,7 +14,8 @@
     "batches": 3,
     "elapsed_ms": 540000,
     "cost_usd": 0.84,
-    "cost_estimated": false
+    "cost_estimated": false,
+    "queued": []
   },
   "agenda": [
     { "id": "who", "title": "Quién reintenta", "status": "decided", "choice": "el consumer" },

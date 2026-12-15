@@ -210,7 +210,11 @@ func (h Hooks) editBatch(f domain.Feature, ev HookEvent, target string) (int, bo
 // batchNamesFile reports whether the edited file is one the change list of batch n
 // names (path part of path:line, relative to the project dir) and stays inside it.
 func (h Hooks) batchNamesFile(f domain.Feature, ev HookEvent, n int) bool {
-	if f.Plan == nil || n < 1 || n > len(f.Plan.Batches) {
+	if f.Plan == nil {
+		return false
+	}
+	pb, found := f.Plan.Batch(n)
+	if !found {
 		return false
 	}
 	target := normPath(ev.FilePath, ev.Cwd)
@@ -224,7 +228,7 @@ func (h Hooks) batchNamesFile(f domain.Feature, ev HookEvent, n int) bool {
 		}
 	}
 	dir := batchDir(f, n)
-	for _, c := range f.Plan.Batches[n-1].Change {
+	for _, c := range pb.Change {
 		p := changePath(c.At)
 		if p == "" {
 			continue

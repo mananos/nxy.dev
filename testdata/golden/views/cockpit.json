@@ -35,6 +35,7 @@
       "elapsed_ms": 75600000,
       "cost_usd": 0.45685000000000003,
       "cost_estimated": false,
+      "queued": [],
       "running": [],
       "failed": [
         3
@@ -85,6 +86,7 @@
       "elapsed_ms": 165600000,
       "cost_usd": 0,
       "cost_estimated": false,
+      "queued": [],
       "running": [],
       "failed": [],
       "last_event": "Te necesita: aprobar plan",
@@ -133,6 +135,7 @@
       "elapsed_ms": 10800000,
       "cost_usd": 0.18245999999999998,
       "cost_estimated": false,
+      "queued": [],
       "running": [
         2,
         3
@@ -180,6 +183,7 @@
       "elapsed_ms": 32400000,
       "cost_usd": 0.03,
       "cost_estimated": false,
+      "queued": [],
       "running": [],
       "failed": [],
       "last_event": "Listo",

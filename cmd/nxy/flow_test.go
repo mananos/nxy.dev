@@ -661,3 +661,51 @@ func TestEngineerPlanGapsBackToDesign(t *testing.T) {
 		t.Fatalf("not back in the design: %q", st)
 	}
 }
+
+func TestQueuedChangeEndToEnd(t *testing.T) {
+	needSh(t)
+	repo := flowRepo(t)
+	const batch = `{"n":%d,"title":%q,"covers":["R1"],"change":[{"at":"cmd/main.go:10","what":"x"}],` +
+		`"test":{"kind":"new","name":"TestX","accept":"test -f done.txt"},"risk":"low"}`
+	head := `{"title":"Flag","criteria":[{"id":"R1","text":"adds the flag","test":"tdd"}],"batches":[`
+	first := head + fmt.Sprintf(batch, 1, "one") + "," + fmt.Sprintf(batch, 2, "two") + "]}"
+
+	hookCall(t, map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": repo, "prompt": "/nxy:feature add a flag"})
+	id := featureID(t)
+	agentPre(t, repo, "nxy:planner", "feature "+id)
+	if code, out, errb := runCmd(t, first, "plan", "save", "--feature", id); code != 0 {
+		t.Fatalf("plan save: code %d, out %q, err %q", code, out, errb)
+	}
+	agentPost(t, repo, "nxy:planner", nil)
+	answer(t, repo, "¿Aprobás el plan "+id+" r1 de nxy?", "Aprobar")
+
+	agentPre(t, repo, "nxy:implementer", "feature "+id+" batch 1")
+	if code, _, _ := runCmd(t, "", "batch", "red", "--feature", id); code != 0 {
+		t.Fatalf("red exit %d", code)
+	}
+	// the change arrives while the batch runs: queued, not applied
+	out := hookCall(t, map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": repo, "prompt": "/nxy:change ahora con otro flag"})
+	if !strings.Contains(out, "ahora con otro flag") {
+		t.Fatalf("no queue notice: %q", out)
+	}
+	if _, st, _ := runCmd(t, "", "status"); strings.Contains(st, "Planificando") {
+		t.Fatalf("a queued change replanned at once: %q", st)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "done.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, o, errb := runCmd(t, "", "batch", "green", "--feature", id); code != 0 {
+		t.Fatalf("green: code %d, out %q, err %q", code, o, errb)
+	}
+	agentPost(t, repo, "nxy:implementer", nil)
+	if _, st, _ := runCmd(t, "", "status"); !strings.Contains(st, "Planificando") {
+		t.Fatalf("the green did not replan: %q", st)
+	}
+
+	// batch 2 is replaced, batch 3 is new
+	second := head + fmt.Sprintf(batch, 1, "one") + "," + fmt.Sprintf(batch, 3, "three") +
+		`],"replaced":[{"n":2,"why":"lo cubre el lote 3"}]}`
+	if code, so, errb := runCmd(t, second, "plan", "save", "--feature", id); code != 0 || !strings.Contains(so, "plan r2 saved") {
+		t.Fatalf("replan save: code %d, out %q, err %q", code, so, errb)
+	}
+}

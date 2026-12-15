@@ -14,7 +14,8 @@
     "batches": 4,
     "elapsed_ms": 660000,
     "cost_usd": 1.02,
-    "cost_estimated": false
+    "cost_estimated": false,
+    "queued": []
   },
   "state": "approval",
   "approved_at": "",

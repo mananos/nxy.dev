@@ -13,7 +13,8 @@
     "batches": 3,
     "elapsed_ms": 2460000,
     "cost_usd": 3.18,
-    "cost_estimated": false
+    "cost_estimated": false,
+    "queued": []
   },
   "root": {
     "id": "main",

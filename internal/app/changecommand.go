@@ -2,16 +2,19 @@ package app
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/flow"
+	"github.com/mananos/nxy.dev/v2/internal/plan"
 )
 
 const changeCommand = "/nxy:change"
 
-const changeWhen = "/nxy:change anda cuando los lotes ya terminaron (desde la verificación de lo afectado hasta la documentación); " +
-	"antes, en la aprobación del plan, usá Cambiar."
+const changeWhen = "/nxy:change anda desde los lotes (con lotes en curso queda en cola y se aplica al terminar el lote) hasta la documentación, " +
+	"cuando los lotes ya terminaron; antes, en la aprobación del plan, usá Cambiar."
 
 // changeCommand handles `/nxy:change <text>` typed by the user: once the batches are done, the
 // text is a change note and the feature goes back to the planner, which adds batches. It reports
@@ -31,15 +34,72 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 	if !ok {
 		return HookResponse{Deny: "no hay una feature activa para cambiar; " + changeWhen}, true
 	}
-	if !flow.AfterBatches(f.State.Phase) {
-		return HookResponse{Deny: "la feature " + f.ID + " está en " + string(f.State.Phase.Public()) + "; " + changeWhen}, true
-	}
-	nf, _, err := h.advanceWith(ctx, f.ID, flow.Event{Kind: flow.ChangeRequested, HasNote: true}, func(x *domain.Feature) error {
-		x.ChangeNotes = append(append([]string(nil), x.ChangeNotes...), text)
-		return nil
+	// The phase is read inside the transition: queue or replan is decided on what is stored there.
+	var queueDeny string
+	nf, _, err := h.advanceSteps(ctx, f.ID, func(x *domain.Feature) ([]flow.Event, error) {
+		queueDeny = ""
+		ev := flow.Event{Kind: flow.ChangeRequested, HasNote: true}
+		p := x.State.Phase
+		switch {
+		case flow.AfterBatches(p):
+			x.ChangeNotes = append(append([]string(nil), x.ChangeNotes...), text)
+			return []flow.Event{ev}, nil
+		case p == domain.PhaseRunningBatch && len(liveSteps(x.State)) > 0,
+			p == domain.PhasePlanning && len(x.State.Steps) > 0 && plan.Ran(*x):
+			x.QueuedChanges = append(append([]string(nil), x.QueuedChanges...), text)
+			queueDeny = queuedAviso(*x, text)
+			return nil, errSkipEvent
+		case p == domain.PhaseBatchFailed, p == domain.PhaseBatchPause:
+			x.QueuedChanges = append(append([]string(nil), x.QueuedChanges...), text)
+			return []flow.Event{ev}, nil
+		}
+		return nil, errOutOfPhase
 	})
 	if err != nil {
 		return HookResponse{Deny: "la feature " + f.ID + " está en " + string(f.State.Phase.Public()) + "; " + changeWhen}, true
 	}
-	return HookResponse{Next: &Next{Feature: nf}}, true
+	if queueDeny != "" {
+		return HookResponse{Deny: queueDeny}, true
+	}
+	r := HookResponse{Next: &Next{Feature: nf}}
+	if nf.ChangeNow > 0 {
+		r.Notice = replanNotice(nf.ChangeNow)
+	}
+	return r, true
+}
+
+var errOutOfPhase = errors.New("change out of phase")
+
+// liveSteps are the batches running or being verified.
+func liveSteps(s domain.State) []int {
+	var out []int
+	for _, st := range s.Steps {
+		if st.Status == domain.StepRunning || st.Status == domain.StepVerifying {
+			out = append(out, st.N)
+		}
+	}
+	return out
+}
+
+func replanNotice(n int) string {
+	if n == 1 {
+		return "nxy: replanificando con 1 cambio"
+	}
+	return "nxy: replanificando con " + strconv.Itoa(n) + " cambios"
+}
+
+// queuedAviso is what the user sees when /nxy:change was queued: position, text, what it waits for
+// and how to take it back.
+func queuedAviso(f domain.Feature, text string) string {
+	s := "nxy: cambio en cola, lugar " + strconv.Itoa(len(f.QueuedChanges)) + ": " + strings.TrimSpace(text) + ". "
+	if live := liveSteps(f.State); f.State.Phase == domain.PhaseRunningBatch && len(live) > 0 {
+		ns := make([]string, len(live))
+		for i, n := range live {
+			ns[i] = strconv.Itoa(n)
+		}
+		s += "Se aplica cuando terminen los lotes en curso (" + strings.Join(ns, ", ") + "); "
+	} else {
+		s += "Se aplica en el próximo replan, cuando termine el planificador en curso; "
+	}
+	return s + "los hechos no se rehacen. No se saca de la cola: para anularlo mandá otro /nxy:change (por ejemplo 'ignorá el pedido " + strconv.Itoa(len(f.QueuedChanges)) + "')."
 }

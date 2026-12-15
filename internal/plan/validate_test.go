@@ -112,3 +112,53 @@ func TestDecode(t *testing.T) {
 		t.Fatalf("got %v %v", p, err)
 	}
 }
+
+func gapsPlan() domain.Plan {
+	p := valid()
+	b := p.Batches[1]
+	b.N = 4
+	b.Depends = []int{1}
+	p.Batches[1] = b
+	return p
+}
+
+func TestValidateExtendedGaps(t *testing.T) {
+	if ps := ValidateExtended(gapsPlan()); len(ps) != 0 {
+		t.Fatalf("plan with gaps has problems: %v", ps)
+	}
+	if ps := Validate(gapsPlan()); len(ps) == 0 {
+		t.Fatal("Validate must keep demanding 1..n")
+	}
+	p := gapsPlan()
+	p.Batches[1].N = 1
+	if ps := ValidateExtended(p); len(ps) == 0 {
+		t.Fatal("N not increasing must fail")
+	}
+	p = gapsPlan()
+	p.Batches[1].Depends = []int{3}
+	ps := ValidateExtended(p)
+	if len(ps) == 0 || !strings.Contains(ps[0].String(), "depends on batch 3") {
+		t.Fatalf("depends on a missing batch must fail: %v", ps)
+	}
+}
+
+func TestPlanBatchByN(t *testing.T) {
+	p := gapsPlan()
+	if b, ok := p.Batch(4); !ok || b.Title != "ui" {
+		t.Fatalf("Batch(4) = %v %v", b, ok)
+	}
+	if _, ok := p.Batch(2); ok {
+		t.Fatal("Batch(2) must not exist")
+	}
+	f := domain.Feature{Plan: &p}
+	got := ImplementerPromptFor(f, 4, "nxy", "")
+	if strings.Contains(got, "could not build") || !strings.Contains(got, "ui") {
+		t.Fatalf("prompt of batch 4: %s", got)
+	}
+	if !NeedOf(p, 1).Green || NeedOf(p, 4).Green {
+		t.Fatal("NeedOf by N")
+	}
+	if got := ImplementerPromptFor(f, 2, "nxy", ""); !strings.Contains(got, "could not build") {
+		t.Fatal("batch 2 does not exist")
+	}
+}

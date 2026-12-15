@@ -102,7 +102,13 @@ func ValidateRepos(p domain.Plan, names []string) []Problem {
 
 // Validate returns every problem in p, in a fixed order. No problems means
 // the plan is good to save.
-func Validate(p domain.Plan) []Problem {
+func Validate(p domain.Plan) []Problem { return validate(p, false) }
+
+// ValidateExtended is Validate for a replanned plan: batch numbers only have to grow
+// (gaps are allowed) and depends must name an existing earlier batch.
+func ValidateExtended(p domain.Plan) []Problem { return validate(p, true) }
+
+func validate(p domain.Plan, gaps bool) []Problem {
 	c := &checker{}
 
 	if strings.TrimSpace(p.Title) == "" {
@@ -173,7 +179,16 @@ func Validate(p domain.Plan) []Problem {
 	}
 	for i, b := range p.Batches {
 		w := fmt.Sprintf("batch %d", i+1)
-		if b.N != i+1 {
+		if gaps {
+			w = fmt.Sprintf("batch %d", b.N)
+			prev := 0
+			if i > 0 {
+				prev = p.Batches[i-1].N
+			}
+			if b.N < 1 || b.N <= prev {
+				c.add(w, "n is %d; batch numbers must be positive and strictly increasing", b.N)
+			}
+		} else if b.N != i+1 {
 			c.add(w, "n is %d; batches must be numbered 1..n in order", b.N)
 		}
 		if strings.TrimSpace(b.Title) == "" {
@@ -236,7 +251,17 @@ func Validate(p domain.Plan) []Problem {
 			c.add(w, "risk %q must be low, medium or high", b.Risk)
 		}
 		for _, d := range b.Depends {
-			if d < 1 || d >= i+1 {
+			if gaps {
+				found := false
+				for _, e := range p.Batches[:i] {
+					if e.N == d {
+						found = true
+					}
+				}
+				if !found {
+					c.add(w, "depends on batch %d; only earlier batches are allowed", d)
+				}
+			} else if d < 1 || d >= i+1 {
 				c.add(w, "depends on batch %d; only earlier batches are allowed", d)
 			}
 		}

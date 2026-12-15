@@ -70,10 +70,11 @@ func (h Hooks) RunBatchCheck(ctx context.Context, featureID string, kind RunKind
 	} else if len(running) > 0 && !slices.Contains(running, n) {
 		return BatchRun{}, fmt.Errorf("batch %d is not running (running: %s)", n, domain.JoinInts(running, "and"))
 	}
-	if n < 1 || n > len(f.Plan.Batches) {
+	pb, found := f.Plan.Batch(n)
+	if !found {
 		return BatchRun{}, fmt.Errorf("feature %s: batch %d is not in the plan", f.ID, n)
 	}
-	command := f.Plan.Batches[n-1].Test.Accept
+	command := pb.Test.Accept
 	if command == "" {
 		return BatchRun{}, fmt.Errorf("batch %d has no Accept", n)
 	}
@@ -197,9 +198,11 @@ func (h Hooks) unformatted(ctx context.Context, f domain.Feature, n int) []strin
 
 // batchRepo is the repo batch n works in: the one its changes name, or the first.
 func batchRepo(f domain.Feature, n int) domain.FeatureRepo {
-	if f.Plan != nil && n >= 1 && n <= len(f.Plan.Batches) {
-		if r, ok := f.RepoByName(f.Plan.Batches[n-1].Repo); ok {
-			return r
+	if f.Plan != nil {
+		if pb, found := f.Plan.Batch(n); found {
+			if r, ok := f.RepoByName(pb.Repo); ok {
+				return r
+			}
 		}
 	}
 	return f.RepoList()[0]

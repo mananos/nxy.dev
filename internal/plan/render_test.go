@@ -166,6 +166,26 @@ func engineerSample(t *testing.T) domain.Feature {
 	return f
 }
 
+func TestCheckpointReplaced(t *testing.T) {
+	f := sampleFeature(t)
+	for name, out := range map[string]string{"checkpoint": CheckpointOf(f), "plain": Checkpoint(*f.Plan), "markdown": Markdown(f)} {
+		if strings.Contains(out, "Lotes reemplazados") {
+			t.Errorf("%s: shows replaced section without Replaced:\n%s", name, out)
+		}
+	}
+	f.Plan.Replaced = []domain.Replaced{
+		{N: 4, Title: "viejo cuatro", Why: "el pedido nuevo lo cambia"},
+		{N: 5, Title: "viejo cinco", Why: "ya no hace falta"},
+	}
+	for name, out := range map[string]string{"checkpoint": CheckpointOf(f), "plain": Checkpoint(*f.Plan), "markdown": Markdown(f)} {
+		for _, want := range []string{"### Lotes reemplazados", "Lote 4 — viejo cuatro: el pedido nuevo lo cambia", "Lote 5 — viejo cinco: ya no hace falta"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s lacks %q:\n%s", name, want, out)
+			}
+		}
+	}
+}
+
 func TestCheckpointShowsD2(t *testing.T) {
 	count := func(s string) int { return strings.Count(s, "```d2") }
 

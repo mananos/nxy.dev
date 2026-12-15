@@ -44,8 +44,10 @@ type Plan struct {
 	Criteria  []Criterion `json:"criteria"`
 	Batches   []Batch     `json:"batches"`
 	Risks     []string    `json:"risks,omitempty"`
-	Questions []Question  `json:"questions,omitempty"`
-	NoTests   bool        `json:"no_tests,omitempty"`
+	// Replaced are the pending batches a replan rewrote or dropped; nxy sets Title.
+	Replaced  []Replaced `json:"replaced,omitempty"`
+	Questions []Question `json:"questions,omitempty"`
+	NoTests   bool       `json:"no_tests,omitempty"`
 	// Suite is the full-suite command, used only when the affected tests cannot be worked out.
 	Suite string `json:"suite,omitempty"`
 	// D2 is the d2 source of the diagram of the change (optional).
@@ -54,6 +56,23 @@ type Plan struct {
 	// the plan is saved so the user sees what will run; RepoRunnersWarn is set when the file is invalid.
 	RepoRunners     []RepoRunner `json:"repo_runners,omitempty"`
 	RepoRunnersWarn string       `json:"repo_runners_warn,omitempty"`
+}
+
+// Batch finds the batch numbered n (plans may have gaps in N).
+func (p Plan) Batch(n int) (Batch, bool) {
+	for _, b := range p.Batches {
+		if b.N == n {
+			return b, true
+		}
+	}
+	return Batch{}, false
+}
+
+// Replaced is a pending batch of the old plan that the replan rewrote or dropped, with the reason.
+type Replaced struct {
+	N     int    `json:"n"`
+	Why   string `json:"why"`
+	Title string `json:"title,omitempty"`
 }
 
 // PlanRepo is one repo of a multi-repo plan. Path is relative to the session folder ("." is itself).

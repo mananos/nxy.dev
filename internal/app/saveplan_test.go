@@ -365,3 +365,118 @@ func TestPostToolPlannerAfterSaveRepeatsStep(t *testing.T) {
 		t.Errorf("phase = %s", st.feats[f.ID].State.Phase)
 	}
 }
+
+func replanBatch(n int, title string) domain.Batch {
+	return domain.Batch{
+		N: n, Title: title, Covers: []string{"R1"},
+		Change: []domain.Change{{At: "cmd/main.go:10", What: "change " + title}},
+		Test:   domain.BatchTest{Kind: domain.BatchTestNew, Name: "Test" + title, Accept: "go test ./cmd/"},
+		Risk:   domain.RiskLow,
+	}
+}
+
+// replanFeature is planning again with batches 1, 2 and 3 stored where only batch 2 is done.
+func replanFeature(t *testing.T, steps []domain.Step, batches ...domain.Batch) (Hooks, *memStore, domain.Feature) {
+	t.Helper()
+	h, st, f := extensionFeature(t)
+	f.Plan.Batches = batches
+	f.State = domain.State{Phase: domain.PhasePlanning, Batches: len(batches), Steps: steps}
+	f.ChangeNotes = []string{"cambio"}
+	f.ChangeNow = 1
+	f.Affected, f.Review, f.Docs = nil, nil, nil
+	st.feats[f.ID] = f
+	return h, st, f
+}
+
+func TestSavePlanReplan(t *testing.T) {
+	ctx := context.Background()
+	steps := []domain.Step{{N: 1}, {N: 2, Status: domain.StepAccepted}, {N: 3}}
+	stored := []domain.Batch{replanBatch(1, "one"), replanBatch(2, "two"), replanBatch(3, "three")}
+	submit := func(f domain.Feature, rep []domain.Replaced, bs ...domain.Batch) domain.Plan {
+		p := validPlan()
+		p.Batches = bs
+		p.Replaced = rep
+		return p
+	}
+
+	// a pending batch missing without a reason is refused
+	h, st, f := replanFeature(t, steps, stored...)
+	res, err := h.SavePlan(ctx, f.ID, planReader(t, submit(f, nil, replanBatch(1, "one"), replanBatch(2, "two"), replanBatch(4, "four"))))
+	if err != nil || len(res.Problems) == 0 {
+		t.Fatalf("missing pending: res = %+v err = %v", res, err)
+	}
+	if st.feats[f.ID].State.Phase != domain.PhasePlanning {
+		t.Fatalf("a refused plan moved the feature: %+v", st.feats[f.ID].State)
+	}
+
+	// replaced alone is enough; the done batch is found by N, not by position
+	rep := []domain.Replaced{{N: 3, Why: "ya no hace falta"}}
+	res, err = h.SavePlan(ctx, f.ID, planReader(t, submit(f, rep, replanBatch(1, "other"), replanBatch(2, "rewritten"))))
+	if err != nil || len(res.Problems) != 0 {
+		t.Fatalf("replaced alone: res = %+v err = %v", res, err)
+	}
+	g := st.feats[f.ID]
+	if len(g.Plan.Batches) != 2 || g.Plan.Batches[0].Title != "one" || g.Plan.Batches[1].Title != "two" {
+		t.Errorf("batches = %+v", g.Plan.Batches)
+	}
+	if len(g.Plan.Replaced) != 1 || g.Plan.Replaced[0].N != 3 || g.Plan.Replaced[0].Title != "three" {
+		t.Errorf("replaced = %+v", g.Plan.Replaced)
+	}
+	if g.State.Phase != domain.PhaseApproval {
+		t.Errorf("phase = %s", g.State.Phase)
+	}
+
+	// a new batch is numbered after the max and the plan is sorted by N
+	h, st, f = replanFeature(t, steps, stored...)
+	res, err = h.SavePlan(ctx, f.ID, planReader(t, submit(f, nil, replanBatch(1, "one"), replanBatch(2, "two"), replanBatch(3, "three"), replanBatch(4, "four"))))
+	if err != nil || len(res.Problems) != 0 {
+		t.Fatalf("new batch: res = %+v err = %v", res, err)
+	}
+	if bs := st.feats[f.ID].Plan.Batches; len(bs) != 4 || bs[3].N != 4 {
+		t.Errorf("batches = %+v", bs)
+	}
+
+	// a new batch below the max is refused
+	h, st, f = replanFeature(t, steps, replanBatch(1, "one"), replanBatch(2, "two"), replanBatch(4, "four"))
+	st.feats[f.ID] = func() domain.Feature {
+		x := st.feats[f.ID]
+		x.State.Steps = []domain.Step{{N: 1}, {N: 2, Status: domain.StepAccepted}, {N: 4}}
+		return x
+	}()
+	res, err = h.SavePlan(ctx, f.ID, planReader(t, submit(f, nil, replanBatch(1, "one"), replanBatch(2, "two"), replanBatch(3, "three"), replanBatch(4, "four"))))
+	if err != nil || len(res.Problems) == 0 {
+		t.Fatalf("new N below max: res = %+v err = %v", res, err)
+	}
+
+	// replaced must name a pending batch, with a reason, and not be reused
+	h, _, f = replanFeature(t, steps, stored...)
+	for name, r := range map[string][]domain.Replaced{
+		"done":   {{N: 2, Why: "x"}, {N: 3, Why: "x"}},
+		"no why": {{N: 3}},
+		"absent": {{N: 3, Why: "x"}, {N: 9, Why: "x"}},
+	} {
+		res, err = h.SavePlan(ctx, f.ID, planReader(t, submit(f, r, replanBatch(1, "one"), replanBatch(2, "two"))))
+		if err != nil || len(res.Problems) == 0 {
+			t.Errorf("replaced %s: res = %+v err = %v", name, res, err)
+		}
+	}
+	res, err = h.SavePlan(ctx, f.ID, planReader(t, submit(f, rep, replanBatch(1, "one"), replanBatch(2, "two"), replanBatch(3, "again"))))
+	if err != nil || len(res.Problems) == 0 {
+		t.Errorf("replaced N reused: res = %+v err = %v", res, err)
+	}
+
+	// without pending batches a new one is still required
+	h, _, f = replanFeature(t, []domain.Step{{N: 1, Status: domain.StepAccepted}}, replanBatch(1, "one"))
+	res, err = h.SavePlan(ctx, f.ID, planReader(t, submit(f, nil, replanBatch(1, "one"))))
+	if err != nil || len(res.Problems) == 0 {
+		t.Errorf("no pending, no new batch: res = %+v err = %v", res, err)
+	}
+
+	// replaced outside a replan is refused
+	h, st = flowHooks(false)
+	pf := startedFeature(t, h, "algo")
+	res, err = h.SavePlan(ctx, pf.ID, planReader(t, submit(pf, rep, replanBatch(1, "one"))))
+	if err != nil || len(res.Problems) == 0 {
+		t.Errorf("replaced in a first plan: res = %+v err = %v", res, err)
+	}
+}

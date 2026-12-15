@@ -21,8 +21,9 @@ type StatusView struct {
 	Decisions []string // decisions of the plan and the design
 	Repos     []string // "name → branch (checkout)" once the repos have a branch
 	Paused    bool
-	Route     string // "rápido (motivo)" or "completo (motivo)"; empty before the path is chosen
-	Risk      string // the risk items, or "ninguno"; empty until declared
+	Route     string   // "rápido (motivo)" or "completo (motivo)"; empty before the path is chosen
+	Risk      string   // the risk items, or "ninguno"; empty until declared
+	Queued    []string // /nxy:change texts waiting for the batches, in arrival order
 }
 
 // RepoLines is one line per repo of the feature that already has a branch: "name → branch (checkout)".
@@ -67,6 +68,7 @@ func (h Hooks) Status(ctx context.Context, dir string) (StatusView, error) {
 		Paused:    f.Paused,
 		Route:     routeLine(f),
 		Risk:      riskLine(f.Risk),
+		Queued:    append([]string(nil), f.QueuedChanges...),
 	}, nil
 }
 

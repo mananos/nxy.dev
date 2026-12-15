@@ -123,6 +123,13 @@ func instruction(f domain.Feature, note, exe string, stop bool) string {
 		s = "nxy: feature " + f.ID + " — " + design.Guide(f, exe)
 	case domain.DispatchPlanner:
 		s = fmt.Sprintf("nxy: feature %s — Next: Agent tool, subagent_type `nxy:planner`, prompt `feature %s`; nothing else, nxy writes its prompt.", f.ID, f.ID)
+		if f.ChangeNow > 0 {
+			word := "cambios"
+			if f.ChangeNow == 1 {
+				word = "cambio"
+			}
+			s = fmt.Sprintf("nxy: feature %s — First tell the user: \"nxy: replanificando con %d %s\". ", f.ID, f.ChangeNow, word) + strings.TrimPrefix(s, "nxy: feature "+f.ID+" — ")
+		}
 	case domain.AskQuestions:
 		s = "nxy: feature " + f.ID + " — " + checkpointAndAsk(askOf(f), stop)
 	case domain.AskClash:

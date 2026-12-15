@@ -43,7 +43,7 @@ Todo pasa en el chat: no hay pantalla ni teclas. Para elegir una opción, contes
 
 **Cambiar una decisión que elegiste por error.** Mientras la feature está en **Diseñando**, pedile a Claude en el chat («reabrí B1»): él lo hace con `nxy design reopen`, la decisión se borra y la bifurcación vuelve a quedar abierta y actual. Los números `D<n>` no se reusan: la próxima decisión que guardes sigue la cuenta. Después de cerrar el diseño ya no se reabre acá: usá **Cambiar** en la aprobación del plan.
 
-Los diagramas están escritos en d2. En el chat los ves como código d2; `nxy view engineer --json` los entrega como datos para quien los dibuje. `d2` sirve para validarlos y dibujarlos si lo instalaste (`/nxy:setup`, ver [Instalación](instalacion.md)). Si un diagrama tiene un error, nxy se lo devuelve a Claude para que lo corrija antes de guardarlo. Los cambios que pidas después de terminados los lotes se piden con `/nxy:change` (ver [Plan y lotes](plan-y-lotes.md)); mientras hay una feature activa, los subagentes ajenos a nxy no pueden escribir en el repo y el rechazo les indica ese camino.
+Los diagramas están escritos en d2. En el chat los ves como código d2; `nxy view engineer --json` los entrega como datos para quien los dibuje. `d2` sirve para validarlos y dibujarlos si lo instalaste (`/nxy:setup`, ver [Instalación](instalacion.md)). Si un diagrama tiene un error, nxy se lo devuelve a Claude para que lo corrija antes de guardarlo. Los cambios que pidas durante o después de los lotes se piden con `/nxy:change` (durante los lotes queda en cola) (ver [Plan y lotes](plan-y-lotes.md)); mientras hay una feature activa, los subagentes ajenos a nxy no pueden escribir en el repo y el rechazo les indica ese camino.
 
 ## Comandos y config
 

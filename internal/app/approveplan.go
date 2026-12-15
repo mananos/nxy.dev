@@ -294,7 +294,7 @@ func (h Hooks) answerApproval(ctx context.Context, f domain.Feature, answer stri
 	case plan.Approve:
 		// The branch question is built from git before the transition; with nothing to ask the first
 		// batch starts right away, from the HEAD of the folder.
-		extension := len(plan.DoneBatches(f)) > 0
+		extension := plan.Ran(f)
 		var offer *domain.BranchOffer
 		if !extension {
 			offer = h.branchOffer(ctx, f)
