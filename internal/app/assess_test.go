@@ -64,6 +64,30 @@ func TestAssessReview(t *testing.T) {
 		}
 	})
 
+	t.Run("small road affected run: undeclared risk is reviewed, risk none closes", func(t *testing.T) {
+		for _, c := range []struct {
+			name     string
+			risk     domain.RiskDecl
+			reviewed bool
+		}{
+			{"undeclared", domain.RiskDecl{}, true},
+			{"risk none", domain.RiskDecl{Declared: true}, false},
+		} {
+			h, st, _, id := affectedHooks(t, "", GraphResult{Status: GraphOK, Tests: []string{"pkg/a_test.go"}})
+			h.Trees = fakeTrees{markerTree{"go.mod": true, "pkg/a.go": true}}
+			f := st.feats[id]
+			f.State.Quick, f.Risk = true, c.risk
+			st.feats[id] = f
+			r, err := h.RunAffected(ctx, id)
+			if err != nil || r.Verdict != AffectedGreen {
+				t.Fatalf("%s: r = %+v err = %v", c.name, r, err)
+			}
+			if got := st.feats[id].State.Phase == domain.PhaseReviewing; got != c.reviewed {
+				t.Errorf("%s: phase = %s, want reviewed = %v", c.name, st.feats[id].State.Phase, c.reviewed)
+			}
+		}
+	})
+
 	t.Run("no active feature", func(t *testing.T) {
 		h, _ := flowHooks(false)
 		if _, err := h.AssessReview(ctx, "/p", ""); !errors.Is(err, ErrNoActiveFeature) {

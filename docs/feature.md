@@ -23,7 +23,7 @@ Son dos ejes independientes:
 
 | Cambio | Camino | Qué pasa al final |
 | --- | --- | --- |
-| Chico, sin riesgo | Rápido: el hilo principal edita directo, sin planner ni lotes | Corren los tests afectados una vez; sin review |
+| Chico, sin riesgo | Rápido: el hilo principal edita directo, sin planner ni lotes | Corren los tests afectados una vez; sin review, salvo que la evaluación dé completa (p. ej. un `.md` operativo como un prompt en `agents/`, ver [Review](review.md)) |
 | Chico, con riesgo | Rápido | Review independiente (lentes; con los ítems 1 y 2, también refuter) |
 | Chico y puramente visual (CSS, layout, estilos) | Rápido | Sin review: el cierre te avisa que ningún test lo cubre y te pide que lo mires |
 | Grande, sin riesgo | Completo: planner, aprobación, lotes con test | Review rápida |

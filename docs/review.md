@@ -46,9 +46,11 @@ Falla cerrado: pasa a review completa cuando
 
 - el implementer no declaró riesgo (`risk_undeclared`);
 - un archivo del cambio no se pudo leer;
-- no hay diff;
+- no hay diff (`diff_unavailable`): sólo cuando la feature tiene una base registrada y git no puede dar el diff; sin base, nxy usa las rutas del plan como en 2.8 y no sube por esto;
 - el archivo es binario o está vacío;
 - hay un `.md` en rutas operativas (agents, commands, prompts, lenses, hooks, internal, cmd…): `active_doc`.
+
+En el camino rápido, `Risk: none` cierra sin review sólo si la evaluación también da quick. Si da completa (por ejemplo, tocaste un prompt en `agents/` o quedó un archivo vacío), hay review aunque hayas declarado `Risk: none`; y si no se declaró el riesgo, también.
 
 ### Los hallazgos
 
