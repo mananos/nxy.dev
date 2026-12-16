@@ -89,6 +89,28 @@ func (h Hooks) RunBatchCheck(ctx context.Context, featureID string, kind RunKind
 	}
 	edits := pr.Edits
 
+	var missing string
+	if h.Probe != nil {
+		var ms []string
+		for _, m := range h.Probe.Missing(ctx, batchDir(f, n), command) {
+			ms = append(ms, m.String())
+		}
+		missing = strings.Join(ms, "; ")
+	}
+	if missing != pr.Missing {
+		if _, _, err := h.mutate(ctx, featureID, func(f *domain.Feature) bool {
+			p := f.ProofOf(n)
+			p.Missing = missing
+			f.SetProof(p)
+			return true
+		}); err != nil {
+			return BatchRun{}, err
+		}
+	}
+	if missing != "" {
+		return BatchRun{Refused: missing}, nil
+	}
+
 	res, err := h.Shell.Run(ctx, batchDir(f, n), command)
 	if err != nil {
 		return BatchRun{}, fmt.Errorf("run Accept: %w", err)

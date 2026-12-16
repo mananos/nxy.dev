@@ -82,5 +82,6 @@ type Event struct {
 	Small        bool          // RouteChosen: the small road (false = the large one)
 	NoReview     bool          // Green of the affected tests: no risk declared, a small change closes without review
 	Queued       int           // queued /nxy:change texts of the feature, set by the app on every event
+	Missing      bool          // Red of a batch: a command of the Accept is missing, the batch blocks without a retry
 	At           int64         // epoch ms the event happened; 0 = do not stamp the times of the steps
 }

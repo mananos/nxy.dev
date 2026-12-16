@@ -70,6 +70,9 @@ func (h Hooks) SavePlan(ctx context.Context, featureID string, r io.Reader) (Sav
 		return SaveResult{Problems: probs}, nil
 	}
 	tagBatchRepos(&p, names)
+	if probs := h.checkAccepts(ctx, f, p, rs, replan); len(probs) > 0 {
+		return SaveResult{Problems: probs}, nil
+	}
 	if f.Mode == domain.ModeEngineer {
 		d := f.Design
 		if d == nil {
@@ -322,4 +325,37 @@ func (h Hooks) SaveGaps(ctx context.Context, featureID string, r io.Reader) (Des
 
 func notPlanning(f domain.Feature) error {
 	return fmt.Errorf("feature %s is not planning (state %s); next step %s", f.ID, f.State.Phase, f.Next.Label())
+}
+
+// checkAccepts probes the executables of the Accept of every batch not done, in the folder of its repo.
+func (h Hooks) checkAccepts(ctx context.Context, f domain.Feature, p domain.Plan, rs []planRepo, replan bool) []plan.Problem {
+	if h.Probe == nil {
+		return nil
+	}
+	done := map[int]bool{}
+	if replan {
+		for _, b := range plan.DoneBatches(f) {
+			done[b.N] = true
+		}
+	}
+	var probs []plan.Problem
+	for _, b := range p.Batches {
+		if done[b.N] || strings.TrimSpace(b.Test.Accept) == "" {
+			continue
+		}
+		dir := f.ProjectDir
+		for _, r := range rs {
+			if r.Name == b.Repo {
+				dir = r.Root
+			}
+		}
+		var ms []string
+		for _, m := range h.Probe.Missing(ctx, dir, b.Test.Accept) {
+			ms = append(ms, m.String())
+		}
+		if len(ms) > 0 {
+			probs = append(probs, plan.Problem{Where: fmt.Sprintf("batch %d test.accept", b.N), Msg: strings.Join(ms, "; ")})
+		}
+	}
+	return probs
 }

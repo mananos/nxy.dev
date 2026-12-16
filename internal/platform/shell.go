@@ -31,6 +31,14 @@ func ShellArgv(goos string, lookPath func(string) (string, error), command strin
 	return []string{"sh", "-c", command}, ""
 }
 
+// ShellKind is "sh" or "cmd": the shell ShellArgv picks for the same inputs.
+func ShellKind(goos string, lookPath func(string) (string, error)) string {
+	if _, cmdLine := ShellArgv(goos, lookPath, ""); cmdLine != "" {
+		return "cmd"
+	}
+	return "sh"
+}
+
 // RunShell runs command in dir through the system shell and returns its exit
 // code and the last keep bytes of stdout+stderr combined. A non-zero exit is not
 // an error: err is only for a shell that cannot start or an expired ctx.

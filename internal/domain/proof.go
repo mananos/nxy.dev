@@ -50,4 +50,19 @@ type Proof struct {
 	CodeFirst []string `json:"code_first,omitempty"`
 	// Failure is why the last verdict was red, with the tail, for the retry prompt.
 	Failure string `json:"failure,omitempty"`
+	// Missing is the last thing the probe found missing before a red or green; it is neither.
+	Missing string `json:"missing,omitempty"`
+}
+
+// Miss is a command that is not available; Alt is a known variant that is.
+type Miss struct {
+	Cmd string
+	Alt string
+}
+
+func (m Miss) String() string {
+	if m.Alt == "" {
+		return "falta " + m.Cmd
+	}
+	return "falta " + m.Cmd + "; hay " + m.Alt
 }

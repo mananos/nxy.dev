@@ -84,6 +84,8 @@ Los estados que muestran `nxy status`: **Trabajando** (un agente hace su parte),
 
 Si un `Accept:` de un lote falla en Windows con algo como `test -f …`: el planner escribe esos comandos para `sh`; sin `sh` en el PATH se usa `cmd`, donde ese comando no existe. Lo ves como una falla con la salida, no escondida. Usá Git Bash (con `sh` en el PATH) o pedí cambiar el `Accept:` del plan.
 
+`falta X; hay Y` (con `red`/`green` o al guardar el plan): el comando del `Accept:` no existe en tu máquina y `Y` es la variante que sí. El lote queda bloqueado y se te pregunta qué hacer; ver [Plan y lotes](plan-y-lotes.md).
+
 ## Memoria y notas
 
 Más en [Memoria](memoria.md).

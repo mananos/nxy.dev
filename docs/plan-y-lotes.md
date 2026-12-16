@@ -50,6 +50,8 @@ Para cada lote el implementer corre dos comandos que ejecutan el `Accept:` por �
 
 Un lote que sólo se prueba a mano (sin `Accept:`) no pide nada. Si el lote queda en rojo, nxy lo reintenta una vez solo.
 
+**Comandos faltantes.** nxy prueba el ejecutable (y el subcomando, en plugins como `docker compose`) de cada `Accept:` al guardar el plan y otra vez antes de cada `red` y `green`, en el mismo shell donde corre el Accept. Si falta algo ves `falta X; hay Y` (`hay Y` sólo si existe una variante conocida) y el Accept no se corre ni se registra. En el plan, se rechaza para que el planner lo corrija. En un `red` o `green`, el lote queda bloqueado sin reintento automático y nxy te pregunta: usar la variante conocida (la primera), instalar lo que falta y Reintentar, o pasar el criterio a manual con `nxy change`.
+
 ### Lotes en paralelo
 
 Un repo va de a un lote por vez. Con dos o más repos, un lote cuyas dependencias ya están hechas corre en paralelo con los lotes de otros repos; un lote sin `Depende de:` espera al anterior. Por eso el contrato (lo que comparten los repos) va primero, en su propio lote, y el de cada repo depende de él.

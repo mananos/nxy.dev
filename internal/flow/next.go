@@ -295,16 +295,21 @@ var (
 	launched  = mark(func(st *domain.Step) { st.Launched = true })
 	greenMark = mark(func(st *domain.Step) { st.Status = domain.StepGreen })
 	// batchRed: the first red retries the batch; a second one (counted per batch) fails it.
-	batchRed = mark(func(st *domain.Step) {
-		if st.Attempt == 0 {
+	retryBatch  = mark(func(st *domain.Step) { st.Status, st.Attempt, st.Launched = domain.StepRunning, 0, false })
+	acceptBatch = mark(func(st *domain.Step) { st.Status = domain.StepAccepted })
+)
+
+// batchRed: the first red retries the batch; a second one (counted per batch) fails it. A red from
+// a missing command fails it at once: another attempt would hit the same wall.
+func batchRed(s state, ev Event) (state, []action) {
+	return mark(func(st *domain.Step) {
+		if st.Attempt == 0 && !ev.Missing {
 			st.Status, st.Attempt, st.Launched = domain.StepRunning, 1, false
 			return
 		}
 		st.Status = domain.StepFailed
-	})
-	retryBatch  = mark(func(st *domain.Step) { st.Status, st.Attempt, st.Launched = domain.StepRunning, 0, false })
-	acceptBatch = mark(func(st *domain.Step) { st.Status = domain.StepAccepted })
-)
+	})(s, ev)
+}
 
 // batchGreen: the proof is green. With batches.pause on, the batches that follow wait for the answer.
 func batchGreen(s state, ev Event) (state, []action) {

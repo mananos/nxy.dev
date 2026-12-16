@@ -88,9 +88,14 @@ func batchReturnedN(f *domain.Feature, n int) []flow.Event {
 		pr := p
 		ok, why = plan.Verdict(plan.NeedOf(*f.Plan, n), &pr, n)
 	}
-	if ok {
+	missing := !ok && p.Missing != ""
+	switch {
+	case ok:
 		p.Failure = ""
-	} else {
+	case missing:
+		p.Failure = p.Missing + "\n\nEl lote queda bloqueado. Opciones: usar la variante conocida (la primera, si hay), " +
+			"instalar lo que falta y Reintentar, o pasar el criterio a manual con nxy change."
+	default:
 		p.Failure = why
 	}
 	f.SetProof(p)
@@ -98,7 +103,7 @@ func batchReturnedN(f *domain.Feature, n int) []flow.Event {
 	if ok {
 		kind = flow.Green
 	}
-	return []flow.Event{{Kind: flow.BatchReturned, Batch: n}, {Kind: kind, Batch: n}}
+	return []flow.Event{{Kind: flow.BatchReturned, Batch: n}, {Kind: kind, Batch: n, Missing: missing}}
 }
 
 // batchOfPrompt is the batch number an implementer prompt names ("feature X batch 2"); 0 if none.

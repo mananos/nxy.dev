@@ -68,6 +68,7 @@ internal/
   store/sqlite/          # la base ~/.nxy/nxy.db y sus migraciones
   platform/              # archivos, git, config, rutas, shell
   tools/                 # rtk, rg, codegraph, d2
+  probe/                 # prueba que los comandos de un Accept existan en el shell que lo corre
   views/                 # las pantallas como datos, para quien las dibuje
   jscompat/              # semántica de JavaScript que el código portado de la 1.x necesita
   runner/ update/        # reservados para correr procesos y actualizar el binario

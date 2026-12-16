@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/app"
 )
@@ -40,6 +41,9 @@ func runBatch(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	switch {
 	case res.Refused != "":
 		fmt.Fprintf(stdout, "%s not recorded: %s\n", kind, res.Refused)
+		if strings.HasPrefix(res.Refused, "falta ") {
+			fmt.Fprintln(stdout, "the batch is blocked: the user decides (use the known variant, install and retry, or make the criterion manual)")
+		}
 		return 1
 	case kind == app.RunRed:
 		if res.Warn != "" {
