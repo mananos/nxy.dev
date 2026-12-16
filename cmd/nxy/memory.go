@@ -34,7 +34,7 @@ func openMemory(ctx context.Context) (app.Memory, *sqlite.Store, error) {
 	if err != nil {
 		return app.Memory{}, nil, err
 	}
-	return app.Memory{Store: s, Repos: repoKeys{}, FoldCase: runtime.GOOS == "windows"}, s, nil
+	return app.Memory{Store: s, Repos: repoKeys{}, FoldCase: runtime.GOOS == "windows", NoteBranches: noteBranches{}}, s, nil
 }
 
 // memArgs reads the flags of mem and note. The bool flags are taken out first so that a bare
@@ -469,8 +469,8 @@ func runNote(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int
 				folder = row.Folder
 			}
 		}
-		branch, base, fork := platform.NoteBranchOf(ctx, folder)
-		n, err := m.NoteSave(ctx, folder, strings.Join(pos, " "), string(body), optVal(opts, "id"), optVal(opts, "feature"), session, branch, base, fork)
+		branch, base, fork, onBase := platform.NoteBranchOf(ctx, folder)
+		n, err := m.NoteSave(ctx, folder, strings.Join(pos, " "), string(body), optVal(opts, "id"), optVal(opts, "feature"), session, branch, base, fork, onBase)
 		if err == nil && session != "" {
 			_ = st.ChainNote(ctx, session, n.Short)
 		}

@@ -157,4 +157,8 @@ type Note struct {
 	Branch string `json:"branch,omitempty"`
 	Base   string `json:"base,omitempty"`
 	Fork   string `json:"fork,omitempty"`
+	// OnBase is never stored nor exported: the save was made on the base branch.
+	OnBase bool `json:"-"`
+	// Gone is never stored nor exported: its branch is merged or no longer exists.
+	Gone bool `json:"-"`
 }

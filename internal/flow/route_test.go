@@ -8,6 +8,17 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 )
 
+func TestAdoptedGoesToTheAffectedTests(t *testing.T) {
+	a, as := feed(t, st{}, Event{Kind: Adopted})
+	if a.Phase != domain.PhaseAffected || !a.Quick || !reflect.DeepEqual(as, acs(domain.RunAffected)) {
+		t.Fatalf("adopted: %+v %+v", a, as)
+	}
+	// a feature that already started does not adopt anything
+	if _, _, err := Next(st{Phase: domain.PhaseQuick, Quick: true}, Event{Kind: Adopted}); !errors.Is(err, ErrOutOfOrder) {
+		t.Errorf("adopted in the quick phase: %v", err)
+	}
+}
+
 func TestRouteFlow(t *testing.T) {
 	// a request picks the road first; /nxy:engineer never does
 	s, as := feed(t, st{}, Event{Kind: Requested})

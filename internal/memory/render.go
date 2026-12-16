@@ -252,7 +252,11 @@ func RenderNotes(notes []Note, now time.Time) string {
 	}
 	var b strings.Builder
 	for _, n := range notes {
-		fmt.Fprintf(&b, "%s · %s · %s\n", n.Short, oneLine(n.Title), age(now, n.UpdatedAt))
+		mark := ""
+		if n.Gone {
+			mark = " · rama mergeada o borrada"
+		}
+		fmt.Fprintf(&b, "%s · %s · %s%s\n", n.Short, oneLine(n.Title), age(now, n.UpdatedAt), mark)
 	}
 	return b.String()
 }

@@ -21,6 +21,8 @@ type Memory struct {
 	Clock Clock
 	// FoldCase compares note folders ignoring case (Windows).
 	FoldCase bool
+	// NoteBranches marks the notes whose branch is gone or merged; nil marks none.
+	NoteBranches NoteBranches
 }
 
 func (m Memory) now() time.Time {
@@ -175,10 +177,10 @@ func (m Memory) ImportApply(ctx context.Context, d memory.Diff) error {
 
 // NoteSave stores a temporary note in cwd's folder; with id (N2 or ULID) it updates that note.
 // branch, base and fork tie it to the git branch it was saved on (all empty on the base).
-func (m Memory) NoteSave(ctx context.Context, cwd, title, body, id, feature, session, branch, base, fork string) (memory.Note, error) {
+func (m Memory) NoteSave(ctx context.Context, cwd, title, body, id, feature, session, branch, base, fork string, onBase bool) (memory.Note, error) {
 	return m.Store.SaveNote(ctx, memory.Note{
 		Meta: memory.Meta{ID: id}, Folder: cwd, Title: strings.TrimSpace(title), Body: body, FeatureID: feature, Session: session,
-		Branch: branch, Base: base, Fork: fork,
+		Branch: branch, Base: base, Fork: fork, OnBase: onBase,
 	})
 }
 
@@ -188,7 +190,11 @@ func (m Memory) NoteList(ctx context.Context, cwd string, all bool) ([]memory.No
 	if all {
 		folder = ""
 	}
-	return m.Store.Notes(ctx, folder, m.FoldCase, m.now())
+	notes, err := m.Store.Notes(ctx, folder, m.FoldCase, m.now())
+	if err != nil {
+		return nil, err
+	}
+	return markGoneNotes(ctx, m.NoteBranches, notes), nil
 }
 
 // NoteDone deletes a note.

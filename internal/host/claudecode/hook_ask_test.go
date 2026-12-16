@@ -96,6 +96,17 @@ func TestDecodeStopHookActive(t *testing.T) {
 	}
 }
 
+func TestEncodePreToolDenyCarriesTheAskUserInput(t *testing.T) {
+	ask := &app.AskSpec{Question: "¿Arreglo chico?", Header: "Código", Options: []app.AskOption{{Label: "Arreglo chico", Description: "d"}, {Label: "Abrir una feature", Description: "e"}}}
+	m := encode(t, app.HookEvent{Name: "PreToolUse", Tool: "Edit"}, app.HookResponse{Deny: "nxy: no feature is active", Ask: ask})
+	out, _ := m["hookSpecificOutput"].(map[string]any)
+	reason, _ := out["permissionDecisionReason"].(string)
+	if out["permissionDecision"] != "deny" || !strings.HasPrefix(reason, "nxy: no feature is active") ||
+		!strings.Contains(reason, "AskUserQuestion") || !strings.Contains(reason, `"question":"¿Arreglo chico?"`) || !strings.Contains(reason, "Abrir una feature") {
+		t.Errorf("out = %v", m)
+	}
+}
+
 func TestEncodeStopAskIsADecisionBlock(t *testing.T) {
 	ask := &app.AskSpec{Question: "¿Qué reglas?", Header: "Reglas", MultiSelect: true, Options: []app.AskOption{{Label: "B1 x", Description: "d"}, {Label: "B2 y", Description: "d"}}}
 	m := encode(t, app.HookEvent{Name: "Stop"}, app.HookResponse{Ask: ask})

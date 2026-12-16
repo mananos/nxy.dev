@@ -104,6 +104,11 @@ func (h Hooks) preToolAskUser(ctx context.Context, ev HookEvent) HookResponse {
 	if !ev.InputHasAnswers {
 		return HookResponse{}
 	}
+	for _, q := range ev.Questions {
+		if q == WriteGrantQuestion || isAdoptQuestion(q) {
+			return HookResponse{Deny: "nxy questions are answered by the user, not pre-filled"}
+		}
+	}
 	f, ok := h.activeFeature(ctx, ev)
 	if !ok {
 		return HookResponse{}
@@ -128,6 +133,12 @@ func (h Hooks) postToolAskUser(ctx context.Context, ev HookEvent) HookResponse {
 		return r
 	}
 	if r, ok := h.answerBootstrap(ctx, ev); ok {
+		return r
+	}
+	if r, ok := h.answerWriteGrant(ctx, ev); ok {
+		return r
+	}
+	if r, ok := h.answerAdopt(ctx, ev); ok {
 		return r
 	}
 	f, ok := h.activeFeature(ctx, ev)

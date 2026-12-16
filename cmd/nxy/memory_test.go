@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/store/sqlite"
 )
@@ -189,6 +191,128 @@ func TestNoteSaveSessionUsesTheSessionFolderAndChains(t *testing.T) {
 	defer st.Close()
 	if s, ok, err := st.Session(ctx, "s1"); err != nil || !ok || s.NoteID != "N1" {
 		t.Errorf("session = %+v ok=%v err=%v", s, ok, err)
+	}
+}
+
+func TestNoteUpdateFromBaseDropsTheBranch(t *testing.T) {
+	isolate(t)
+	d := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Dir = d
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("checkout", "-q", "-b", "feat")
+	mustCLI(t, "uno", "note", "save", "wip", "--cwd", d)
+	if err := os.WriteFile(filepath.Join(d, "f.txt"), []byte("f"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "feat work")
+	git("checkout", "-q", "main")
+	git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+	branchOf := func() string {
+		t.Helper()
+		_, st, err := openMemory(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		ns, err := st.Notes(context.Background(), "", false, time.Now())
+		if err != nil || len(ns) != 1 {
+			t.Fatalf("notes %v %v", ns, err)
+		}
+		return ns[0].Branch
+	}
+	if got := branchOf(); got != "feat" {
+		t.Fatalf("before the update: branch %q", got)
+	}
+	mustCLI(t, "dos", "note", "save", "wip", "--id", "N1", "--cwd", d)
+	if got := branchOf(); got != "" {
+		t.Fatalf("after updating from the base: branch %q", got)
+	}
+}
+
+func TestNoteUpdateWithBrokenGitKeepsTheBranch(t *testing.T) {
+	isolate(t)
+	d := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Dir = d
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("checkout", "-q", "-b", "feat")
+	mustCLI(t, "uno", "note", "save", "wip", "--cwd", d)
+	if err := os.WriteFile(filepath.Join(d, ".git", "refs", "heads", "main"), []byte("garbage\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustCLI(t, "dos", "note", "save", "wip2", "--id", "N1", "--cwd", d)
+	_, st, err := openMemory(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ns, err := st.Notes(context.Background(), "", false, time.Now())
+	if err != nil || len(ns) != 1 {
+		t.Fatalf("notes %v %v", ns, err)
+	}
+	if ns[0].Branch != "feat" {
+		t.Fatalf("branch %q, want feat", ns[0].Branch)
+	}
+	if !strings.Contains(ns[0].Body, "dos") {
+		t.Fatalf("body not updated: %q", ns[0].Body)
+	}
+}
+
+func TestNoteListShowsMergedBranchNoteMarkedAndLast(t *testing.T) {
+	isolate(t)
+	d := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Dir = d
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("checkout", "-q", "-b", "feat")
+	mustCLI(t, "uno", "note", "save", "enrama", "--cwd", d)
+	if err := os.WriteFile(filepath.Join(d, "f.txt"), []byte("f"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "feat work")
+	git("checkout", "-q", "main")
+	git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+	mustCLI(t, "dos", "note", "save", "enbase", "--cwd", d)
+	list := mustCLI(t, "", "note", "list", "--cwd", d)
+	lines := strings.Split(strings.TrimSpace(list), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "enbase") || !strings.Contains(lines[1], "enrama") || !strings.Contains(lines[1], "mergeada") || strings.Contains(lines[0], "mergeada") {
+		t.Fatalf("list = %q", list)
 	}
 }
 

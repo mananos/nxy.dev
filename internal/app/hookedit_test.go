@@ -96,7 +96,7 @@ func TestForeignSubagentWriteDenied(t *testing.T) {
 			ev := HookEvent{Name: "PreToolUse", Tool: tool, FilePath: filepath.Join(root, "a.go"), AgentID: "agent-1",
 				AgentType: agentType, ProjectDir: root, Cwd: root}
 			r := h.Handle(context.Background(), ev)
-			if r.Deny == "" || !strings.Contains(r.Deny, "/nxy:change") {
+			if r.Deny == "" || !strings.Contains(r.Deny, "Cambiar") || !strings.Contains(r.Deny, "do not write code") {
 				t.Errorf("%s %q inside: deny = %q", tool, agentType, r.Deny)
 			}
 			ev.FilePath = filepath.Join(outside, "x.go")
@@ -114,7 +114,7 @@ func TestForeignSubagentWriteDenied(t *testing.T) {
 		h, st := flowHooks(false)
 		seed(t, h, st, root, approvalState, approvalNext)
 		r := h.Handle(context.Background(), shell("echo x > "+filepath.ToSlash(filepath.Join(root, "a.go")), "general-purpose"))
-		if r.Deny == "" || !strings.Contains(r.Deny, "/nxy:change") {
+		if r.Deny == "" || !strings.Contains(r.Deny, "Cambiar") || !strings.Contains(r.Deny, "do not write code") {
 			t.Errorf("deny = %q", r.Deny)
 		}
 	})
@@ -146,7 +146,7 @@ func TestForeignSubagentWriteDenied(t *testing.T) {
 		h, st := flowHooks(false)
 		seed(t, h, st, root, approvalState, approvalNext)
 		ev := HookEvent{Name: "PreToolUse", Tool: "Write", FilePath: filepath.Join(root, "a.go"), ProjectDir: root, Cwd: root}
-		if r := h.Handle(context.Background(), ev); !strings.Contains(r.Deny, "/nxy:change") {
+		if r := h.Handle(context.Background(), ev); !strings.Contains(r.Deny, "Cambiar") {
 			t.Errorf("deny = %q", r.Deny)
 		}
 	})

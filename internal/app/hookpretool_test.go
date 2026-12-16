@@ -171,7 +171,7 @@ func TestPreToolBashShellWrites(t *testing.T) {
 		id := seed(t, h, st, root, runningState, runningNext)
 		return h, st, id
 	}
-	deny := []string{"echo x > f", "sed -i s/a/b/ src/a.go", "cd sub && echo x >> f", "tee out.txt", "cp a b"}
+	deny := []string{"echo x > f", "sed -i s/a/b/ src/a.go", "cd sub && echo x >> f", "tee out.txt", "cp a b", "echo x > .git/note", "echo x > .nxy/note"}
 	for _, c := range deny {
 		h, _, _ := withFeature()
 		r := h.Handle(context.Background(), bash(c, "", ""))
@@ -179,7 +179,7 @@ func TestPreToolBashShellWrites(t *testing.T) {
 			t.Errorf("%q: deny = %q", c, r.Deny)
 		}
 	}
-	allow := []string{"echo x > " + filepath.ToSlash(filepath.Join(outside, "f")), "echo x > .git/note", "echo x > .nxy/note", "ls", "echo x > /dev/null", "git status 2>&1"}
+	allow := []string{"echo x > " + filepath.ToSlash(filepath.Join(outside, "f")), "ls", "echo x > /dev/null", "git status 2>&1"}
 	for _, c := range allow {
 		h, _, _ := withFeature()
 		if r := h.Handle(context.Background(), bash(c, "", "")); r.Deny != "" {

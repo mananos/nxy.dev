@@ -34,6 +34,7 @@ const (
 	Relaunch        EventKind = "relaunch" // a new process: the launched implementers were lost
 	RouteChosen     EventKind = "route_chosen"
 	QuickDone       EventKind = "quick_done" // the main thread finished editing a small change
+	Adopted         EventKind = "adopted"    // the user agreed to review the uncommitted changes as a small change
 
 	DocsChecked        EventKind = "docs_checked"
 	DocsAnswered       EventKind = "docs_answered"
@@ -48,7 +49,7 @@ var Kinds = []EventKind{
 	ReviewDone, RefuterDone, Chosen, FixesReturned, Stop,
 	DesignClosed, GapsFound, ToEngineer, DocsChecked, DocsAnswered, DocumenterReturned,
 	RulesAnswered, ClashAnswered, BranchReady,
-	Launched, Relaunch, RouteChosen, QuickDone,
+	Launched, Relaunch, RouteChosen, QuickDone, Adopted,
 }
 
 // Decision is what the user picks after a step failed.

@@ -36,6 +36,8 @@ func (h Hooks) preToolEdit(ctx context.Context, ev HookEvent) HookResponse {
 				reason := "feature"
 				if f, ok := h.activeFeature(ctx, ev); ok && quickPath(f) {
 					reason = "quick"
+				} else if ok && resp.Deny == "" {
+					reason = "ignored"
 				}
 				h.recordEdit(ev, resp.Deny == "", reason)
 			}
@@ -100,14 +102,15 @@ func (h Hooks) writeGateWith(ctx context.Context, ev HookEvent, tool, file strin
 	inside := within(normPath(ev.ProjectDir, ""), normPath(file, ev.Cwd))
 	isCode := inside && gate.IsCodeFile(file, h.codeExtensions(ev.ProjectDir))
 	escape := false
-	if isCode {
+	granted := isCode && h.writeGranted(ctx, ev)
+	if isCode && !granted {
 		if spent != nil && *spent {
 			escape = true
 		} else if escape = h.Gate.Consume(ev.ProjectDir, GateEscapeEdit); escape && spent != nil {
 			*spent = true
 		}
 	}
-	d := gate.DecideWrite(gate.WriteInput{InsideRepo: inside, IsCode: isCode, EscapeActive: escape}, cfg)
+	d := gate.DecideWrite(gate.WriteInput{InsideRepo: inside, IsCode: isCode, EscapeActive: escape, Granted: granted}, cfg)
 	if inside {
 		h.Gate.Record(ev.ProjectDir, GateRecord{
 			Ts: h.now().UnixMilli(), Tool: tool, Allow: d.Allow, Reason: d.Reason,
@@ -117,7 +120,7 @@ func (h Hooks) writeGateWith(ctx context.Context, ev HookEvent, tool, file strin
 	if d.Allow {
 		return HookResponse{}
 	}
-	return HookResponse{Deny: gate.WriteGateMessage(tool, file)}
+	return HookResponse{Deny: gate.WriteGateMessage(tool, file), Ask: h.writeAsk(ev)}
 }
 
 func (h Hooks) preToolEditFeature(ctx context.Context, ev HookEvent) (HookResponse, bool) {
@@ -139,7 +142,7 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 	target := normPath(ev.FilePath, ev.Cwd)
 	if foreignAgent(ev) {
 		if inFeatureRoots(f, target) {
-			return HookResponse{Deny: mainThreadWriteDeny(f)}
+			return HookResponse{Deny: featureDeny(f, false)}
 		}
 		return HookResponse{}
 	}
@@ -177,7 +180,10 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 	if quickPath(f) {
 		return HookResponse{}
 	}
-	return HookResponse{Deny: mainThreadWriteDeny(f)}
+	if h.mainMayWrite(ctx, ev, []string{ev.FilePath}) {
+		return HookResponse{}
+	}
+	return HookResponse{Deny: featureDeny(f, true)}
 }
 
 // quickPath is true while the main thread edits the feature itself: the quick path's one phase.
@@ -462,15 +468,6 @@ func changePath(at string) string {
 		}
 	}
 	return at
-}
-
-func mainThreadWriteDeny(f domain.Feature) string {
-	next := nextSituation(f)
-	if f.Next.MainThread() && f.Next.Label() != "" {
-		next = "next step " + next
-	}
-	return "nxy: feature " + f.ID + " is in progress — the main thread and its subagents do not write code; " +
-		next + ". For extra changes ask the user to type /nxy:change <what to change>. To end the feature: `nxy feature stop`"
 }
 
 // normPath makes p absolute against cwd, with forward slashes, cleaned and (on Windows)

@@ -369,41 +369,46 @@ func GitExcludeLocal(ctx context.Context, dir, pattern string) error {
 }
 
 // NoteBranchOf is the branch dir is on, the base it forks from and the merge-base of both, so a
-// note can be dropped once the branch is merged. Empty on the base branch, detached or outside a repo.
-func NoteBranchOf(ctx context.Context, dir string) (branch, base, fork string) {
+// note can be marked once the branch is merged. Empty on the base branch, detached or outside a repo.
+// onBase is true only when the current branch was read and is the base git named.
+func NoteBranchOf(ctx context.Context, dir string) (branch, base, fork string, onBase bool) {
 	branch = CurrentBranch(ctx, dir)
 	if branch == "" {
-		return "", "", ""
+		return "", "", "", false
 	}
-	base = noteBase(ctx, dir)
-	if base == "" || base == branch {
-		return "", "", ""
+	base, named := noteBase(ctx, dir)
+	if base == "" {
+		return "", "", "", false
+	}
+	if base == branch {
+		return "", "", "", named
 	}
 	for _, ref := range []string{base, "origin/" + base} {
 		if out, err := gitOut(ctx, dir, "merge-base", branch, ref); err == nil {
 			if fork = strings.TrimSpace(out); fork != "" {
-				return branch, base, fork
+				return branch, base, fork, false
 			}
 		}
 	}
-	return "", "", ""
+	return "", "", "", false
 }
 
 // noteBase is the branch a note's branch is measured against: origin's HEAD, else main or master,
-// else the repo's default (which is the checked-out branch when nothing else is known).
-func noteBase(ctx context.Context, dir string) string {
+// else the repo's default (which is the checked-out branch when nothing else is known). named is
+// true when git named the base, false for that fallback.
+func noteBase(ctx context.Context, dir string) (base string, named bool) {
 	if out, err := gitOut(ctx, dir, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"); err == nil {
 		if b := strings.TrimPrefix(strings.TrimSpace(out), "origin/"); b != "" {
-			return b
+			return b, true
 		}
 	}
 	for _, b := range []string{"main", "master"} {
 		if _, err := gitOut(ctx, dir, "rev-parse", "--verify", "-q", "refs/heads/"+b); err == nil {
-			return b
+			return b, true
 		}
 	}
 	_, def := RepoBranches(ctx, dir)
-	return def
+	return def, false
 }
 
 // NoteBranchGone is true when a note's branch no longer exists in the repo of dir, or its tip moved

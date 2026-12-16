@@ -39,17 +39,15 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 	nf, _, err := h.advanceSteps(ctx, f.ID, func(x *domain.Feature) ([]flow.Event, error) {
 		queueDeny = ""
 		ev := flow.Event{Kind: flow.ChangeRequested, HasNote: true}
-		p := x.State.Phase
-		switch {
-		case flow.AfterBatches(p):
+		switch changeMode(*x) {
+		case changeApply:
 			x.ChangeNotes = append(append([]string(nil), x.ChangeNotes...), text)
 			return []flow.Event{ev}, nil
-		case p == domain.PhaseRunningBatch && len(liveSteps(x.State)) > 0,
-			p == domain.PhasePlanning && len(x.State.Steps) > 0 && plan.Ran(*x):
+		case changeQueue:
 			x.QueuedChanges = append(append([]string(nil), x.QueuedChanges...), text)
 			queueDeny = queuedAviso(*x, text)
 			return nil, errSkipEvent
-		case p == domain.PhaseBatchFailed, p == domain.PhaseBatchPause:
+		case changeQueueReplan:
 			x.QueuedChanges = append(append([]string(nil), x.QueuedChanges...), text)
 			return []flow.Event{ev}, nil
 		}
@@ -69,6 +67,41 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 }
 
 var errOutOfPhase = errors.New("change out of phase")
+
+// changeQueues is true when /nxy:change waits in the queue: batches running, or a replan over a plan
+// that already ran.
+func changeQueues(x domain.Feature) bool {
+	p := x.State.Phase
+	return (p == domain.PhaseRunningBatch && len(liveSteps(x.State)) > 0) ||
+		(p == domain.PhasePlanning && len(x.State.Steps) > 0 && plan.Ran(x))
+}
+
+// changeAccepted is true in the states where /nxy:change is taken (applied or queued).
+func changeAccepted(x domain.Feature) bool { return changeMode(x) != changeRefuse }
+
+type changeKind int
+
+const (
+	changeRefuse changeKind = iota
+	changeApply
+	changeQueue
+	changeQueueReplan
+)
+
+// changeMode is the single decision of what /nxy:change does in a state; changeCommand acts on it
+// and changeAccepted derives from it.
+func changeMode(x domain.Feature) changeKind {
+	p := x.State.Phase
+	switch {
+	case flow.AfterBatches(p):
+		return changeApply
+	case changeQueues(x):
+		return changeQueue
+	case p == domain.PhaseBatchFailed, p == domain.PhaseBatchPause:
+		return changeQueueReplan
+	}
+	return changeRefuse
+}
 
 // liveSteps are the batches running or being verified.
 func liveSteps(s domain.State) []int {

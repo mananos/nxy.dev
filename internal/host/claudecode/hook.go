@@ -104,6 +104,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		Model        string          `json:"model"`
 		Effort       string          `json:"effort"`
 		Skill        string          `json:"skill"`
+		Args         string          `json:"args"`
 		FilePath     string          `json:"file_path"`
 		NotebookPath string          `json:"notebook_path"`
 		Questions    []struct {
@@ -118,7 +119,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		}
 		ev.Subagent, ev.AgentPrompt = ti.SubagentType, ti.Prompt
 		ev.AgentModel, ev.AgentEffort = ti.Model, ti.Effort
-		ev.Skill = ti.Skill
+		ev.Skill, ev.SkillArgs = ti.Skill, ti.Args
 		ev.FilePath = ti.FilePath
 		if ev.FilePath == "" {
 			ev.FilePath = ti.NotebookPath
@@ -176,10 +177,14 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 	var out map[string]any
 	switch {
 	case ev.Name == "PreToolUse" && resp.Deny != "":
+		reason := resp.Deny
+		if resp.Ask != nil {
+			reason += "\n\n" + askInstruction(*resp.Ask)
+		}
 		out = map[string]any{"hookSpecificOutput": map[string]any{
 			"hookEventName":            "PreToolUse",
 			"permissionDecision":       "deny",
-			"permissionDecisionReason": resp.Deny,
+			"permissionDecisionReason": reason,
 		}}
 	case ev.Name == "PreToolUse" && resp.AllowReason != "":
 		out = map[string]any{"hookSpecificOutput": map[string]any{

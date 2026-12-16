@@ -90,6 +90,64 @@ func gitRepo(t *testing.T) string {
 	return d
 }
 
+func TestGitIgnored(t *testing.T) {
+	d := gitRepo(t)
+	ctx := context.Background()
+	writeFile(t, filepath.Join(d, ".gitignore"), "*.log\nbuild/\n")
+	writeFile(t, filepath.Join(d, ".git", "info", "exclude"), "local.txt\n")
+	writeFile(t, filepath.Join(d, "tracked.log"), "t")
+	c := exec.Command("git", "add", "-f", "tracked.log")
+	c.Dir = d
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
+	}
+	got := GitIgnored(ctx, d, []string{"x.log", "build/o.js", "local.txt", "tracked.log", "a.txt", "sub/new.go"})
+	for _, p := range []string{"x.log", "build/o.js", "local.txt"} {
+		if !got[p] {
+			t.Errorf("%s should be ignored: %v", p, got)
+		}
+	}
+	for _, p := range []string{"tracked.log", "a.txt", "sub/new.go"} {
+		if got[p] {
+			t.Errorf("%s should not be ignored: %v", p, got)
+		}
+	}
+	if got := GitIgnored(ctx, t.TempDir(), []string{"x.log"}); len(got) != 0 {
+		t.Errorf("no repo: %v", got)
+	}
+}
+
+func TestNoteBranchOfWithBrokenGit(t *testing.T) {
+	d := gitRepo(t)
+	ctx := context.Background()
+	git := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", args...)
+		c.Dir = d
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("branch", "-M", "main")
+	git("checkout", "-q", "-b", "feat")
+	writeFile(t, filepath.Join(d, ".git", "refs", "heads", "main"), "garbage\n")
+	if b, bs, f, on := NoteBranchOf(ctx, d); on {
+		t.Fatalf("broken base ref: %q %q %q onBase=%v", b, bs, f, on)
+	}
+	head := filepath.Join(d, ".git", "HEAD")
+	if err := os.Remove(head); err != nil {
+		t.Fatal(err)
+	}
+	if b, bs, f, on := NoteBranchOf(ctx, d); b != "" || bs != "" || f != "" || on {
+		t.Fatalf("no HEAD: %q %q %q %v", b, bs, f, on)
+	}
+	writeFile(t, head, "ref: refs/heads/feat\n")
+	t.Setenv("PATH", t.TempDir())
+	if b, bs, f, on := NoteBranchOf(ctx, d); b != "" || bs != "" || f != "" || on {
+		t.Fatalf("no git: %q %q %q %v", b, bs, f, on)
+	}
+}
+
 func TestNoteBranchGone(t *testing.T) {
 	d := gitRepo(t)
 	ctx := context.Background()
@@ -102,14 +160,22 @@ func TestNoteBranchGone(t *testing.T) {
 		}
 	}
 	base := CurrentBranch(ctx, d)
-	if b, bs, f := NoteBranchOf(ctx, d); b != "" || bs != "" || f != "" {
-		t.Fatalf("on the base: %q %q %q", b, bs, f)
+	if b, bs, f, on := NoteBranchOf(ctx, d); b != "" || bs != "" || f != "" || !on {
+		t.Fatalf("on the base: %q %q %q %v", b, bs, f, on)
+	}
+	if _, _, _, on := NoteBranchOf(ctx, t.TempDir()); on {
+		t.Fatal("no repo is not the base")
 	}
 	git("checkout", "-q", "-b", "feat")
-	b, bs, fork := NoteBranchOf(ctx, d)
-	if b != "feat" || bs != base || fork == "" {
-		t.Fatalf("on feat: %q %q %q", b, bs, fork)
+	b, bs, fork, on := NoteBranchOf(ctx, d)
+	if b != "feat" || bs != base || fork == "" || on {
+		t.Fatalf("on feat: %q %q %q %v", b, bs, fork, on)
 	}
+	git("checkout", "-q", "--detach")
+	if _, _, _, on := NoteBranchOf(ctx, d); on {
+		t.Fatal("detached is not the base")
+	}
+	git("checkout", "-q", "feat")
 	if NoteBranchGone(ctx, d, b, bs, fork) {
 		t.Fatal("a branch without own commits is not gone")
 	}

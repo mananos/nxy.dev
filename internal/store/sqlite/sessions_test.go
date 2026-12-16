@@ -7,6 +7,22 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/memory"
 )
 
+func TestSessionAdoptPendingLastsUntilTheNextPrompt(t *testing.T) {
+	s, _ := newMem(t)
+	if err := s.SetAdopt(ctx, "s1", "/w", `{"request":"x"}`, 10); err != nil {
+		t.Fatal(err)
+	}
+	if x, ok, err := s.Session(ctx, "s1"); err != nil || !ok || x.Adopt != `{"request":"x"}` {
+		t.Fatalf("session = %+v %v %v", x, ok, err)
+	}
+	if err := s.MarkPrompt(ctx, "s1", "/w", false, 20); err != nil {
+		t.Fatal(err)
+	}
+	if x, _, _ := s.Session(ctx, "s1"); x.Adopt != "" {
+		t.Errorf("the next message kept the pending: %q", x.Adopt)
+	}
+}
+
 func TestSessionsOfFeature(t *testing.T) {
 	s, _ := newMem(t)
 	for _, x := range []Session{{ID: "late", StartedAt: 300}, {ID: "early", StartedAt: 100}, {ID: "other", StartedAt: 200}, {ID: "free", StartedAt: 50}} {

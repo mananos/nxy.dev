@@ -169,12 +169,12 @@ type FlowMemory interface {
 	Note(ctx context.Context, ref string) (memory.Note, error)
 	SaveNote(ctx context.Context, n memory.Note) (memory.Note, error)
 	SweepNotes(ctx context.Context, now time.Time) (int, error)
-	DeleteNote(ctx context.Context, ref string) error
 	DeleteNotesOfFeature(ctx context.Context, featureID string) (int, error)
 	DeleteNotesUnder(ctx context.Context, folder string, foldCase bool) (int, error)
 }
 
-// NoteBranches tells whether the git branch a note was saved on is gone or already merged.
+// NoteBranches tells whether the git branch a note was saved on is gone or already merged; such notes
+// are kept, marked and last, until they expire or `note done`.
 type NoteBranches interface {
 	Gone(ctx context.Context, dir, branch, base, fork string) bool
 }
@@ -194,6 +194,12 @@ type SessionState struct {
 	EndedAt         int64
 	EndReason       string
 	FeatureID       string
+	// PromptGate is true when the last message the user typed was /nxy:gate.
+	PromptGate bool
+	// WriteGrant is true while the user's answer lets the main thread write code without a feature.
+	WriteGrant bool
+	// Adopt is the pending /nxy:review run waiting for the user's OK; empty when none.
+	Adopt string
 }
 
 // Sessions keeps the per-session state of the hooks (local, never exported).
@@ -208,6 +214,13 @@ type Sessions interface {
 	// OtherLive is true when a session other than exceptID, not ended, is linked to the feature.
 	OtherLive(ctx context.Context, featureID, exceptID string) (bool, error)
 	MarkEdit(ctx context.Context, id, folder string, at int64) error
+	// MarkPrompt records whether the last message the user typed was /nxy:gate.
+	// MarkPrompt also takes the write grant away: the grant lasts until the next message of the user.
+	MarkPrompt(ctx context.Context, id, folder string, gate bool, at int64) error
+	// GrantWrites lets the main thread of the session write code until the user's next message.
+	GrantWrites(ctx context.Context, id, folder string, at int64) error
+	// SetAdopt keeps the /nxy:review run waiting for the user's OK ("" drops it); MarkPrompt also drops it.
+	SetAdopt(ctx context.Context, id, folder, adopt string, at int64) error
 	MarkStopAsked(ctx context.Context, id string) error
 	// MarkReadHint is true only the first time for the session.
 	MarkReadHint(ctx context.Context, id string, at int64) (bool, error)
@@ -459,6 +472,13 @@ type Files interface {
 // PermissionRules gives the host's allow/deny rules for a project.
 type PermissionRules interface {
 	Rules(projectDir string) filter.Rules
+}
+
+// IgnoreCheck asks git which files its ignore rules cover.
+type IgnoreCheck interface {
+	// Ignored returns which of paths (relative to the repo dir, slash-separated) git ignores; any
+	// failure answers none.
+	Ignored(ctx context.Context, dir string, paths []string) map[string]bool
 }
 
 // Changes reads the repo's git state.

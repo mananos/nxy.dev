@@ -68,6 +68,13 @@ Al final, nxy busca (por código, sin gastar tokens) documentos para usuarios qu
 ## Qué hacer
 
 - **Elegí qué arreglar.** Marcá los hallazgos que querés antes del PR, o **Ninguno**. Si escribís un texto propio en **Otra**, un `H3` dentro de ese texto no cuenta como hallazgo marcado. Un único implementer los arregla y nxy vuelve a correr los tests afectados. Si no quedan en verde ves **Arreglos fallidos**: **Reintentar**, **Seguir** o **Parar**.
+- **Revisá cambios sueltos.** Si ya editaste (vos o el hilo principal, por ejemplo tras un arreglo chico) y no hay ninguna feature activa:
+
+  ```
+  /nxy:review run "arreglar el parser de fechas"
+  ```
+
+  nxy te muestra los archivos sin commitear (los borrados y los nuevos cuentan; si son muchos, corta la lista y dice cuántos quedan) y te pregunta. Con el **sí** crea una feature rápida con base en `HEAD`, corre los tests afectados y sigue con la review. Como nadie declaró el riesgo, la review es **completa**. Con el **no**, o si escribís otro mensaje antes de contestar, no crea nada. Si los archivos cambiaron entre la pregunta y el sí, pregunta de nuevo con la lista nueva; si ya no queda nada, para. Sin texto, sin commits, sin cambios o con otra feature activa, lo explica y no crea nada; nunca abre un worktree. Se escribe en el chat: `nxy review run` desde la terminal sólo explica esto y sale con error.
 - **Reportá lo que la review no vio.** Si después encontrás un problema que ningún lente marcó:
 
   ```
@@ -82,6 +89,7 @@ Al final, nxy busca (por código, sin gastar tokens) documentos para usuarios qu
 
 | Comando | Qué hace |
 | --- | --- |
+| `/nxy:review run "<qué buscabas>"` | Adopta lo no commiteado en una feature rápida (previo OK a la lista de archivos) y entra a tests afectados y review completa; sólo en el chat |
 | `/nxy:review assess [--json] [--feature <id>]` | Qué review le toca a la feature: tier, riesgo, motivos y si está pendiente (sólo lectura) |
 | `/nxy:review show` | La última review; `todavía no hay review` si no hubo |
 | `/nxy:review status` | Elegidos, ignorados y escapes por lente, últimos 30 días |

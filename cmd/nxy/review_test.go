@@ -257,6 +257,14 @@ func TestFeatureRule(t *testing.T) {
 	}
 }
 
+func TestReviewRunFromAShellExplains(t *testing.T) {
+	flowRepo(t)
+	code, out, errb := runCmd(t, "", "review", "run", "qué buscaba")
+	if code != 1 || !strings.Contains(errb, "/nxy:review run") || out != "" {
+		t.Fatalf("review run from a shell: code %d, out %q, err %q", code, out, errb)
+	}
+}
+
 func TestReviewSaveUsage(t *testing.T) {
 	flowRepo(t)
 	if code, _, errb := runCmd(t, "", "review"); code != 1 || !strings.Contains(errb, "uso") {

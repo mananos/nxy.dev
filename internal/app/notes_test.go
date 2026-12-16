@@ -104,6 +104,33 @@ func (f *fakeSessions) MarkEdit(_ context.Context, id, folder string, at int64) 
 	f.rows[id] = s
 	return nil
 }
+func (f *fakeSessions) MarkPrompt(_ context.Context, id, folder string, gate bool, at int64) error {
+	s := f.rows[id]
+	if s.ID == "" {
+		s.ID, s.Folder, s.StartedAt = id, folder, at
+	}
+	s.PromptGate, s.WriteGrant, s.Adopt = gate, false, ""
+	f.rows[id] = s
+	return nil
+}
+func (f *fakeSessions) SetAdopt(_ context.Context, id, folder, adopt string, at int64) error {
+	s := f.rows[id]
+	if s.ID == "" {
+		s.ID, s.Folder, s.StartedAt = id, folder, at
+	}
+	s.Adopt = adopt
+	f.rows[id] = s
+	return nil
+}
+func (f *fakeSessions) GrantWrites(_ context.Context, id, folder string, at int64) error {
+	s := f.rows[id]
+	if s.ID == "" {
+		s.ID, s.Folder, s.StartedAt = id, folder, at
+	}
+	s.WriteGrant = true
+	f.rows[id] = s
+	return nil
+}
 func (f *fakeSessions) MarkStopAsked(_ context.Context, id string) error {
 	s := f.rows[id]
 	s.StopAsked = true
@@ -177,26 +204,39 @@ type goneBranches map[string]bool
 
 func (g goneBranches) Gone(_ context.Context, _, branch, _, _ string) bool { return g[branch] }
 
-func TestStartSessionDropsMergedNotes(t *testing.T) {
+func TestMergedNotesAreKeptMarkedAndLast(t *testing.T) {
 	h, mem, ss := notesHooks(t)
+	now := time.Now().UnixMilli()
 	mem.notes = []memory.Note{
-		{Meta: memory.Meta{ID: "i1", UpdatedAt: time.Now().UnixMilli()}, Short: "N1", Title: "merged", Branch: "old", Base: "main", Fork: "abc"},
-		{Meta: memory.Meta{ID: "i2", UpdatedAt: time.Now().UnixMilli()}, Short: "N2", Title: "alive", Branch: "wip", Base: "main", Fork: "abc"},
-		{Meta: memory.Meta{ID: "i3", UpdatedAt: time.Now().UnixMilli()}, Short: "N3", Title: "on base"},
+		{Meta: memory.Meta{ID: "i1", UpdatedAt: now}, Short: "N1", Title: "merged", Branch: "old", Base: "main", Fork: "abc"},
+		{Meta: memory.Meta{ID: "i2", UpdatedAt: now}, Short: "N2", Title: "alive", Branch: "wip", Base: "main", Fork: "abc"},
+		{Meta: memory.Meta{ID: "i3", UpdatedAt: now}, Short: "N3", Title: "on base"},
 	}
 	h.NoteBranches = goneBranches{"old": true}
 	h.Handle(context.Background(), startEv("startup", "s1"))
-	if len(mem.deleted) != 1 || mem.deleted[0] != "i1" {
-		t.Fatalf("deleted = %v", mem.deleted)
+	if len(mem.deleted) != 0 || len(mem.notes) != 3 || !ss.rows["s1"].NotesPending {
+		t.Fatalf("deleted = %v notes = %d pending = %v", mem.deleted, len(mem.notes), ss.rows["s1"].NotesPending)
 	}
-	if len(mem.notes) != 2 || !ss.rows["s1"].NotesPending {
-		t.Errorf("notes = %v pending = %v", mem.notes, ss.rows["s1"].NotesPending)
+	spec, ok := h.notesAsk(context.Background(), "/p", "N1")
+	if !ok || len(spec.Options) != 4 {
+		t.Fatalf("spec = %+v ok = %v", spec, ok)
+	}
+	for i, want := range []string{"N2", "N3", "N1"} {
+		if !strings.HasPrefix(spec.Options[i].Label, want) {
+			t.Errorf("option %d = %q, want %s", i, spec.Options[i].Label, want)
+		}
+	}
+	last := spec.Options[2].Label
+	if !strings.Contains(last, "rama mergeada o borrada") || strings.Contains(last, "recomendada") {
+		t.Errorf("gone note label = %q", last)
+	}
+	if mem.notes[0].Gone || mem.notes[0].UpdatedAt != now {
+		t.Errorf("stored note touched: %+v", mem.notes[0])
 	}
 	h.NoteBranches = nil
-	mem.deleted = nil
-	h.Handle(context.Background(), startEv("startup", "s2"))
-	if len(mem.deleted) != 0 {
-		t.Errorf("nil NoteBranches deleted %v", mem.deleted)
+	spec, _ = h.notesAsk(context.Background(), "", "")
+	if strings.Contains(spec.Options[0].Label+spec.Options[1].Label+spec.Options[2].Label, "mergeada") || !strings.HasPrefix(spec.Options[0].Label, "N1") {
+		t.Errorf("nil NoteBranches marked or reordered: %+v", spec.Options)
 	}
 }
 
