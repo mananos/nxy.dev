@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,18 +77,45 @@ func TestScriptShAlt(t *testing.T) {
 	if platform.ShellKind(runtime.GOOS, exec.LookPath) != "sh" {
 		t.Skip("no sh")
 	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "docker-compose"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
+	// The stubs, not the machine, decide what is installed: CI images bring a
+	// real docker with compose, so each case fakes or hides it.
+	stub := func(t *testing.T, dir, name string, code int) {
+		t.Helper()
+		body := fmt.Sprintf("#!/bin/sh\nexit %d\n", code)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	miss, err := Check(context.Background(), dir, []string{"docker compose up"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(miss) != 1 || miss[0].Alt != "docker-compose" {
-		t.Fatalf("miss = %v", miss)
-	}
+	t.Run("docker without compose", func(t *testing.T) {
+		dir := t.TempDir()
+		stub(t, dir, "docker", 1)
+		stub(t, dir, "docker-compose", 0)
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		miss, err := Check(context.Background(), dir, []string{"docker compose up"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []Miss{{Cmd: "docker compose", Alt: "docker-compose"}}
+		if !reflect.DeepEqual(miss, want) {
+			t.Fatalf("miss = %v, want %v", miss, want)
+		}
+	})
+	t.Run("no docker", func(t *testing.T) {
+		dir := t.TempDir()
+		stub(t, dir, "docker-compose", 0)
+		// PATH is narrowed inside the script, after sh was found, so no real docker is visible.
+		run := func(ctx context.Context, d, cmd string) (int, string, error) {
+			return platform.RunShell(ctx, d, "PATH=.\n"+cmd, 64*1024)
+		}
+		miss, err := check(context.Background(), dir, "sh", []string{"docker compose up"}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []Miss{{Cmd: "docker", Alt: "docker-compose"}}
+		if !reflect.DeepEqual(miss, want) {
+			t.Fatalf("miss = %v, want %v", miss, want)
+		}
+	})
 }
 
 func TestProbeInAcceptShell(t *testing.T) {
