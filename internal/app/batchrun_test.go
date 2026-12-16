@@ -396,3 +396,23 @@ func TestRunBatchSeveralRunningNeedsFlag(t *testing.T) {
 		t.Errorf("proofs = %+v", g.Proofs)
 	}
 }
+
+func TestRunBatchMissingCommand(t *testing.T) {
+	for _, kind := range []RunKind{RunRed, RunGreen} {
+		h, st, sh, id := batchFeature(t, domain.BatchTestNew, "docker compose up")
+		h.Probe = &fakeProbe{miss: []domain.Miss{{Cmd: "docker compose", Alt: "docker-compose"}}}
+		if kind == RunGreen {
+			f := st.feats[id]
+			f.SetProof(domain.Proof{Batch: 1, Red: &domain.Run{Exit: 1}})
+			st.feats[id] = f
+		}
+		r, err := runBatch(h, id, kind)
+		if err != nil || r.Recorded || !strings.Contains(r.Refused, "falta docker compose; hay docker-compose") {
+			t.Fatalf("%s: r = %+v err = %v", kind, r, err)
+		}
+		pr, _ := stored(st, id)
+		if sh.calls != 0 || pr.Missing == "" || (kind == RunRed && pr.Red != nil) || pr.Green != nil {
+			t.Errorf("%s: ran %d times, proof %+v", kind, sh.calls, pr)
+		}
+	}
+}

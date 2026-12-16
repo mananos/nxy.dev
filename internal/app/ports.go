@@ -404,6 +404,12 @@ type D2Check interface {
 	CheckD2(ctx context.Context, src string) error
 }
 
+// CommandProbe says which executables of an Accept command are missing in the shell that runs it;
+// nil, or a shell that cannot be asked, rejects nothing.
+type CommandProbe interface {
+	Missing(ctx context.Context, dir, accept string) []domain.Miss
+}
+
 // Roles gives the model and effort the config sets for a subagent role ("planner", "scout"...);
 // an empty string means the config says nothing and the role keeps its frontmatter.
 type Roles interface {

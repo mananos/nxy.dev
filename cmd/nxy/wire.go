@@ -20,6 +20,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/memory"
 	"github.com/mananos/nxy.dev/v2/internal/plan"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/probe"
 	"github.com/mananos/nxy.dev/v2/internal/review"
 	"github.com/mananos/nxy.dev/v2/internal/store/sqlite"
 	"github.com/mananos/nxy.dev/v2/internal/tools"
@@ -810,6 +811,17 @@ func (reviewDocs) Discard(id string) error {
 	return nil
 }
 
+// acceptProbe adapts probe.Check: a shell that cannot be asked rejects nothing.
+type acceptProbe struct{}
+
+func (acceptProbe) Missing(ctx context.Context, dir, accept string) []probe.Miss {
+	ms, err := probe.Check(ctx, dir, []string{accept})
+	if err != nil {
+		return nil
+	}
+	return ms
+}
+
 func exePath() string {
 	e, err := os.Executable()
 	if err != nil {
@@ -831,6 +843,7 @@ func newHooksStore() (app.Hooks, *lazyStore) {
 		LegacyData: legacyFiles{}, LegacyStore: st,
 		AgentFiles: claudecode.AgentFile{}, Runs: st,
 		D2:            d2Check,
+		Probe:         acceptProbe{},
 		ForwardedFrom: os.Getenv("NXY_FORWARDED_FROM"),
 	}, st
 }

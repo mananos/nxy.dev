@@ -480,3 +480,46 @@ func TestSavePlanReplan(t *testing.T) {
 		t.Errorf("replaced in a first plan: res = %+v err = %v", res, err)
 	}
 }
+
+type fakeProbe struct {
+	miss  []domain.Miss
+	calls int
+}
+
+func (f *fakeProbe) Missing(_ context.Context, _, accept string) []domain.Miss {
+	f.calls++
+	if strings.Contains(accept, "docker compose") {
+		return f.miss
+	}
+	return nil
+}
+
+func TestSavePlanMissingCommand(t *testing.T) {
+	ctx := context.Background()
+	p := validPlan()
+	p.Batches[0].Test.Accept = "docker compose run --rm app go test ./..."
+
+	h, st := flowHooks(false)
+	h.Probe = &fakeProbe{miss: []domain.Miss{{Cmd: "docker compose", Alt: "docker-compose"}}}
+	f := startedFeature(t, h, "go")
+	before := st.feats[f.ID]
+	res, err := h.SavePlan(ctx, f.ID, planReader(t, p))
+	if err != nil || len(res.Problems) != 1 {
+		t.Fatalf("res = %+v err = %v", res, err)
+	}
+	pr := res.Problems[0]
+	if pr.Where != "batch 1 test.accept" || !strings.Contains(pr.Msg, "falta docker compose; hay docker-compose") {
+		t.Errorf("problem = %+v", pr)
+	}
+	if got := st.feats[f.ID]; got.Plan != before.Plan || got.State.Phase != before.State.Phase {
+		t.Errorf("saved despite the missing command: %+v", got)
+	}
+
+	h, st = flowHooks(false)
+	h.Probe = &fakeProbe{}
+	f = startedFeature(t, h, "go")
+	res, err = h.SavePlan(ctx, f.ID, planReader(t, p))
+	if err != nil || len(res.Problems) != 0 || st.feats[f.ID].Plan == nil {
+		t.Fatalf("all present: res = %+v err = %v", res, err)
+	}
+}

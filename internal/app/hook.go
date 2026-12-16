@@ -231,6 +231,8 @@ type Hooks struct {
 	HandBackWait HandBackWait
 	// D2 tries the d2 of the design before it is saved; nil tests nothing.
 	D2 D2Check
+	// Probe tests that the commands of each Accept exist before the plan is saved; nil tests nothing.
+	Probe CommandProbe
 }
 
 // Handle answers a hook event, one use case per event/tool.
