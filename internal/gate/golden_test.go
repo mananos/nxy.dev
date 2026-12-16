@@ -104,6 +104,7 @@ func TestDecideWrite(t *testing.T) {
 	}{
 		{WriteInput{InsideRepo: true, IsCode: true}, false, "code"},
 		{WriteInput{InsideRepo: true, IsCode: true, EscapeActive: true}, true, "escape"},
+		{WriteInput{InsideRepo: true, IsCode: true, Granted: true}, true, "granted"},
 		{WriteInput{InsideRepo: true}, true, "text"},
 		{WriteInput{IsCode: true}, true, "outside"},
 		{WriteInput{InsideRepo: true, IsCode: true, IsSubagent: true}, true, "subagent"},

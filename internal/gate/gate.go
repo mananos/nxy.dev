@@ -74,9 +74,11 @@ type WriteInput struct {
 	InsideRepo   bool
 	IsCode       bool
 	EscapeActive bool
+	// Granted is true while the user's answer lets the session write code without a feature.
+	Granted bool
 }
 
-// Decision is a verdict: Reason is one of code, escape, text (and subagent, outside, disabled).
+// Decision is a verdict: Reason is one of code, escape, granted, text (and subagent, outside, disabled).
 type Decision struct {
 	Allow  bool
 	Reason string
@@ -94,6 +96,8 @@ func DecideWrite(in WriteInput, cfg Config) Decision {
 		return Decision{true, "outside"}
 	case !in.IsCode:
 		return Decision{true, "text"}
+	case in.Granted:
+		return Decision{true, "granted"}
 	case in.EscapeActive:
 		return Decision{true, "escape"}
 	}
@@ -117,7 +121,8 @@ func WriteGateMessage(tool, file string) string {
 	return strings.Join([]string{
 		"nxy: no feature is active — the main thread does not " + what + " code" + target + " itself.",
 		"",
-		"Start a feature with `/nxy:feature`, or dispatch the `implementer` subagent if it is a one-off, with: the exact `path:line`, the concrete change, and an acceptance criterion.",
+		"Ask the user whether this is a small fix or a feature: a small fix lets you edit here until their next message; a feature starts with `/nxy:feature`, which the user types.",
+		"Or dispatch the `implementer` subagent for a one-off, with: the exact `path:line`, the concrete change, and an acceptance criterion.",
 		"Docs and plain text are not stopped.",
 		"",
 		"If doing it here really is cheaper, the user can run `/nxy:gate once`.",

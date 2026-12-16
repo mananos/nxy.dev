@@ -16,7 +16,7 @@ nxy se engancha en los eventos de Claude Code (los hooks de `hooks/hooks.json`: 
 
 - **Los comandos salen filtrados.** Un `./mvnw test` que devolvía 84 líneas le llega a Claude en 8 (con [rtk](https://github.com/rtk-ai/rtk) instalado; sin él, pasan enteros y no se rompe nada). Si Claude necesita la salida completa, sabe pedirla ([El filtro](rtk.md)).
 - **La statusline te avisa cuándo cortar.** Naranja o rojo en `turno` o `ctx` quiere decir que cada mensaje ya cuesta caro. Cortar es barato: el estado de la feature vive en la base de nxy, no en el chat.
-- **El hilo principal no edita código por su cuenta.** Sin una feature activa, Claude no escribe archivos de código en el hilo principal: o arrancás una feature, o delega el cambio en un subagente (el *implementer*), que lee lo justo, edita, prueba y se descarta. Así los archivos no se quedan en el contexto caro de la sesión principal. Docs y texto pasan.
+- **El hilo principal no edita código por su cuenta.** Sin una feature activa, Claude no escribe archivos de código en el hilo principal: o arrancás una feature, o delega el cambio en un subagente (el *implementer*), que lee lo justo, edita, prueba y se descarta; si es un arreglo chico, nxy te pregunta y con un clic el hilo principal edita hasta tu próximo mensaje. Así los archivos no se quedan en el contexto caro de la sesión principal. Docs y texto pasan.
 - **Las búsquedas amplias se delegan.** Con el contexto del hilo principal en 100k tokens o más, un `Grep`, `Glob` o `rg` sin apuntar a un archivo se frena y Claude manda un scout.
 - **Las reglas llegan solas.** Las reglas de tu repo y tus reglas globales se le entregan a cada agente que las necesita, sin que hagas nada (ver [Memoria](memoria.md)).
 - **Claude sabe dónde quedaste.** Al abrir una sesión (también después de `/clear`) con una feature sin terminar, Claude recibe el «para retomar»: el pedido, el paso, «lote N de M», lo último que falló y las decisiones.
@@ -36,7 +36,7 @@ Una regla es una decisión del repo que las tareas futuras tienen que seguir («
 
 | Tarea | Qué hacés | Qué pasa |
 | --- | --- | --- |
-| **Puntual**: un cambio que ya está claro, en uno o dos archivos | La pedís como siempre | El hilo principal no edita código solo: Claude despacha un implementer con el `path:line` y el criterio de aceptación. Si de verdad conviene que edite él, `/nxy:gate once` deja pasar una edición ([El freno](gate.md)) |
+| **Puntual**: un cambio que ya está claro, en uno o dos archivos | La pedís como siempre | El hilo principal no edita código solo: Claude despacha un implementer con el `path:line` y el criterio de aceptación. nxy te pregunta si es un arreglo chico y, con un clic, el hilo principal edita hasta tu próximo mensaje; `/nxy:gate once` deja pasar una edición ([El freno](gate.md)) |
 | **Buscar algo**: no sabés dónde está el código | `/nxy:locate <pregunta>` | Un scout encuentra el `path:line` sin llenar tu sesión de archivos |
 | **Con forma**: varios archivos, algo nuevo, o más de un repo | `/nxy:feature <pedido>` | Plan → tu aprobación → lotes verificados → tests afectados → review → arreglos elegidos |
 | **Con decisiones de diseño**: querés decidir vos antes de que nadie planifique | `/nxy:engineer <pedido>` | Debatís cada bifurcación con Claude, guardás cada decisión, y recién ahí se planifica |

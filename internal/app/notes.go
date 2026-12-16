@@ -34,7 +34,7 @@ func sessionFolder(ev HookEvent) string {
 	return ev.ProjectDir
 }
 
-// startNotesSession runs at SessionStart: it sweeps old notes and sessions, and stores the session
+// startNotesSession runs at SessionStart: it sweeps expired notes and sessions, and stores the session
 // row with the notes question pending when the folder has notes and no feature is active (with a
 // feature the notes go in its resume summary).
 func (h Hooks) startNotesSession(ctx context.Context, ev HookEvent, featureActive bool) {
@@ -45,7 +45,6 @@ func (h Hooks) startNotesSession(ctx context.Context, ev HookEvent, featureActiv
 	_, _ = h.Memory.SweepNotes(ctx, now)
 	_, _ = h.Sessions.PruneSessions(ctx, now.Add(-sessionRetention))
 	folder := sessionFolder(ev)
-	h.dropGoneNotes(ctx, folder)
 	s := SessionState{ID: ev.SessionID, Folder: folder, Source: ev.Source, StartedAt: now.UnixMilli()}
 	if prev, ok, err := h.Sessions.Session(ctx, ev.SessionID); err == nil && ok && (ev.Source == "resume" || ev.Source == "compact") {
 		// the same session continues: keep what it already did
@@ -66,24 +65,24 @@ func (h Hooks) startNotesSession(ctx context.Context, ev HookEvent, featureActiv
 	_ = h.Sessions.StartSession(ctx, s)
 }
 
-// dropGoneNotes deletes the notes of the folder tied to a branch that no longer exists or is already
-// merged into its base (notes on the base or without a branch stay until they expire).
-func (h Hooks) dropGoneNotes(ctx context.Context, folder string) {
-	if h.NoteBranches == nil {
-		return
+// markGoneNotes marks as Gone the notes tied to a branch that no longer exists or is already merged
+// into its base, and puts them last keeping the order of the rest. Notes of a feature or without a
+// branch are not checked; nothing is stored. A nil nb marks nothing.
+func markGoneNotes(ctx context.Context, nb NoteBranches, notes []memory.Note) []memory.Note {
+	if nb == nil {
+		return notes
 	}
-	notes, err := h.Memory.Notes(ctx, folder, foldNoteFolders, h.now())
-	if err != nil {
-		return
-	}
+	kept := make([]memory.Note, 0, len(notes))
+	var gone []memory.Note
 	for _, n := range notes {
-		if n.Branch == "" || n.Base == "" || n.FeatureID != "" {
+		if n.Branch != "" && n.Base != "" && n.FeatureID == "" && nb.Gone(ctx, n.Folder, n.Branch, n.Base, n.Fork) {
+			n.Gone = true
+			gone = append(gone, n)
 			continue
 		}
-		if h.NoteBranches.Gone(ctx, n.Folder, n.Branch, n.Base, n.Fork) {
-			_ = h.Memory.DeleteNote(ctx, n.ID)
-		}
+		kept = append(kept, n)
 	}
+	return append(kept, gone...)
 }
 
 // sessionEnd handles SessionEnd: it records how the session ended.
@@ -191,7 +190,7 @@ func (h Hooks) notesAsk(ctx context.Context, folder, recommended string) (*AskSp
 	if err != nil || len(notes) == 0 {
 		return nil, false
 	}
-	q := memory.NotesQuestion(notes, recommended, now)
+	q := memory.NotesQuestion(markGoneNotes(ctx, h.NoteBranches, notes), recommended, now)
 	spec := &AskSpec{Question: q.Question, Header: q.Header}
 	for _, o := range q.Options {
 		spec.Options = append(spec.Options, AskOption{Label: o.Label, Description: o.Description})

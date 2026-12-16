@@ -36,16 +36,21 @@ type NotesAsk struct {
 // many are left.
 func NotesQuestion(notes []Note, recommended string, now time.Time) NotesAsk {
 	ordered := make([]Note, 0, len(notes))
+	isRec := func(n Note) bool { return recommended != "" && n.Short == recommended && !n.Gone }
 	for _, n := range notes {
-		if recommended != "" && n.Short == recommended {
+		if isRec(n) {
 			ordered = append(ordered, n)
 		}
 	}
 	for _, n := range notes {
-		if recommended != "" && n.Short == recommended {
-			continue
+		if !isRec(n) && !n.Gone {
+			ordered = append(ordered, n)
 		}
-		ordered = append(ordered, n)
+	}
+	for _, n := range notes {
+		if n.Gone {
+			ordered = append(ordered, n)
+		}
 	}
 	q := NotesAsk{Question: NotesQuestionText, Header: "Notas"}
 	for i, n := range ordered {
@@ -53,8 +58,11 @@ func NotesQuestion(notes []Note, recommended string, now time.Time) NotesAsk {
 			break
 		}
 		label := fmt.Sprintf("%s · %s (%s)", n.Short, clip(n.Title, 40), ago(n.UpdatedAt, now))
-		if recommended != "" && n.Short == recommended {
+		if isRec(n) {
 			label += " (recomendada)"
+		}
+		if n.Gone {
+			label += " (rama mergeada o borrada)"
 		}
 		desc := clip(firstLine(n.Body), 100)
 		if desc == "" {

@@ -69,7 +69,7 @@ Un hallazgo de la review que cita una regla sube a severidad media como mínimo.
 
 ### Notas: otra cosa
 
-Una **nota** (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otra sesión; se borra sola cuando su rama se mergea en la base o desaparece (se revisa al abrir una sesión en la carpeta); las notas hechas en la base, sin repo o sin rama siguen hasta `nxy note done` o hasta los 30 días. Es distinta de un aprendizaje: la nota es de la carpeta y es temporal (`nxy note`), el aprendizaje es del repo y dura (`nxy mem note`). Ver [Una feature](feature.md).
+Una **nota** (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otra sesión; si su rama se mergea en la base o desaparece, la nota se conserva, marcada y al final de la lista, hasta `nxy note done` o hasta los 30 días sin cambios; actualizarla desde la base le saca la rama. Las notas hechas en la base, sin repo o sin rama siguen igual hasta `nxy note done` o los 30 días. Es distinta de un aprendizaje: la nota es de la carpeta y es temporal (`nxy note`), el aprendizaje es del repo y dura (`nxy mem note`). Ver [Una feature](feature.md).
 
 ## Qué hacer
 

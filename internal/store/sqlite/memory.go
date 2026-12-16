@@ -1084,6 +1084,8 @@ func (s *Store) SaveNote(ctx context.Context, n memory.Note) (memory.Note, error
 		}
 		if n.Branch != "" {
 			old.Branch, old.Base, old.Fork = n.Branch, n.Base, n.Fork
+		} else if n.OnBase {
+			old.Branch, old.Base, old.Fork = "", "", ""
 		}
 		if err := upsertNote(ctx, tx, old); err != nil {
 			return memory.Note{}, err

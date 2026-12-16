@@ -101,6 +101,10 @@ func runReview(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "assess" || args[0] == "show" || args[0] == "status" || args[0] == "escape") {
 		return reviewUser(args[0], args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "run" {
+		fmt.Fprintln(stderr, "nxy review run no se corre desde la consola: se escribe en el chat como /nxy:review run \"qué buscabas\"; nxy te muestra los archivos y te pregunta antes de crear nada.")
+		return 1
+	}
 	if len(args) == 0 || (args[0] != "save" && args[0] != "refute" && args[0] != "docs") {
 		fmt.Fprintln(stderr, usage)
 		return 1

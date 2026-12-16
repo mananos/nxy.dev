@@ -265,6 +265,26 @@ func TestMemNotesFoldersAndExpiry(t *testing.T) {
 	}
 }
 
+func TestNoteUpdateBranchRules(t *testing.T) {
+	s, _ := newMem(t)
+	n, err := s.SaveNote(ctx, memory.Note{Folder: "/w", Title: "a", Branch: "feat", Base: "main", Fork: "abc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.SaveNote(ctx, memory.Note{ID: n.Short, Title: "a"}) // git unknown
+	if err != nil || u.Branch != "feat" || u.Base != "main" || u.Fork != "abc" {
+		t.Fatalf("unknown: %+v %v", u, err)
+	}
+	u, err = s.SaveNote(ctx, memory.Note{ID: n.Short, Title: "a", Branch: "other", Base: "main", Fork: "def"})
+	if err != nil || u.Branch != "other" || u.Fork != "def" {
+		t.Fatalf("other branch: %+v %v", u, err)
+	}
+	u, err = s.SaveNote(ctx, memory.Note{ID: n.Short, Title: "a", OnBase: true})
+	if err != nil || u.Branch != "" || u.Base != "" || u.Fork != "" {
+		t.Fatalf("from the base: %+v %v", u, err)
+	}
+}
+
 func TestNoteOfDeletedIsNotFound(t *testing.T) {
 	s, _ := newMem(t)
 	n, err := s.SaveNote(ctx, memory.Note{Folder: "/w", Title: "t", Body: "b"})

@@ -413,6 +413,30 @@ func (l *lazyStore) MarkEdit(ctx context.Context, id, folder string, at int64) e
 	return s.MarkEdit(ctx, id, folder, at)
 }
 
+func (l *lazyStore) MarkPrompt(ctx context.Context, id, folder string, gate bool, at int64) error {
+	s, err := l.open(ctx)
+	if err != nil {
+		return err
+	}
+	return s.MarkPrompt(ctx, id, folder, gate, at)
+}
+
+func (l *lazyStore) GrantWrites(ctx context.Context, id, folder string, at int64) error {
+	s, err := l.open(ctx)
+	if err != nil {
+		return err
+	}
+	return s.GrantWrites(ctx, id, folder, at)
+}
+
+func (l *lazyStore) SetAdopt(ctx context.Context, id, folder, adopt string, at int64) error {
+	s, err := l.open(ctx)
+	if err != nil {
+		return err
+	}
+	return s.SetAdopt(ctx, id, folder, adopt, at)
+}
+
 func (l *lazyStore) MarkStopAsked(ctx context.Context, id string) error {
 	s, err := l.open(ctx)
 	if err != nil {
@@ -626,6 +650,15 @@ func (gitChanges) Files(ctx context.Context, dir string) ([]string, error) {
 	return platform.GitFiles(ctx, dir)
 }
 
+// gitIgnores asks git which files it ignores, within two seconds.
+type gitIgnores struct{}
+
+func (gitIgnores) Ignored(ctx context.Context, dir string, paths []string) map[string]bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return platform.GitIgnored(ctx, dir, paths)
+}
+
 // codegraphGraph drives the codegraph CLI; it is found once per process.
 type codegraphGraph struct {
 	once sync.Once
@@ -835,7 +868,7 @@ func newHooksStore() (app.Hooks, *lazyStore) {
 	st := &lazyStore{}
 	return app.Hooks{
 		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{}, Propose: branchPropose{}, RiskPaths: riskPaths{},
-		Store: st, Repos: repoKeys{}, Legacy: legacyPlugin{}, Viewer: planViewer{}, Shell: shellRunner{}, Format: gofmtCheck{}, Files: fileProbe{}, Exe: exePath(),
+		Store: st, Repos: repoKeys{}, Legacy: legacyPlugin{}, Viewer: planViewer{}, Shell: shellRunner{}, Format: gofmtCheck{}, Files: fileProbe{}, Ignored: gitIgnores{}, Exe: exePath(),
 		Changes: gitChanges{}, Graph: &codegraphGraph{}, Runners: runnerRows{}, Trees: fileTrees{},
 		Lenses: lensDirs{}, Diffs: gitDiffs{}, ReviewLog: st, ReviewFiles: reviewDocs{}, Docs: docsFinder{},
 		Memory: st, Sessions: st, Bootstrap: st, Branches: gitBranches{}, NoteBranches: noteBranches{},

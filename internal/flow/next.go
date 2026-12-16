@@ -45,6 +45,12 @@ func toQuick(s state, _ Event) (state, []action) {
 	return s, acts(domain.EditInline)
 }
 
+// toAdopted starts on the small road with the edit already done: straight to the affected tests.
+func toAdopted(s state, _ Event) (state, []action) {
+	s.Phase, s.Attempt, s.Quick = domain.PhaseAffected, 0, true
+	return s, acts(domain.RunAffected)
+}
+
 // toLarge takes the large road: the planner starts.
 func toLarge(s state, ev Event) (state, []action) {
 	s.Quick = false
@@ -456,6 +462,7 @@ var table = map[domain.Phase][]row{
 	domain.PhaseNone: {
 		{Requested, engineer, to(domain.PhaseDesigning, domain.DesignDebate)},
 		{Requested, always, to(domain.PhaseRouting, domain.ChooseRoute)},
+		{Adopted, always, toAdopted},
 	},
 	domain.PhaseRouting: {
 		{RouteChosen, small, toQuick},

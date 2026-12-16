@@ -51,6 +51,8 @@ type HookEvent struct {
 	AgentEffort string
 	// Skill is tool_input.skill of the Skill tool.
 	Skill string
+	// SkillArgs is tool_input.args of the Skill tool.
+	SkillArgs string
 	// FilePath is tool_input.file_path (or notebook_path).
 	FilePath string
 	// Questions are the AskUserQuestion question texts; InputHasAnswers is true when
@@ -187,6 +189,9 @@ type Hooks struct {
 	Format Formatter
 	// Files serves the Bash write parser; nil reads paths as they are.
 	Files Files
+	// Ignored lets the main thread write what git ignores while a feature is active; nil means
+	// nothing is ignored, so the gate stops as it always did.
+	Ignored IgnoreCheck
 	// Exe is the path of the nxy binary, with forward slashes.
 	Exe string
 	// ForwardedFrom is the version of the older binary that handed this call over; empty when none did.
@@ -207,7 +212,7 @@ type Hooks struct {
 	Docs Docs
 	// Branches runs the git of the branch step; nil means no branch is made (the feature works where it is).
 	Branches Branches
-	// NoteBranches drops the notes whose branch is gone or merged at SessionStart (nil = never).
+	// NoteBranches marks the notes whose branch is gone or merged, so the question lists them last (nil = never).
 	NoteBranches NoteBranches
 	// Memory serves the repo memory inside the flow; nil means no memory: everything that uses it is skipped.
 	Memory FlowMemory
@@ -285,6 +290,9 @@ func (h Hooks) handlePromptFlow(ctx context.Context, ev HookEvent) HookResponse 
 	if r, ok := h.changeNote(ctx, ev); ok {
 		return h.withRuleHint(ctx, ev, h.deliverPending(ctx, ev, r))
 	}
+	if r, ok := h.adoptCommand(ctx, ev); ok {
+		return r
+	}
 	if r, ok := h.changeCommand(ctx, ev); ok {
 		return h.withRuleHint(ctx, ev, h.deliverPending(ctx, ev, r))
 	}
@@ -305,7 +313,7 @@ func (h Hooks) handle(ctx context.Context, ev HookEvent) HookResponse {
 	case ev.Name == "PreToolUse" && (ev.Tool == "Grep" || ev.Tool == "Glob"):
 		return h.preToolSearch(ctx, ev)
 	case ev.Name == "PreToolUse" && ev.Tool == "Skill":
-		return h.preToolSkill(ev)
+		return h.preToolSkill(ctx, ev)
 	case ev.Name == "PreToolUse" && isAgentTool(ev.Tool):
 		return h.preToolAgent(ctx, ev)
 	case ev.Name == "PostToolUse" && isAgentTool(ev.Tool):
@@ -314,6 +322,7 @@ func (h Hooks) handle(ctx context.Context, ev HookEvent) HookResponse {
 		}
 		return h.deliverPending(ctx, ev, h.postToolAgent(ctx, ev))
 	case ev.Name == "UserPromptSubmit":
+		h.markPrompt(ctx, ev)
 		r, ok, again := h.bootstrapTextAnswer(ctx, ev)
 		if ok {
 			return r

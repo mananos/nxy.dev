@@ -61,7 +61,7 @@ Cada uno se cambia por config con `roles.<rol>.model` y `roles.<rol>.effort` ([C
 
 ### Mientras hay una feature sin terminar
 
-El hilo principal tampoco escribe el repo: ni con `Edit` ni por consola (`echo > archivo`, `sed -i`, `tee`, `cp`, `mv`); escribe el implementer. No tenés que hacer nada. Fuera del repo y sobre `.git` o `.nxy` no pasa nada. Si ves un rechazo que empieza con `nxy: feature <id> is in progress`, es esto ([El freno](gate.md)).
+El hilo principal tampoco escribe el repo: ni con `Edit` ni por consola (`echo > archivo`, `sed -i`, `tee`, `cp`, `mv`); escribe el implementer. No tenés que hacer nada. Fuera del repo no pasa nada, y tampoco con los archivos que git ignora (salvo `.git`, `.nxy`, `.claude` y `.env*`, que siguen frenados). Si ves un rechazo que empieza con `nxy: feature <id> is in progress`, es esto ([El freno](gate.md)).
 
 ### El estado de una feature
 
@@ -95,7 +95,7 @@ Hay **una sola feature sin terminar por checkout**; si ya hay una, `/nxy:feature
 
 ### Notas para retomar
 
-Una nota (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otra sesión sin releer el chat. Sin feature activa y con notas en la carpeta, tu primer mensaje dispara la pregunta «¿Con cuál seguimos?» (elegí una, o «Ninguna, es otra cosa»). Una nota guardada en una rama se borra sola cuando esa rama se mergea en la base o ya no existe; las demás vencen a los 30 días. No son lo mismo que los aprendizajes de la [memoria](memoria.md).
+Una nota (`N3`) es algo que dejaste a medias en una carpeta, para retomar en otra sesión sin releer el chat. Sin feature activa y con notas en la carpeta, tu primer mensaje dispara la pregunta «¿Con cuál seguimos?» (elegí una, o «Ninguna, es otra cosa»). Una nota guardada en una rama que se mergeó en la base o ya no existe se conserva, marcada y al final de la lista, hasta que pasen 30 días sin cambios o hagas `note done`; si la actualizás estando en la base, deja de estar atada a esa rama. Las demás también vencen a los 30 días. No son lo mismo que los aprendizajes de la [memoria](memoria.md).
 
 ## Comandos y config
 

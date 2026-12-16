@@ -279,7 +279,7 @@ func TestStopFromEveryLivePhase(t *testing.T) {
 // plus Stop on live phases.
 func TestOutOfOrderIsExhaustive(t *testing.T) {
 	ok := map[domain.Phase][]EventKind{
-		domain.PhaseNone:               {Requested},
+		domain.PhaseNone:               {Requested, Adopted},
 		domain.PhaseRouting:            {RouteChosen},
 		domain.PhaseQuick:              {RouteChosen, QuickDone},
 		domain.PhasePlanning:           {PlanSaved, PlannerReturned, GapsFound, RouteChosen},

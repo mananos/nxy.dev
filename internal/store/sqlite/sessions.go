@@ -25,10 +25,18 @@ type Session struct {
 	EndedAt         int64
 	EndReason       string
 	FeatureID       string
+	// PromptGate is true when the last message the user typed was /nxy:gate.
+	PromptGate bool
+	// WriteGrant is true while the user's answer lets the main thread write code without a feature;
+	// the next message of the user clears it.
+	WriteGrant bool
+	// Adopt is the pending /nxy:review run waiting for the user's OK (the request and the files shown);
+	// empty when there is none. The next message of the user clears it.
+	Adopt string
 }
 
 const sessionCols = `session_id, folder, source, started_at, notes_pending, recommended_note, note_id,
-	stop_asked, last_edit_at, read_hint_at, ended_at, end_reason, feature_id`
+	stop_asked, last_edit_at, read_hint_at, ended_at, end_reason, feature_id, prompt_gate, write_grant, adopt`
 
 func qualified(cols, prefix string) string {
 	parts := strings.Split(cols, ",")
@@ -40,10 +48,10 @@ func qualified(cols, prefix string) string {
 
 func scanSession(r interface{ Scan(...any) error }) (Session, error) {
 	var s Session
-	var pending, asked int
+	var pending, asked, pg, wg int
 	err := r.Scan(&s.ID, &s.Folder, &s.Source, &s.StartedAt, &pending, &s.RecommendedNote, &s.NoteID,
-		&asked, &s.LastEditAt, &s.ReadHintAt, &s.EndedAt, &s.EndReason, &s.FeatureID)
-	s.NotesPending, s.StopAsked = pending != 0, asked != 0
+		&asked, &s.LastEditAt, &s.ReadHintAt, &s.EndedAt, &s.EndReason, &s.FeatureID, &pg, &wg, &s.Adopt)
+	s.NotesPending, s.StopAsked, s.PromptGate, s.WriteGrant = pending != 0, asked != 0, pg != 0, wg != 0
 	return s, err
 }
 
@@ -60,15 +68,42 @@ func (s *Store) StartSession(ctx context.Context, x Session) error {
 	if x.StartedAt == 0 {
 		x.StartedAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (`+sessionCols+`, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (`+sessionCols+`, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(session_id) DO UPDATE SET folder=excluded.folder, source=excluded.source,
+		write_grant=CASE WHEN excluded.source='compact' THEN sessions.write_grant ELSE 0 END,
+		adopt=CASE WHEN excluded.source='compact' THEN sessions.adopt ELSE '' END,
 		feature_id=CASE WHEN excluded.feature_id<>'' THEN excluded.feature_id ELSE sessions.feature_id END,
 		started_at=excluded.started_at, notes_pending=excluded.notes_pending,
 		recommended_note=excluded.recommended_note, note_id=excluded.note_id, stop_asked=excluded.stop_asked,
 		last_edit_at=excluded.last_edit_at, read_hint_at=excluded.read_hint_at, ended_at=0, end_reason='',
 		updated_at=excluded.updated_at`,
 		x.ID, x.Folder, x.Source, x.StartedAt, b2i(x.NotesPending), x.RecommendedNote, x.NoteID,
-		b2i(x.StopAsked), x.LastEditAt, x.ReadHintAt, x.EndedAt, x.EndReason, x.FeatureID, now)
+		b2i(x.StopAsked), x.LastEditAt, x.ReadHintAt, x.EndedAt, x.EndReason, x.FeatureID, b2i(x.PromptGate), b2i(x.WriteGrant), x.Adopt, now)
+	return err
+}
+
+// MarkPrompt records whether the last message the user typed was /nxy:gate, creating the row if needed.
+// A message of the user also takes the write grant away.
+func (s *Store) MarkPrompt(ctx context.Context, id, folder string, gate bool, at int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (session_id, folder, started_at, prompt_gate, updated_at)
+		VALUES (?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET prompt_gate=excluded.prompt_gate, write_grant=0, adopt='',
+		updated_at=excluded.updated_at`, id, folder, at, b2i(gate), s.nowMs())
+	return err
+}
+
+// SetAdopt keeps (or, with "", drops) the /nxy:review run waiting for the user's OK, creating the row if needed.
+func (s *Store) SetAdopt(ctx context.Context, id, folder, adopt string, at int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (session_id, folder, started_at, adopt, updated_at)
+		VALUES (?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET adopt=excluded.adopt, updated_at=excluded.updated_at`,
+		id, folder, at, adopt, s.nowMs())
+	return err
+}
+
+// GrantWrites lets the main thread of the session write code until the user's next message, creating the row if needed.
+func (s *Store) GrantWrites(ctx context.Context, id, folder string, at int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (session_id, folder, started_at, write_grant, updated_at)
+		VALUES (?,?,?,1,?) ON CONFLICT(session_id) DO UPDATE SET write_grant=1, updated_at=excluded.updated_at`,
+		id, folder, at, s.nowMs())
 	return err
 }
 

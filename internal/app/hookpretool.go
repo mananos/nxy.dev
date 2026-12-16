@@ -9,12 +9,13 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/searchscope"
 )
 
-// shellWrites returns the files the command writes inside the repo (outside .git and .nxy), in the
-// form normPath gives. Pure string work: commands without such targets never open the store.
-func (h Hooks) shellWrites(ev HookEvent) []string {
+// shellWriteTargets returns the files the command writes inside the repo (outside .git and .nxy), in
+// the form normPath gives and in their original case (for git), and whether some target sits in .git
+// or .nxy of the session folder. Pure string work: commands without write targets never open the store.
+func (h Hooks) shellWriteTargets(ev HookEvent) (norm, orig []string, protected bool) {
 	root := ev.ProjectDir
 	if root == "" {
-		return nil
+		return nil, nil, false
 	}
 	cwd := ev.Cwd
 	if cwd == "" {
@@ -26,17 +27,22 @@ func (h Hooks) shellWrites(ev HookEvent) []string {
 	}
 	targets := filter.WriteTargets(ev.Command, cwd, o)
 	if len(targets) == 0 {
-		return nil
+		return nil, nil, false
 	}
 	r := normPath(root, "")
-	var out []string
 	for _, t := range targets {
 		p := normPath(t, "")
-		if within(r, p) && !within(r+"/.git", p) && !within(r+"/.nxy", p) {
-			out = append(out, p)
+		if !within(r, p) {
+			continue
 		}
+		if within(r+"/.git", p) || within(r+"/.nxy", p) {
+			protected = true
+			continue
+		}
+		norm = append(norm, p)
+		orig = append(orig, t)
 	}
-	return out
+	return norm, orig, protected
 }
 
 // shellCodeGate is the write gate for a shell write of the main thread without a feature: a write
@@ -68,6 +74,9 @@ func (h Hooks) preToolBash(ctx context.Context, ev HookEvent) HookResponse {
 	if !ev.HasCommand {
 		return HookResponse{}
 	}
+	if r, ok := h.selfGate(ctx, ev); ok {
+		return r
+	}
 	if r, ok := h.ownStep(ctx, ev); ok {
 		return r
 	}
@@ -81,7 +90,12 @@ func (h Hooks) preToolBash(ctx context.Context, ev HookEvent) HookResponse {
 			return r
 		}
 	}
-	writes := h.shellWrites(ev)
+	writes, writesOrig, protected := h.shellWriteTargets(ev)
+	if protected && ev.AgentID == "" {
+		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" && !quickPath(f) {
+			return HookResponse{Deny: featureDeny(f, true)}
+		}
+	}
 	if ev.AgentID != "" && ev.AgentType == roleDocumenter && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
 			return HookResponse{Deny: "nxy: feature " + f.ID + " — the documenter edits docs with Edit/Write, not through the shell"}
@@ -89,13 +103,13 @@ func (h Hooks) preToolBash(ctx context.Context, ev HookEvent) HookResponse {
 	}
 	if foreignAgent(ev) && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
-			return HookResponse{Deny: mainThreadWriteDeny(f)}
+			return HookResponse{Deny: featureDeny(f, false)}
 		}
 	}
 	if (ev.AgentID == "" || ev.AgentType == roleImplementer) && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
-			if ev.AgentID == "" && !quickPath(f) {
-				return HookResponse{Deny: mainThreadWriteDeny(f)}
+			if ev.AgentID == "" && !quickPath(f) && !h.mainMayWrite(ctx, ev, writesOrig) {
+				return HookResponse{Deny: featureDeny(f, true)}
 			}
 			if f.State.Phase == domain.PhaseRunningBatch {
 				n, _ := h.editBatch(f, ev, writes[0])
