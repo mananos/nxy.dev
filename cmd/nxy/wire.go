@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	nxydev "github.com/mananos/nxy.dev/v2"
 	"github.com/mananos/nxy.dev/v2/internal/affected"
 	"github.com/mananos/nxy.dev/v2/internal/app"
 	"github.com/mananos/nxy.dev/v2/internal/configedit"
@@ -22,6 +23,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/probe"
 	"github.com/mananos/nxy.dev/v2/internal/review"
+	"github.com/mananos/nxy.dev/v2/internal/runner"
 	"github.com/mananos/nxy.dev/v2/internal/store/sqlite"
 	"github.com/mananos/nxy.dev/v2/internal/tools"
 	"github.com/mananos/nxy.dev/v2/internal/worktree"
@@ -45,6 +47,47 @@ func (roleConfig) Role(projectDir, role string) (string, string, string) {
 	cfg := platform.LoadConfig(projectDir, os.Getenv)
 	model, effort := configedit.RoleOf(cfg, role)
 	return model, effort, configedit.InvalidOf(cfg, role)
+}
+
+// lensRunner runs one isolated lens with claude -p (internal/runner).
+type lensRunner struct{}
+
+func (lensRunner) RunLens(ctx context.Context, r app.LensRequest) (app.LensReply, error) {
+	res, err := runner.Run(ctx, runner.Request{
+		Prompt: r.Prompt, System: r.System, Model: r.Model, Effort: r.Effort, Repos: r.Repos, Timeout: r.Timeout,
+	})
+	if err != nil {
+		var re *runner.Error
+		if errors.As(err, &re) {
+			kinds := map[runner.Kind]app.LensFailKind{
+				runner.NoClaude: app.LensNoClaude, runner.NoLogin: app.LensNoLogin, runner.NoQuota: app.LensNoQuota,
+				runner.Timeout: app.LensTimeout, runner.Canceled: app.LensCanceled, runner.Other: app.LensOther,
+			}
+			return app.LensReply{}, &app.LensError{Kind: kinds[re.Kind], Msg: re.Msg}
+		}
+		return app.LensReply{}, err
+	}
+	return app.LensReply{Text: res.Text, Model: res.Model, Turns: res.Turns, Usage: res.Usage, UsageKnown: res.UsageKnown}, nil
+}
+
+// reviewEngine reads review.engine of the merged config.
+type reviewEngine struct{}
+
+func (reviewEngine) Engine(projectDir string) (string, string) {
+	return configedit.EngineOf(platform.LoadConfig(projectDir, os.Getenv))
+}
+
+// roleDefaults reads model and effort from the frontmatter of the embedded agent files.
+type roleDefaults struct{}
+
+func (roleDefaults) Defaults(role string) (string, string) {
+	switch role {
+	case "reviewer":
+		return review.AgentDefaults(nxydev.ReviewerAgent)
+	case "reviewer-quick":
+		return review.AgentDefaults(nxydev.ReviewerQuickAgent)
+	}
+	return "", ""
 }
 
 // batchPause reads batches.pause of the merged config.
@@ -875,6 +918,7 @@ func newHooksStore() (app.Hooks, *lazyStore) {
 		Gate: gateFiles{getenv: os.Getenv}, Context: claudeContext{},
 		LegacyData: legacyFiles{}, LegacyStore: st,
 		AgentFiles: claudecode.AgentFile{}, Runs: st,
+		LensRunner: lensRunner{}, ReviewEngine: reviewEngine{}, RoleDefaults: roleDefaults{},
 		D2:            d2Check,
 		Probe:         acceptProbe{},
 		ForwardedFrom: os.Getenv("NXY_FORWARDED_FROM"),

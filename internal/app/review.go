@@ -92,6 +92,13 @@ func (h Hooks) raisePlanRisk(dir string, p *domain.Plan) {
 func (h Hooks) prepareReview(ctx context.Context, f domain.Feature) domain.Review {
 	a, sel, why := h.assessReview(ctx, f)
 	rv := domain.Review{Risk: a.Risk, RiskWhy: why, Quick: a.Tier == review.TierQuick && a.Risk == domain.RiskLow, Warning: h.reviewWarning(f.ProjectDir)}
+	if h.ReviewEngine != nil {
+		var ew string
+		rv.Engine, ew = h.reviewEngine(f.ProjectDir)
+		if ew != "" {
+			rv.Warning = strings.Join(nonEmpty(rv.Warning, ew), "; ")
+		}
+	}
 	for _, s := range sel {
 		if rv.Quick && !s.Lens.Always {
 			continue
@@ -228,8 +235,11 @@ func (h Hooks) assessReview(ctx context.Context, f domain.Feature) (review.Asses
 // ensureReview prepares and stores the review of a feature in reviewing that has none (the process
 // died between the transition and its preparation); any hook that reads the feature calls it.
 func (h Hooks) ensureReview(ctx context.Context, f domain.Feature) domain.Feature {
-	if f.State.Phase != domain.PhaseReviewing || f.Review != nil {
+	if f.State.Phase != domain.PhaseReviewing {
 		return f
+	}
+	if f.Review != nil {
+		return h.refreshEngine(ctx, f)
 	}
 	rv := h.prepareReview(ctx, f)
 	if nf, _, err := h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
@@ -240,6 +250,45 @@ func (h Hooks) ensureReview(ctx context.Context, f domain.Feature) domain.Featur
 		return true
 	}); err == nil {
 		f = nf
+	}
+	return f
+}
+
+// normEngine reads an empty engine as the agent.
+func normEngine(e string) string {
+	if e == "" {
+		return domain.EngineAgent
+	}
+	return e
+}
+
+// reviewEngine is the engine the config sets for the project, with its warning; no port, the agent.
+func (h Hooks) reviewEngine(dir string) (string, string) {
+	if h.ReviewEngine == nil {
+		return domain.EngineAgent, ""
+	}
+	e, w := h.ReviewEngine.Engine(dir)
+	return normEngine(e), w
+}
+
+// refreshEngine keeps Review.Engine at what the config says while some lens is still pending, so a
+// change of review.engine applies to those; it stores only when the engine changed.
+func (h Hooks) refreshEngine(ctx context.Context, f domain.Feature) domain.Feature {
+	if h.ReviewEngine == nil || f.Review == nil || len(pendingLenses(f.Review)) == 0 {
+		return f
+	}
+	eng, _ := h.reviewEngine(f.ProjectDir)
+	if eng == normEngine(f.Review.Engine) {
+		return f
+	}
+	if nf, ok, err := h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
+		if g.State.Phase != domain.PhaseReviewing || g.Review == nil || len(pendingLenses(g.Review)) == 0 || normEngine(g.Review.Engine) == eng {
+			return false
+		}
+		g.Review.Engine = eng
+		return true
+	}); err == nil && ok {
+		return nf
 	}
 	return f
 }

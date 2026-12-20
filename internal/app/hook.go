@@ -232,6 +232,10 @@ type Hooks struct {
 	// AgentFiles and Runs record what each subagent cost at SubagentStop; either nil means no record.
 	AgentFiles AgentFiles
 	Runs       AgentRuns
+	// LensRunner, ReviewEngine and RoleDefaults serve the isolated reviewer; nil means the engine agent.
+	LensRunner   LensRunner
+	ReviewEngine ReviewEngine
+	RoleDefaults RoleDefaults
 	// HandBackWait is how the hand-back of a background agent waits for its SubagentStop.
 	HandBackWait HandBackWait
 	// D2 tries the d2 of the design before it is saved; nil tests nothing.

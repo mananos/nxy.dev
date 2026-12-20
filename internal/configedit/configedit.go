@@ -16,6 +16,8 @@ var (
 	Efforts = []string{"low", "medium", "high", "xhigh", "max"}
 	// Roles are the subagents whose model and effort the user can choose.
 	Roles = []string{"planner", "implementer", "reviewer", "reviewer-quick", "refuter", "scout", "documenter"}
+	// Engines are the values of review.engine: the reviewer as an agent (default) or isolated with claude -p.
+	Engines = []string{"agent", "claude-p"}
 )
 
 // Field is one editable key. Options are the valid values (strings or bools); null is always valid
@@ -38,7 +40,8 @@ func init() {
 		Field{ID: "modules.filter", Path: []string{"modules", "filter"}, Options: []any{true, false}},
 		Field{ID: "filter.engine", Path: []string{"filter", "engine"}, Options: []any{"auto", "rtk", "off"}},
 		Field{ID: "batches.pause", Path: []string{"batches", "pause"}, Options: []any{true, false}},
-		Field{ID: "branch.propose", Path: []string{"branch", "propose"}, Options: []any{true, false}})
+		Field{ID: "branch.propose", Path: []string{"branch", "propose"}, Options: []any{true, false}},
+		Field{ID: "review.engine", Path: []string{"review", "engine"}, Options: toAny(Engines)})
 }
 
 func toAny(s []string) []any {
@@ -203,7 +206,21 @@ func RoleOf(cfg map[string]any, role string) (model, effort string) {
 	return m, e
 }
 
-// Problem is a roles.<role>.model or effort value the config carries that is not valid.
+// EngineOf is the review engine the config sets and the warning for an invalid value. A missing or
+// null value is agent; an invalid one is agent too, with a warning that lists the valid values.
+func EngineOf(cfg map[string]any) (engine, warning string) {
+	review, _ := cfg["review"].(map[string]any)
+	v, present := review["engine"]
+	if !present || v == nil {
+		return "agent", ""
+	}
+	if s, ok := v.(string); ok && contains(Engines, s) {
+		return s, ""
+	}
+	return "agent", Problem{Key: "review.engine", Value: v}.Message()
+}
+
+// Problem is a roles.<role>.model or effort value, or a review.engine, the config carries that is not valid.
 type Problem struct {
 	Key   string
 	Value any
@@ -211,6 +228,9 @@ type Problem struct {
 
 // Message is the warning for the user, with the valid values.
 func (p Problem) Message() string {
+	if p.Key == "review.engine" {
+		return fmt.Sprintf("review.engine: valor inválido %s; se usa agent (válidos: %s)", shown(p.Value), strings.Join(Engines, ", "))
+	}
 	valid := Models
 	if strings.HasSuffix(p.Key, ".effort") {
 		valid = Efforts
@@ -247,6 +267,10 @@ func Invalid(cfg map[string]any) []Problem {
 			}
 			out = append(out, Problem{Key: "roles." + role + "." + k.name, Value: v})
 		}
+	}
+	if _, warn := EngineOf(cfg); warn != "" {
+		review, _ := cfg["review"].(map[string]any)
+		out = append(out, Problem{Key: "review.engine", Value: review["engine"]})
 	}
 	return out
 }

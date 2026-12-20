@@ -101,6 +101,22 @@ func DesignDecisions(f domain.Feature) []domain.Decision {
 	return out
 }
 
+// ExtractJSON returns the JSON object of a reply: the text alone, or what is inside
+// a code fence. Anything else comes back trimmed, for Decode to refuse.
+func ExtractJSON(text string) string {
+	t := strings.TrimSpace(text)
+	if i := strings.Index(t, "```"); i >= 0 {
+		rest := t[i+3:]
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			rest = rest[nl+1:]
+			if j := strings.Index(rest, "```"); j >= 0 {
+				return strings.TrimSpace(rest[:j])
+			}
+		}
+	}
+	return t
+}
+
 // Decode reads one submission; an unknown field or trailing content is an error.
 func Decode(r io.Reader) (Submission, error) {
 	var s Submission

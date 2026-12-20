@@ -169,6 +169,17 @@ func newUsage(getenv func(string) string, getwd func() string, clock func() time
 			}
 			return m
 		}},
+		ReviewRuns: func(session string, since, until int64) []report.ReviewRun {
+			r := open()
+			if r == nil {
+				return nil
+			}
+			rs, err := r.ReviewRuns(context.Background(), session, since, until)
+			if err != nil {
+				return nil
+			}
+			return rs
+		},
 		Config:        func(dir string) map[string]any { return platform.LoadConfig(dir, getenv) },
 		BroadSearches: claudecode.BroadSearchesInTranscript,
 		Gain: func(here bool, cwd string) (any, bool) {

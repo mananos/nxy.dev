@@ -75,6 +75,8 @@ type LensRun struct {
 	Delivered  []string `json:"delivered,omitempty"` // K<n> of the repo rules its reviewer received
 	// Origins says from which repos (by name) each delivered id came.
 	Origins map[string][]string `json:"origins,omitempty"`
+	// Fallback says why the isolated run gave up and the lens goes to the nxy:reviewer agent.
+	Fallback string `json:"fallback,omitempty"`
 }
 
 // Review is the review of a finished feature.
@@ -91,6 +93,10 @@ type Review struct {
 	Chosen    []string         `json:"chosen,omitempty"`
 	FullPath  string           `json:"full_path,omitempty"`
 	Warning   string           `json:"warning,omitempty"` // invalid user/repo lens files, ignored
+	// Engine is the one in force for the lenses still pending: EngineAgent or EngineClaudeP.
+	Engine string `json:"engine,omitempty"`
+	// Blocked is what claude said when a lens ran out of quota; shown in the question.
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // Pick records whether the user chose to fix one offered finding.

@@ -1,0 +1,2 @@
+ALTER TABLE agent_runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'agent';
+ALTER TABLE agent_runs ADD COLUMN cost_unknown INTEGER NOT NULL DEFAULT 0;

@@ -52,8 +52,9 @@ K<n> are rules of this repo, G<n> the user's global rules, A<n> learnings about 
 {{end}}{{else}}
 (no diff included: read the files yourself)
 {{end}}{{if .Cut}}
-## Files too big for this prompt: read them yourself (git diff, Read)
-{{range .Cut}}
+{{if .Isolated}}## Files too big for this prompt: read them with Read (the changed lines are listed)
+{{else}}## Files too big for this prompt: read them yourself (git diff, Read)
+{{end}}{{range .Cut}}
 - {{.}}{{end}}
 {{end}}
 ## How to review
@@ -75,7 +76,14 @@ Example:
 
 {{.Example}}
 
-## How to save
+{{if .Isolated}}## How to answer
+
+You have no shell and nothing to save with: reply with only the JSON object of the response format, nothing before or after it (no prose, no code fence). nxy validates it and saves it itself. If it is rejected you get the problems back once.
+
+You start in an empty folder. You may only read, with Read, Grep and Glob, inside these repo folders (use absolute paths):
+{{range .Dirs}}
+- {{.}}{{end}}
+{{else}}## How to save
 
 Save with one Bash call, the JSON on stdin. Run the command exactly as written, without `cd` or anything chained: nxy runs it in the project folder itself.
 
@@ -91,3 +99,4 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 '@ | & "{{.Exe}}" review save --feature {{.Feature.ID}} --lens {{.Lens.Name}}
 
 If it prints problems, fix them and save again in the same turn. When it succeeds, your final reply is exactly the line `review save` printed and nothing else. No findings, no summary: nxy shows them to the user itself.
+{{end}}

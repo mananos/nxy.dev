@@ -351,7 +351,7 @@ func (v *viewSource) featureData(ctx context.Context, row sqlite.FeatureRow) (fe
 				Calls: fin.Calls, TokensIn: int64(fin.Usage.Input), TokensOut: int64(fin.Usage.Output),
 				CacheRead: int64(fin.Usage.CacheRead), CacheWrite: int64(fin.Usage.CacheWrite5m + fin.Usage.CacheWrite1h),
 				CostUSD: fin.USD, CostEstimated: fin.USDEstimated || fin.USDPartial,
-				StartedAt: at.firstTs, EndedAt: at.lastTs,
+				Engine: domain.EngineAgent, StartedAt: at.firstTs, EndedAt: at.lastTs,
 			})
 		}
 	}
@@ -367,7 +367,7 @@ func (v *viewSource) featureData(ctx context.Context, row sqlite.FeatureRow) (fe
 	}
 	for _, r := range fd.runs {
 		fd.usd += r.CostUSD
-		fd.est = fd.est || r.CostEstimated
+		fd.est = fd.est || r.CostEstimated || r.CostUnknown
 	}
 	for _, l := range fd.live {
 		fd.usd += l.Usage.USD

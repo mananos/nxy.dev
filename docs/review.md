@@ -60,6 +60,17 @@ En el camino rápido, `Risk: none` cierra sin review sólo si la evaluación tam
 - Un hallazgo sin `path:línea` o sin un escenario «entrada → resultado» se descarta antes de que lo veas.
 - «Lo causó el cambio» quiere decir que cae a 3 líneas o menos de un tramo modificado.
 - Con más de 16 hallazgos, ves los más graves y nxy dice cuántos quedaron afuera.
+- Una lente que no se guardó se nombra siempre («Lentes sin revisar: ...»), con cualquier motor. Si falta la base, los criterios figuran como «sin revisar» y no como un `?` suelto.
+
+### El reviewer aislado (opcional)
+
+Por defecto cada lente la revisa un agente (`review.engine = agent`). Con `review.engine = claude-p` las lentes las corre nxy mismo con `claude -p`, aisladas. Se activa en `/nxy:config`, global o por repo; un valor inválido vale `agent` y la review te avisa. Un cambio de motor vale para las lentes que todavía faltan.
+
+- **Cómo corre.** Al entrar en review, el hilo principal recibe un solo comando, `nxy review lenses --feature <id>`, en primer plano (timeout de 10 minutos). Go corre en paralelo todas las lentes pendientes, incluidas `base`, quick y `contract`, cada una con su timeout, y guarda cada una al terminar. Repetirlo corre sólo las que faltan. El `refuter` sigue siendo un agente.
+- **Qué aísla.** El diff va en el prompt. El reviewer sólo tiene Read, Grep y Glob, limitados a los repos de la feature, y arranca desde una carpeta temporal vacía: sin Bash, sin editar, sin settings ni `CLAUDE.md`. Al terminar nxy mata todo el árbol de procesos (job object en Windows, grupo de procesos en Linux y Mac, que también muere con Ctrl+C o SIGTERM).
+- **Límites por lente.** Cada lente tiene su timeout y un tope de tiempo total; la review exige lo mismo que con agentes.
+- **Fallback.** Si el JSON es inválido, nxy reintenta una vez con los errores. Si vuelve a fallar, hay timeout, no hay `claude` o no hay login, esa lente pasa a `nxy:reviewer` (o `reviewer-quick`) y se te avisa cuál y por qué. Sin cuota, nxy te pregunta qué hacer. Toda lente que falte se nombra; sin la base, los criterios quedan «sin revisar».
+- **Costo.** Cada corrida se guarda como las de un agente, con su motor y los reintentos, a precios de nxy; `stats` separa los motores. Si `claude` no informó el uso, el costo figura como desconocido. No hay tope en dólares. El modelo y el esfuerzo salen de los roles `reviewer` y `reviewer-quick`.
 
 ### Docs
 

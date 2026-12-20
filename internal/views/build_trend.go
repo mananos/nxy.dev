@@ -119,25 +119,35 @@ func BuildTrend(in TrendIn) Trend {
 	}
 	sortModelRows(t.Models)
 
-	byRole := map[string]*AgentRow{}
-	timed := map[string]int{}
-	total := map[string]int64{}
+	type roleEngine struct{ role, engine string }
+	byRole := map[roleEngine]*AgentRow{}
+	timed := map[roleEngine]int{}
+	total := map[roleEngine]int64{}
 	for _, r := range in.Runs {
-		a := byRole[r.Role]
+		eng := r.Engine
+		if eng == domain.EngineAgent {
+			eng = ""
+		}
+		k := roleEngine{r.Role, eng}
+		a := byRole[k]
 		if a == nil {
-			a = &AgentRow{Role: r.Role}
-			byRole[r.Role] = a
+			a = &AgentRow{Role: r.Role, Engine: eng}
+			byRole[k] = a
 		}
 		a.Runs++
-		a.USD += r.CostUSD
+		if r.CostUnknown {
+			a.UnknownRuns++
+		} else {
+			a.USD += r.CostUSD
+		}
 		if r.StartedAt > 0 && r.EndedAt >= r.StartedAt {
-			timed[r.Role]++
-			total[r.Role] += r.EndedAt - r.StartedAt
+			timed[k]++
+			total[k] += r.EndedAt - r.StartedAt
 		}
 	}
-	for role, a := range byRole {
-		if n := timed[role]; n > 0 {
-			a.AvgMs = total[role] / int64(n)
+	for k, a := range byRole {
+		if n := timed[k]; n > 0 {
+			a.AvgMs = total[k] / int64(n)
 		}
 		t.Agents = append(t.Agents, *a)
 	}
@@ -146,7 +156,10 @@ func BuildTrend(in TrendIn) Trend {
 		if a.USD != b.USD {
 			return a.USD > b.USD
 		}
-		return a.Role < b.Role
+		if a.Role != b.Role {
+			return a.Role < b.Role
+		}
+		return a.Engine < b.Engine
 	})
 	return t
 }

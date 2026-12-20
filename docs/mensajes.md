@@ -60,6 +60,7 @@ Más en [Una feature, paso a paso](feature.md), [Plan y lotes](plan-y-lotes.md) 
 | **Afectados fallidos** / **Afectados sin verificar** | Los tests afectados fallaron dos veces, o no hubo ninguno que correr | **Reintentar**; **Seguir** (queda marcado «sin verificar», nunca como verde); **Parar** |
 | **nxy feature `<id>`: ¿qué hallazgos arreglamos?** | Hallazgos `H1`, `H2`… de la review | Marcá los que querés arreglar antes del PR, o ninguno. Los preexistentes son informativos |
 | **Arreglos fallidos** | Los arreglos elegidos no quedaron en verde | **Reintentar**, **Seguir** o **Parar** |
+| **nxy feature `<id>`: se acabó la cuota de claude en la review — ¿qué hacemos?** | Con la review aislada (`review.engine` en `claude-p`), a una lente se le acabó la cuota; las lentes ya guardadas se conservan | **Reintentar** corre sólo las lentes que faltan; **Seguir** cierra la review sin ellas y las nombra (sin la base, los criterios quedan sin revisar); **Parar** termina la feature |
 | **nxy feature `<id>`: el planner no guardó un plan — ¿qué hacemos?** | El planner terminó sin guardar un plan | **Reintentar** o **Parar** |
 | **nxy feature `<id>`: ¿actualizar los docs que nombran este cambio?** (**Actualizar docs** / **Dejar**) | Hay docs de usuario que nombran lo que cambió | **Actualizar docs** si querés que viajen en el mismo PR |
 | **nxy feature `<id>`: ¿qué guardar como regla del repo? (1/2)** | Las decisiones `[repo]` del plan o del diseño pueden quedar como reglas | Marcá sólo las que valen para todo el repo; **Ninguna** no guarda nada |

@@ -173,6 +173,14 @@ func decision(f domain.Feature, a *Ask) bool {
 			Option{Label: plan.Retry, Description: "Mandar de nuevo al implementer a arreglarlos"},
 			Option{Label: plan.Continue, Description: "Aceptarlo como está y terminar"},
 			Option{Label: plan.Stop, Description: "Terminar la feature"})
+	case domain.PhaseReviewBlocked:
+		a.Kind = KindReviewBlocked
+		a.Title = "Review sin cuota"
+		a.Body = reviewBlockedBody(f)
+		a.Questions = one(plan.ReviewBlockedQuestion(f.ID), "Review",
+			Option{Label: plan.Retry, Description: "Correr de nuevo las lentes que faltan"},
+			Option{Label: plan.Continue, Description: "Cerrar la review sin ellas; las que faltan quedan nombradas"},
+			Option{Label: plan.Stop, Description: "Terminar la feature"})
 	case domain.PhasePlannerFailed:
 		a.Kind = KindPlannerFailed
 		a.Questions = one(plan.PlannerFailedQuestion(f.ID), "Planner",
@@ -182,6 +190,31 @@ func decision(f domain.Feature, a *Ask) bool {
 		return false
 	}
 	return true
+}
+
+// reviewBlockedBody says which lenses are saved, which are missing and what claude answered.
+func reviewBlockedBody(f domain.Feature) string {
+	if f.Review == nil {
+		return ""
+	}
+	var saved []string
+	for _, l := range f.Review.Lenses {
+		if l.Saved {
+			saved = append(saved, l.Name)
+		}
+	}
+	missing := review.Missing(*f.Review)
+	b := "Se acabó la cuota de claude durante la review."
+	if len(saved) > 0 {
+		b += " Guardadas: " + strings.Join(saved, ", ") + "."
+	}
+	if len(missing) > 0 {
+		b += " Faltan: " + strings.Join(missing, ", ") + "."
+	}
+	if m := strings.TrimSpace(f.Review.Blocked); m != "" {
+		b += "\nclaude dijo: " + m
+	}
+	return b
 }
 
 // pauseBody says what is left and that nxy does not commit: the user reviews and commits by hand.

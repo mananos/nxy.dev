@@ -17,10 +17,32 @@ import (
 
 // reviewerInstruction words the DispatchReviewer step: every pending lens in one response,
 // or the single quick reviewer, or the wait when everything is already out.
-func reviewerInstruction(f domain.Feature) string {
+func reviewerInstruction(f domain.Feature, exe string) string {
 	var rv domain.Review
 	if f.Review != nil {
 		rv = *f.Review
+	}
+	isolated := rv.Engine == domain.EngineClaudeP
+	// With the isolated engine, the lenses still without fallback run in one nxy command.
+	toRun, notice := false, ""
+	if isolated {
+		var why []string
+		for _, l := range rv.Lenses {
+			if l.Dispatched || l.Saved {
+				continue
+			}
+			if l.Fallback == "" {
+				toRun = true
+			} else {
+				why = append(why, fmt.Sprintf("%s (%s)", l.Name, l.Fallback))
+			}
+		}
+		if len(why) > 0 {
+			notice = "\nFirst tell the user that these lenses go to the agent and why: " + strings.Join(why, "; ") + "."
+		}
+	}
+	if toRun {
+		return fmt.Sprintf("nxy: feature %s — Next: run exactly `\"%s\" review lenses --feature %s` as its own Bash call with timeout 600000, not in the background; nxy runs every pending lens isolated, in parallel, and prints the next step.", f.ID, exe, f.ID)
 	}
 	if rv.Quick {
 		if len(rv.Lenses) > 0 && (rv.Lenses[0].Dispatched || rv.Lenses[0].Saved) {
@@ -30,7 +52,7 @@ func reviewerInstruction(f domain.Feature) string {
 		if len(rv.Lenses) > 0 {
 			lens = rv.Lenses[0].Name
 		}
-		return fmt.Sprintf("nxy: feature %s — Next: Agent tool, subagent_type `nxy:reviewer-quick`, prompt `feature %s review %s`; nothing else, nxy writes its prompt; it may run in the background.", f.ID, f.ID, lens)
+		return fmt.Sprintf("nxy: feature %s — Next: Agent tool, subagent_type `nxy:reviewer-quick`, prompt `feature %s review %s`; nothing else, nxy writes its prompt; it may run in the background.", f.ID, f.ID, lens) + notice
 	}
 	var pending []string
 	for _, l := range rv.Lenses {
@@ -46,6 +68,7 @@ func reviewerInstruction(f domain.Feature) string {
 	for _, name := range pending {
 		fmt.Fprintf(&b, "\n- `feature %s review %s`", f.ID, name)
 	}
+	b.WriteString(notice)
 	return b.String()
 }
 
@@ -189,7 +212,7 @@ func instruction(f domain.Feature, note, exe string, stop bool) string {
 		}
 		s = fmt.Sprintf("nxy: feature %s — %s: Agent tool, subagent_type `nxy:implementer`, prompt `feature %s affected fix`; nothing else, nxy writes its prompt; it may run in the background.", f.ID, lead, f.ID)
 	case domain.DispatchReviewer:
-		s = reviewerInstruction(f)
+		s = reviewerInstruction(f, exe)
 	case domain.DispatchRefuter:
 		s = fmt.Sprintf("nxy: feature %s — the review found high-severity findings; Next: Agent tool, subagent_type `nxy:refuter`, prompt `feature %s refute`; nothing else, nxy writes its prompt; it may run in the background.", f.ID, f.ID)
 	case domain.AskFindings:

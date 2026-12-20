@@ -98,6 +98,39 @@ func TestMigrate11To12AddsAgentRuns(t *testing.T) {
 	}
 }
 
+func TestAgentRunEngine(t *testing.T) {
+	s := mustOpen(t, dbPath(t))
+	a := domain.AgentRun{FeatureID: "F1", AgentID: "a1", Role: "reviewer", Engine: domain.EngineClaudeP, Calls: 1, CostUnknown: true, StartedAt: 1, EndedAt: 2}
+	if err := s.RecordAgentRun(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordAgentRun(ctx, domain.AgentRun{FeatureID: "F1", AgentID: "a1", EndedAt: 9}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.AgentRuns(ctx, "F1")
+	if err != nil || len(got) != 1 || got[0] != a {
+		t.Fatalf("round trip = %+v %v", got, err)
+	}
+}
+
+func TestMigrate23To24OldRunsAreAgent(t *testing.T) {
+	path := dbPath(t)
+	migs, _ := embeddedMigrations()
+	s, err := openWith(ctx, path, time.Now, migs[:23])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_runs (feature_id, agent_id, role, calls, started_at, ended_at) VALUES ('F1','old','scout',2,1,2)`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s2 := mustOpen(t, path)
+	got, err := s2.AgentRuns(ctx, "F1")
+	if err != nil || len(got) != 1 || got[0].Engine != domain.EngineAgent || got[0].CostUnknown {
+		t.Fatalf("after migration = %+v %v", got, err)
+	}
+}
+
 func TestMigrate17To18DropsEmptyAgentRuns(t *testing.T) {
 	path := dbPath(t)
 	migs, _ := embeddedMigrations()
@@ -109,7 +142,8 @@ func TestMigrate17To18DropsEmptyAgentRuns(t *testing.T) {
 	full := domain.AgentRun{FeatureID: "F1", AgentID: "full", Role: "scout", Calls: 2, StartedAt: 1, EndedAt: 2}
 	noCalls := domain.AgentRun{FeatureID: "F1", AgentID: "nocalls", Role: "scout", StartedAt: 1, EndedAt: 2}
 	for _, r := range []domain.AgentRun{empty, full, noCalls} {
-		if err := s.RecordAgentRun(ctx, r); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_runs (feature_id, agent_id, role, calls, started_at, ended_at) VALUES (?,?,?,?,?,?)`,
+			r.FeatureID, r.AgentID, r.Role, r.Calls, r.StartedAt, r.EndedAt); err != nil {
 			t.Fatal(err)
 		}
 	}

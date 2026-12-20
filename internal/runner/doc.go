@@ -1,2 +1,2 @@
-// Package runner runs a role: native today; claude -p, opencode or codex later.
+// Package runner runs a review role in isolation with claude -p: no settings, no tools beyond Read, Grep and Glob.
 package runner

@@ -25,6 +25,7 @@ const (
 	PhaseAffectedFailed     Phase = "affected_failed"
 	PhaseAffectedUnverified Phase = "affected_unverified"
 	PhaseReviewing          Phase = "reviewing"
+	PhaseReviewBlocked      Phase = "review_blocked"
 	PhaseRefuting           Phase = "refuting"
 	PhaseChoosingFindings   Phase = "choosing_findings"
 	PhaseFixing             Phase = "fixing"
@@ -41,7 +42,7 @@ const (
 var Phases = []Phase{
 	PhaseRouting, PhaseQuick, PhaseDesigning, PhasePlanning, PhaseQuestions, PhaseNoTests, PhaseApproval, PhaseChangeNote,
 	PhasePlannerFailed, PhaseRepoClash, PhaseBranch, PhaseRunningBatch, PhaseVerifyingBatch, PhaseBatchFailed, PhaseBatchPause,
-	PhaseAffected, PhaseAffectedFix, PhaseAffectedFailed, PhaseAffectedUnverified, PhaseReviewing,
+	PhaseAffected, PhaseAffectedFix, PhaseAffectedFailed, PhaseAffectedUnverified, PhaseReviewing, PhaseReviewBlocked,
 	PhaseRefuting, PhaseChoosingFindings, PhaseFixing,
 	PhaseFixVerify, PhaseFixesFailed, PhaseDocsCheck, PhaseDocs, PhaseDocumenting, PhaseRules, PhaseDone,
 }
@@ -82,6 +83,7 @@ var phaseTable = map[Phase]phaseInfo{
 	PhaseAffectedFailed:     {NeedsYou, "Afectados fallidos"},
 	PhaseAffectedUnverified: {NeedsYou, "Afectados sin verificar"},
 	PhaseReviewing:          {Verifying, "Revisando"},
+	PhaseReviewBlocked:      {NeedsYou, "Review sin cuota"},
 	PhaseRefuting:           {Verifying, "Refutando hallazgos"},
 	PhaseChoosingFindings:   {NeedsYou, "Elegir hallazgos"},
 	PhaseFixing:             {Working, "Arreglando hallazgos"},

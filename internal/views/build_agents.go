@@ -53,6 +53,8 @@ type agentData struct {
 	in, out, cr, cw         int64
 	cost                    float64
 	est                     bool
+	engine                  string
+	unknown                 bool
 	start, end              int64
 	live                    bool
 	tool                    *ToolUse
@@ -69,6 +71,7 @@ func BuildAgents(in AgentsIn) Agents {
 			id: r.AgentID, role: r.Role, model: r.Model, effort: r.Effort, batch: r.Batch,
 			in: r.TokensIn, out: r.TokensOut, cr: r.CacheRead, cw: r.CacheWrite,
 			cost: r.CostUSD, est: r.CostEstimated, start: r.StartedAt, end: r.EndedAt,
+			engine: engineName(r.Engine), unknown: r.CostUnknown,
 		})
 	}
 	for _, l := range in.Live {
@@ -182,6 +185,7 @@ func usageOf(f metrics.Finished) agentData {
 func (b *agentsBuilder) numbers(n *AgentNode, d agentData, tools []ToolCount) {
 	n.TokensIn, n.TokensOut, n.CacheRead, n.CacheWrite = d.in, d.out, d.cr, d.cw
 	n.CostUSD, n.CostEstimated = d.cost, d.est
+	n.Engine, n.CostUnknown = d.engine, d.unknown
 	if tot := d.in + d.cr + d.cw; tot > 0 {
 		p := float64(d.cr) / float64(tot) * 100
 		n.CacheHitPct = &p
@@ -221,7 +225,16 @@ func (b *agentsBuilder) fill(n *AgentNode, d agentData) {
 		n.Learned = append(n.Learned, strings.TrimSpace(strings.TrimPrefix(l, "learned:")))
 	}
 	b.total += d.cost
-	b.est = b.est || d.est
+	// a run with unknown cost makes the feature total an estimate
+	b.est = b.est || d.est || d.unknown
+}
+
+// engineName is the engine of a run as the views show it: empty for the agent engine.
+func engineName(e string) string {
+	if e == domain.EngineAgent {
+		return ""
+	}
+	return e
 }
 
 func (b *agentsBuilder) stepNode(st domain.Step, data []agentData, used map[int]bool, status map[int]domain.StepStatus) AgentNode {

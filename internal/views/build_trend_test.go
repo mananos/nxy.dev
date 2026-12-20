@@ -98,3 +98,19 @@ func TestBuildTrendEmpty(t *testing.T) {
 		t.Errorf("%+v", tr)
 	}
 }
+
+func TestBuildTrendSameRoleTwoEngines(t *testing.T) {
+	tr := BuildTrend(TrendIn{Now: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC), Loc: time.UTC, Scope: "global", Runs: []domain.AgentRun{
+		{Role: "reviewer", Engine: domain.EngineAgent, CostUSD: 1},
+		{Role: "reviewer", Engine: domain.EngineClaudeP, CostUnknown: true},
+		{Role: "reviewer", Engine: domain.EngineClaudeP, CostUSD: 2},
+	}})
+	if len(tr.Agents) != 2 {
+		t.Fatalf("want two rows, got %+v", tr.Agents)
+	}
+	for _, a := range tr.Agents {
+		if a.Engine == domain.EngineClaudeP && (a.Runs != 2 || a.UnknownRuns != 1 || a.USD != 2) {
+			t.Errorf("claude-p row %+v", a)
+		}
+	}
+}

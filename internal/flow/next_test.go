@@ -155,6 +155,14 @@ func TestNextTable(t *testing.T) {
 			st{Phase: domain.PhaseChoosingFindings}, acs(domain.AskFindings, domain.Notify)},
 		{"review clean", st{Phase: domain.PhaseReviewing}, Event{Kind: ReviewDone},
 			st{Phase: domain.PhaseDocsCheck}, acs(domain.CheckDocs)},
+		{"review no quota", st{Phase: domain.PhaseReviewing}, Event{Kind: ReviewBlocked},
+			st{Phase: domain.PhaseReviewBlocked}, acs(domain.AskDecision, domain.Notify)},
+		{"review blocked retry", st{Phase: domain.PhaseReviewBlocked}, Event{Kind: Decided, Decision: DecisionRetry},
+			st{Phase: domain.PhaseReviewing}, acs(domain.DispatchReviewer)},
+		{"review blocked continue", st{Phase: domain.PhaseReviewBlocked}, Event{Kind: ReviewDone},
+			st{Phase: domain.PhaseDocsCheck}, acs(domain.CheckDocs)},
+		{"review blocked stop", st{Phase: domain.PhaseReviewBlocked}, Event{Kind: Decided, Decision: DecisionStop},
+			st{Phase: domain.PhaseDone, Outcome: domain.OutcomeStopped}, acs(domain.Close)},
 		{"refuter findings", st{Phase: domain.PhaseRefuting}, Event{Kind: RefuterDone, Findings: true},
 			st{Phase: domain.PhaseChoosingFindings}, acs(domain.AskFindings, domain.Notify)},
 		{"refuter clean", st{Phase: domain.PhaseRefuting}, Event{Kind: RefuterDone},
@@ -299,7 +307,8 @@ func TestOutOfOrderIsExhaustive(t *testing.T) {
 		domain.PhaseAffectedUnverified: {Decided},
 		domain.PhaseAffectedFix:        {FixesReturned},
 		domain.PhaseAffectedFailed:     {Decided},
-		domain.PhaseReviewing:          {ReviewDone},
+		domain.PhaseReviewing:          {ReviewDone, ReviewBlocked},
+		domain.PhaseReviewBlocked:      {Decided, ReviewDone},
 		domain.PhaseRefuting:           {RefuterDone},
 		domain.PhaseChoosingFindings:   {Chosen},
 		domain.PhaseFixing:             {FixesReturned},
@@ -350,7 +359,7 @@ func TestChangeAfterBatches(t *testing.T) {
 	done := sps(sp(1, green, 0), sp(2, accepted, 1))
 	late := []domain.Phase{
 		domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified,
-		domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings, domain.PhaseFixing,
+		domain.PhaseReviewing, domain.PhaseReviewBlocked, domain.PhaseRefuting, domain.PhaseChoosingFindings, domain.PhaseFixing,
 		domain.PhaseFixVerify, domain.PhaseFixesFailed, domain.PhaseDocsCheck, domain.PhaseDocs, domain.PhaseDocumenting,
 	}
 	for _, p := range late {

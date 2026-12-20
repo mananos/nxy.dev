@@ -59,6 +59,9 @@ func (h Hooks) ownStep(ctx context.Context, ev HookEvent) (HookResponse, bool) {
 		if id == "" && ev.AgentID == "" {
 			id = h.parseSave(cmd, ev.Tool == "PowerShell", h.designWords)
 		}
+		if id == "" && ev.AgentID == "" {
+			id = h.parseLensesStep(cmd, ev.Tool == "PowerShell")
+		}
 	case ev.AgentType == rolePlanner:
 		id = h.parsePlanSave(cmd, ev.Tool == "PowerShell")
 		if id == "" {
@@ -120,6 +123,25 @@ func (h Hooks) parseDocsStep(cmd string, ps bool) string {
 		toks = toks[1:]
 	}
 	if len(toks) != 5 || !h.isExe(toks[0]) || toks[1] != "review" || toks[2] != "docs" || toks[3] != "--feature" {
+		return ""
+	}
+	return toks[4]
+}
+
+// parseLensesStep returns the feature id of `"<exe>" review lenses --feature <id>` (a leading `& `
+// only in PowerShell), or "".
+func (h Hooks) parseLensesStep(cmd string, ps bool) string {
+	if strings.ContainsAny(cmd, "\r\n") {
+		return ""
+	}
+	toks, ok := shellWords(cmd)
+	if !ok {
+		return ""
+	}
+	if ps && len(toks) > 0 && toks[0] == "&" {
+		toks = toks[1:]
+	}
+	if len(toks) != 5 || !h.isExe(toks[0]) || toks[1] != "review" || toks[2] != "lenses" || toks[3] != "--feature" {
 		return ""
 	}
 	return toks[4]

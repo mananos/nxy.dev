@@ -97,9 +97,12 @@ func reviewUser(sub string, args []string, stdout, stderr io.Writer) int {
 // runReview is `nxy review save --feature <id> --lens <name>` and `nxy review refute --feature <id>`:
 // the JSON of the reviewer or the refuter comes on stdin.
 func runReview(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	const usage = "uso: nxy review save --feature <id> --lens <name> | nxy review refute --feature <id>  (JSON on stdin) | nxy review docs --feature <id> | nxy review assess [--json] [--feature <id>] | nxy review show | nxy review status | nxy review escape \"<text>\" --question \"<q>\" [--lens base]"
+	const usage = "uso: nxy review save --feature <id> --lens <name> | nxy review refute --feature <id>  (JSON on stdin) | nxy review docs --feature <id> | nxy review lenses --feature <id> | nxy review assess [--json] [--feature <id>] | nxy review show | nxy review status | nxy review escape \"<text>\" --question \"<q>\" [--lens base]"
 	if len(args) > 0 && (args[0] == "assess" || args[0] == "show" || args[0] == "status" || args[0] == "escape") {
 		return reviewUser(args[0], args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "lenses" {
+		return runReviewLenses(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "run" {
 		fmt.Fprintln(stderr, "nxy review run no se corre desde la consola: se escribe en el chat como /nxy:review run \"qué buscabas\"; nxy te muestra los archivos y te pregunta antes de crear nada.")

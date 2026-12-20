@@ -709,6 +709,45 @@
           "planned": false
         }
       ]
+    },
+    {
+      "id": "review.engine",
+      "label": "Motor de la review",
+      "value": "agent",
+      "source": "default",
+      "options": [
+        "agent",
+        "claude-p"
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "review.engine",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "review.engine",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
     }
   ],
   "statusline": {

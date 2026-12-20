@@ -31,7 +31,7 @@ func TestHeaderStageAndStatusPerPhase(t *testing.T) {
 		domain.PhaseBatchPause: StageBatches,
 		domain.PhaseAffected:   StageBatches, domain.PhaseAffectedFix: StageBatches, domain.PhaseAffectedFailed: StageBatches,
 		domain.PhaseAffectedUnverified: StageBatches,
-		domain.PhaseReviewing:          StageReview, domain.PhaseRefuting: StageReview, domain.PhaseChoosingFindings: StageReview,
+		domain.PhaseReviewing:          StageReview, domain.PhaseReviewBlocked: StageReview, domain.PhaseRefuting: StageReview, domain.PhaseChoosingFindings: StageReview,
 		domain.PhaseFixing: StageReview, domain.PhaseFixVerify: StageReview, domain.PhaseFixesFailed: StageReview,
 		domain.PhaseDocsCheck: StageClose, domain.PhaseDocs: StageClose, domain.PhaseDocumenting: StageClose,
 		domain.PhaseRules: StageClose, domain.PhaseDone: StageClose,

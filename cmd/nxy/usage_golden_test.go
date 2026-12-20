@@ -127,6 +127,10 @@ func buildRtkStub(t *testing.T) string {
 }
 
 func TestMain(m *testing.M) {
+	if fakeClaudeWanted() {
+		fakeClaude()
+		return
+	}
 	code := m.Run()
 	if stubDir != "" {
 		os.RemoveAll(stubDir)

@@ -1,6 +1,9 @@
 package configedit
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestBranchProposeIsABool(t *testing.T) {
 	if !IsField("branch.propose") {
@@ -13,6 +16,71 @@ func TestBranchProposeIsABool(t *testing.T) {
 	}
 	if ok, _ := Validate("branch.propose", "yes"); ok {
 		t.Error("yes accepted")
+	}
+}
+
+func TestReviewEngineField(t *testing.T) {
+	if !IsField("review.engine") {
+		t.Fatal("review.engine is not a field")
+	}
+	for _, v := range []any{"agent", "claude-p", nil} {
+		if ok, why := Validate("review.engine", v); !ok {
+			t.Errorf("%v rejected: %s", v, why)
+		}
+	}
+	for _, v := range []any{"pi", true, 1} {
+		if ok, _ := Validate("review.engine", v); ok {
+			t.Errorf("%v accepted", v)
+		}
+	}
+	if len(Engines) != 2 || Engines[0] != "agent" || Engines[1] != "claude-p" {
+		t.Fatalf("engines %v", Engines)
+	}
+	cases := []struct {
+		name     string
+		cfg      map[string]any
+		want     string
+		warnsHas string
+	}{
+		{"missing", map[string]any{}, "agent", ""},
+		{"nil config", nil, "agent", ""},
+		{"null", map[string]any{"review": map[string]any{"engine": nil}}, "agent", ""},
+		{"agent", map[string]any{"review": map[string]any{"engine": "agent"}}, "agent", ""},
+		{"claude-p", map[string]any{"review": map[string]any{"engine": "claude-p"}}, "claude-p", ""},
+		{"invalid", map[string]any{"review": map[string]any{"engine": "pi"}}, "agent", "agent, claude-p"},
+		{"not a string", map[string]any{"review": map[string]any{"engine": 3.0}}, "agent", "agent, claude-p"},
+	}
+	for _, c := range cases {
+		got, warn := EngineOf(c.cfg)
+		if got != c.want {
+			t.Errorf("%s: engine %q, want %q", c.name, got, c.want)
+		}
+		if (warn != "") != (c.warnsHas != "") || !strings.Contains(warn, c.warnsHas) {
+			t.Errorf("%s: warning %q", c.name, warn)
+		}
+	}
+	bad := Invalid(map[string]any{"review": map[string]any{"engine": "pi"}})
+	if len(bad) != 1 || bad[0].Key != "review.engine" || !strings.Contains(bad[0].Message(), "agent, claude-p") {
+		t.Fatalf("invalid %+v", bad)
+	}
+	if len(Invalid(map[string]any{"review": map[string]any{"engine": "claude-p"}})) != 0 {
+		t.Error("valid engine reported")
+	}
+}
+
+func TestReviewEngineLayers(t *testing.T) {
+	files := Files{
+		User: map[string]any{"review": map[string]any{"engine": "claude-p"}},
+		Repo: map[string]any{"review": map[string]any{"engine": "agent"}},
+	}
+	if got := SourcesOf("review.engine", files, nil); got != SourceRepo {
+		t.Errorf("both layers: %s", got)
+	}
+	if got := SourcesOf("review.engine", Files{User: files.User}, nil); got != SourceUser {
+		t.Errorf("user only: %s", got)
+	}
+	if got := SourcesOf("review.engine", Files{}, nil); got != SourceDefault {
+		t.Errorf("none: %s", got)
 	}
 }
 

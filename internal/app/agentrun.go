@@ -78,6 +78,7 @@ func (h Hooks) recordAgentRun(ctx context.Context, ev HookEvent) {
 		CacheWrite:    int64(fin.Usage.CacheWrite5m + fin.Usage.CacheWrite1h),
 		CostUSD:       fin.USD,
 		CostEstimated: fin.USDEstimated || fin.USDPartial,
+		Engine:        domain.EngineAgent,
 		StartedAt:     start,
 		EndedAt:       end,
 	})

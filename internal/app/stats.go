@@ -29,6 +29,9 @@ type Usage struct {
 	BroadSearches func(path string, threshold float64) []report.BroadRow
 	// Gain is `rtk gain --all` (plus `--project` when here) run in cwd; false when rtk is missing or fails.
 	Gain func(here bool, cwd string) (any, bool)
+	// ReviewRuns are the reviewer runs of the features of a session that started in [since, until]
+	// ms (0 = open), by engine and model; nil means no section.
+	ReviewRuns func(session string, since, until int64) []report.ReviewRun
 	// Gate serves the gate lines of stats; nil means none.
 	Gate    Gate
 	Context ContextMeter
@@ -132,6 +135,17 @@ func (u Usage) statsData(args []string) (report.StatsData, *transcript.SessionRe
 			d.LedgerWhy = u.Ledger.Unavailable()
 			d.LedgerPath = u.Ledger.DBPath()
 		}
+	}
+
+	if u.ReviewRuns != nil {
+		var since, until int64
+		if s.FirstTs != nil {
+			since = *s.FirstTs
+		}
+		if s.LastTs != nil {
+			until = *s.LastTs + 60_000
+		}
+		d.ReviewRuns = u.ReviewRuns(s.SessionID, since, until)
 	}
 
 	// Main-thread broad searches past the gate threshold, read from this session's own transcript.

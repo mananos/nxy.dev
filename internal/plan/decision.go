@@ -134,6 +134,11 @@ func FixesFailedQuestion(featureID string) string {
 	return fmt.Sprintf("nxy feature %s: fallaron los arreglos de la review — ¿qué hacemos?", featureID)
 }
 
+// ReviewBlockedQuestion is the exact text asked when a lens of the isolated review ran out of quota.
+func ReviewBlockedQuestion(featureID string) string {
+	return fmt.Sprintf("nxy feature %s: se acabó la cuota de claude en la review — ¿qué hacemos?", featureID)
+}
+
 // PlannerFailedQuestion is the exact text asked when the planner ended without saving a plan.
 func PlannerFailedQuestion(featureID string) string {
 	return fmt.Sprintf("nxy feature %s: el planner no guardó un plan — ¿qué hacemos?", featureID)
