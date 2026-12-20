@@ -315,6 +315,48 @@ func TestCheckpointAndMarkdown(t *testing.T) {
 	}
 }
 
+func TestMissingLensIsNamed(t *testing.T) {
+	// A lens that did not save is named in the three outputs.
+	f := testFeature()
+	f.Review.Lenses = []domain.LensRun{{Name: BaseLens, Saved: true}, {Name: "api"}}
+	if got := Missing(*f.Review); len(got) != 1 || got[0] != "api" {
+		t.Fatalf("Missing = %v", got)
+	}
+	for name, s := range map[string]string{"checkpoint": Checkpoint(f), "markdown": Markdown(f), "summary": Summary(f)} {
+		if !strings.Contains(s, "Lentes sin revisar: api") {
+			t.Errorf("%s lacks the missing lens:\n%s", name, s)
+		}
+		if strings.Contains(s, "sin revisar)") || strings.Contains(s, "R1 sin revisar") {
+			t.Errorf("%s: criteria must not be unreviewed when base saved:\n%s", name, s)
+		}
+	}
+
+	// Without base the criteria are unreviewed, not a bare "?".
+	f = testFeature()
+	f.Review.Criteria = nil
+	f.Review.Lenses = []domain.LensRun{{Name: BaseLens}, {Name: "api", Saved: true}}
+	for name, s := range map[string]string{"checkpoint": Checkpoint(f), "markdown": Markdown(f), "summary": Summary(f)} {
+		if !strings.Contains(s, "Lentes sin revisar: base") || !strings.Contains(s, "R1 sin revisar") || strings.Contains(s, "R1 ?") {
+			t.Errorf("%s without base:\n%s", name, s)
+		}
+	}
+	if s := Summary(f); strings.Contains(s, "La review no corrió") {
+		t.Errorf("a missing base is not 'the review did not run': %s", s)
+	}
+
+	// No missing lens: output as today.
+	f = testFeature()
+	f.Review.Lenses = []domain.LensRun{{Name: BaseLens, Saved: true}}
+	if got := Missing(*f.Review); len(got) != 0 {
+		t.Fatalf("Missing = %v", got)
+	}
+	for name, s := range map[string]string{"checkpoint": Checkpoint(f), "markdown": Markdown(f), "summary": Summary(f)} {
+		if strings.Contains(s, "sin revisar") {
+			t.Errorf("%s names a missing lens:\n%s", name, s)
+		}
+	}
+}
+
 func TestEngineerCheckpointAndPrompt(t *testing.T) {
 	f := domain.Feature{
 		ID: "f1", Mode: domain.ModeEngineer,

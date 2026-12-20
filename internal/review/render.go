@@ -16,8 +16,47 @@ const (
 	NoneLabel = "Ninguno"
 )
 
+// Missing names the lenses of the review that never saved.
+func Missing(rv domain.Review) []string {
+	var out []string
+	for _, l := range rv.Lenses {
+		if !l.Saved {
+			out = append(out, l.Name)
+		}
+	}
+	return out
+}
+
+// BaseMissing says the base lens was selected and never saved.
+func BaseMissing(rv domain.Review) bool {
+	for _, n := range Missing(rv) {
+		if n == BaseLens {
+			return true
+		}
+	}
+	return false
+}
+
+// missingLine is the shared line that names the lenses that did not save, or "" when none is missing.
+func missingLine(rv domain.Review) string {
+	m := Missing(rv)
+	if len(m) == 0 {
+		return ""
+	}
+	return "Lentes sin revisar: " + strings.Join(m, ", ")
+}
+
+// unansweredMark is what a criterion the base pass did not answer shows: "sin revisar" when the
+// base lens is missing, a bare "?" otherwise.
+func unansweredMark(rv domain.Review) string {
+	if BaseMissing(rv) {
+		return "sin revisar"
+	}
+	return "?"
+}
+
 // CriterionLine shows the criterion checks of the review: "R1 ✔ · R2 ✘". A criterion the base
-// pass did not answer shows "?".
+// pass did not answer shows "?", or "sin revisar" when the base lens is missing.
 func CriterionLine(rv domain.Review, criteria []domain.Criterion) string {
 	answered := map[string]domain.CriterionCheck{}
 	for _, rc := range rv.Criteria {
@@ -34,7 +73,7 @@ func CriterionLine(rv domain.Review, criteria []domain.Criterion) string {
 	}
 	parts := make([]string, 0, len(ids))
 	for _, id := range ids {
-		mark := "?"
+		mark := unansweredMark(rv)
 		if rc, ok := answered[id]; ok {
 			mark = "✘"
 			if rc.OK {
@@ -109,6 +148,9 @@ func Checkpoint(f domain.Feature) string {
 	}
 	if line := CriterionLine(rv, criteriaOf(f)); line != "" {
 		fmt.Fprintf(&b, "Criterios: %s\n\n", line)
+	}
+	if line := missingLine(rv); line != "" {
+		fmt.Fprintf(&b, "%s\n\n", line)
 	}
 	if f.Mode == domain.ModeEngineer && len(rv.Decisions) > 0 {
 		b.WriteString("### Diff por decisión\n\n")
@@ -296,13 +338,16 @@ func Markdown(f domain.Feature) string {
 		}
 		fmt.Fprintf(&b, "Lentes: %s\n", strings.Join(names, ", "))
 	}
+	if line := missingLine(rv); line != "" {
+		b.WriteString(line + "\n")
+	}
 	b.WriteString("\n### Criterios\n\n")
 	answered := map[string]domain.CriterionCheck{}
 	for _, rc := range rv.Criteria {
 		answered[rc.ID] = rc
 	}
 	for _, r := range criteriaOf(f) {
-		mark := "?"
+		mark := unansweredMark(rv)
 		why := ""
 		if rc, ok := answered[r.ID]; ok {
 			mark = "✘"
@@ -391,7 +436,7 @@ func Summary(f domain.Feature) string {
 		case !ok && quick && verified:
 			parts = append(parts, r.ID+" ✔ afectados")
 		case !ok:
-			parts = append(parts, r.ID+" ?")
+			parts = append(parts, r.ID+" "+unansweredMark(rv))
 		case rc.OK:
 			parts = append(parts, r.ID+" ✔ "+criterionProof(f.Plan, r))
 		default:
@@ -416,8 +461,13 @@ func Summary(f domain.Feature) string {
 		} else {
 			line("Camino rápido: sin review (Risk: none)")
 		}
+	} else if BaseMissing(rv) {
+		line("Falta la base: los criterios quedan sin revisar.")
 	} else if f.Review == nil || len(rv.Criteria) == 0 {
 		line("La review no corrió: los criterios quedan sin chequear (?).")
+	}
+	if m := missingLine(rv); m != "" {
+		line(m)
 	}
 	if len(f.Risk.Items) > 0 {
 		var its []string

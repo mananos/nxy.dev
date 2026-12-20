@@ -16,6 +16,14 @@ type AgentRun struct {
 	CacheWrite    int64
 	CostUSD       float64
 	CostEstimated bool
+	Engine        string // EngineAgent or EngineClaudeP
+	CostUnknown   bool   // the run reported no usage: its cost is unknown, not zero
 	StartedAt     int64
 	EndedAt       int64
 }
+
+// Engines that can produce a run.
+const (
+	EngineAgent   = "agent"
+	EngineClaudeP = "claude-p"
+)

@@ -20,6 +20,7 @@ const (
 	KindAffectedUnverified Kind = "affected_unverified"
 	KindFixesFailed        Kind = "fixes_failed"
 	KindPlannerFailed      Kind = "planner_failed"
+	KindReviewBlocked      Kind = "review_blocked"
 	KindFindings           Kind = "findings"
 	KindDocs               Kind = "docs"
 	KindRules              Kind = "rules"

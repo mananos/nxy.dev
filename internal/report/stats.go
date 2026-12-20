@@ -37,6 +37,20 @@ type StatsData struct {
 	Broad      BroadSummary
 	// CacheTTL is the TTL the main thread last wrote with; nil when unknown.
 	CacheTTL *string
+	// ReviewRuns are the reviewer runs of the session's features by engine and model; nil means none.
+	ReviewRuns []ReviewRun
+}
+
+// ReviewRun is the reviewer runs of one engine and model: how many, the tokens, the cost of those
+// that reported usage and how many reported none (their cost is unknown, not zero).
+type ReviewRun struct {
+	Engine    string  `json:"engine"`
+	Model     string  `json:"model"`
+	Runs      int     `json:"runs"`
+	TokensIn  int64   `json:"tokensIn"`
+	TokensOut int64   `json:"tokensOut"`
+	USD       float64 `json:"usd"`
+	Unknown   int     `json:"unknown"`
 }
 
 func id8(s transcript.Session) string { return jscompat.UTF16Prefix(s.SessionID, 8) }
@@ -84,11 +98,49 @@ func computeShape(s transcript.Session) shape {
 
 type statsJSON struct {
 	transcript.Session
-	Shape         shape         `json:"shape"`
-	BroadSearches BroadSummary  `json:"broadSearches"`
-	Filter        FilterSummary `json:"filter"`
-	RtkSavings    *Savings      `json:"rtkSavings"`
-	CacheTTL      *string       `json:"cacheTtl"`
+	Shape          shape         `json:"shape"`
+	BroadSearches  BroadSummary  `json:"broadSearches"`
+	Filter         FilterSummary `json:"filter"`
+	RtkSavings     *Savings      `json:"rtkSavings"`
+	CacheTTL       *string       `json:"cacheTtl"`
+	ReviewByEngine []ReviewRun   `json:"reviewByEngine,omitempty"`
+}
+
+// hasClaudeP reports whether any review run came from the claude-p engine.
+func hasClaudeP(rs []ReviewRun) bool {
+	for _, r := range rs {
+		if r.Engine == "claude-p" {
+			return true
+		}
+	}
+	return false
+}
+
+func jsonReview(rs []ReviewRun) []ReviewRun {
+	if !hasClaudeP(rs) {
+		return nil
+	}
+	return rs
+}
+
+// reviewByEngineLines is the REVIEW POR MOTOR section.
+func reviewByEngineLines(rs []ReviewRun) []string {
+	cells := make([][]string, 0, len(rs))
+	for _, r := range rs {
+		cost := format.FmtUsd(r.USD)
+		switch {
+		case r.Unknown > 0 && r.Unknown >= r.Runs:
+			cost = "desconocido"
+		case r.Unknown > 0:
+			cost = format.FmtUsd(r.USD) + "+ (" + count(r.Unknown) + " desconocido)"
+		}
+		cells = append(cells, []string{r.Engine, r.Model, count(r.Runs), tokens(float64(r.TokensIn)), tokens(float64(r.TokensOut)), cost})
+	}
+	return []string{
+		"REVIEW POR MOTOR",
+		format.Table([]format.Col{{Label: "motor"}, {Label: "modelo"}, {Label: "corridas", Right: true}, {Label: "entrada", Right: true}, {Label: "salida", Right: true}, {Label: "costo", Right: true}}, cells),
+		"(las corridas de claude-p quedan fuera del total de la sesión; sin uso informado el costo es desconocido, no cero)",
+	}
 }
 
 func tsFloat(p *int64) float64 {
@@ -160,7 +212,7 @@ func Stats(d StatsData) Output {
 	s := d.Session
 	sh := computeShape(s)
 	if d.JSON {
-		raw, err := json.Marshal(statsJSON{Session: s, Shape: sh, BroadSearches: d.Broad, Filter: d.Filter, RtkSavings: d.RtkSavings, CacheTTL: d.CacheTTL})
+		raw, err := json.Marshal(statsJSON{Session: s, Shape: sh, BroadSearches: d.Broad, Filter: d.Filter, RtkSavings: d.RtkSavings, CacheTTL: d.CacheTTL, ReviewByEngine: jsonReview(d.ReviewRuns)})
 		if err == nil {
 			raw, err = jscompat.Restringify(raw, "  ")
 		}
@@ -259,6 +311,11 @@ func Stats(d StatsData) Output {
 		out = append(out, "")
 		out = append(out, "TIEMPO DE SUBAGENTES")
 		out = append(out, FormatAgentTiming(s.AgentTiming)...)
+		out = append(out, "")
+	}
+
+	if hasClaudeP(d.ReviewRuns) {
+		out = append(out, reviewByEngineLines(d.ReviewRuns)...)
 		out = append(out, "")
 	}
 

@@ -21,6 +21,7 @@ const (
 	Unverified      EventKind = "unverified"
 	Decided         EventKind = "decided"
 	ReviewDone      EventKind = "review_done"
+	ReviewBlocked   EventKind = "review_blocked" // an isolated lens ran out of quota: ask how to go on
 	RefuterDone     EventKind = "refuter_done"
 	Chosen          EventKind = "chosen"
 	FixesReturned   EventKind = "fixes_returned"
@@ -46,7 +47,7 @@ const (
 var Kinds = []EventKind{
 	Requested, PlanSaved, PlannerReturned, Answered, NoTestsAnswered, Approved,
 	ChangeRequested, ChangeNoted, ViewFull, BatchReturned, Green, Red, Unverified, Decided,
-	ReviewDone, RefuterDone, Chosen, FixesReturned, Stop,
+	ReviewDone, ReviewBlocked, RefuterDone, Chosen, FixesReturned, Stop,
 	DesignClosed, GapsFound, ToEngineer, DocsChecked, DocsAnswered, DocumenterReturned,
 	RulesAnswered, ClashAnswered, BranchReady,
 	Launched, Relaunch, RouteChosen, QuickDone, Adopted,

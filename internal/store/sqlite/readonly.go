@@ -103,6 +103,38 @@ func (r *Reader) FilterGroupsMany(ctx context.Context, sessions []FilterSessionK
 	return out, rows.Err()
 }
 
+// ReviewRuns sums the reviewer runs (reviewer and reviewer-quick) of the features linked to the
+// session whose run overlaps [since, until] ms (0 = open: ended_at>=since and started_at<=until)
+// by engine and model, an empty engine counting as agent; empty on a database older than the
+// engine columns.
+func (r *Reader) ReviewRuns(ctx context.Context, session string, since, until int64) ([]report.ReviewRun, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('agent_runs') WHERE name IN ('engine','cost_unknown')`).Scan(&n)
+	if err != nil || n < 2 {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT COALESCE(NULLIF(engine,''),'agent') AS eng, model, COUNT(*), COALESCE(SUM(tokens_in),0), COALESCE(SUM(tokens_out),0),
+		COALESCE(SUM(CASE WHEN cost_unknown=0 THEN cost_usd ELSE 0 END),0), COALESCE(SUM(cost_unknown),0)
+		FROM agent_runs
+		WHERE role IN ('reviewer','reviewer-quick')
+		  AND feature_id IN (SELECT feature_id FROM session_features WHERE session_id=?)
+		  AND (?=0 OR ended_at>=?) AND (?=0 OR started_at<=?)
+		GROUP BY eng, model ORDER BY eng, model`, session, since, since, until, until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []report.ReviewRun
+	for rows.Next() {
+		var x report.ReviewRun
+		if err := rows.Scan(&x.Engine, &x.Model, &x.Runs, &x.TokensIn, &x.TokensOut, &x.USD, &x.Unknown); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 // SessionUsageRows gives the stored row of each path that has one; empty when the database
 // predates the table.
 func (r *Reader) SessionUsageRows(ctx context.Context, paths []string) (map[string]SessionUsageRow, error) {

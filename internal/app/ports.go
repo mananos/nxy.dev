@@ -12,6 +12,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/legacy"
 	"github.com/mananos/nxy.dev/v2/internal/memory"
+	"github.com/mananos/nxy.dev/v2/internal/pricing"
 	"github.com/mananos/nxy.dev/v2/internal/repomap"
 	"github.com/mananos/nxy.dev/v2/internal/report"
 	"github.com/mananos/nxy.dev/v2/internal/review"
@@ -427,6 +428,67 @@ type CommandProbe interface {
 // an empty string means the config says nothing and the role keeps its frontmatter.
 type Roles interface {
 	Role(projectDir, role string) (model, effort, warn string)
+}
+
+// LensRequest is one isolated run of a lens: the prompt goes in whole, with no tools beyond reading
+// the Repos folders.
+type LensRequest struct {
+	Prompt  string
+	System  string
+	Model   string
+	Effort  string
+	Repos   []string
+	Timeout time.Duration
+}
+
+// LensReply is what an isolated run answered. UsageKnown is false when no usage was reported.
+type LensReply struct {
+	Text       string
+	Model      string
+	Turns      int
+	Usage      pricing.Usage
+	UsageKnown bool
+}
+
+// LensFailKind says why an isolated run failed.
+type LensFailKind int
+
+const (
+	LensNoClaude LensFailKind = iota
+	LensNoLogin
+	LensNoQuota
+	LensTimeout
+	LensCanceled
+	LensOther
+)
+
+// LensError is a failed isolated run with its kind.
+type LensError struct {
+	Kind LensFailKind
+	Msg  string
+}
+
+func (e *LensError) Error() string {
+	if e.Msg == "" {
+		return "isolated reviewer failed"
+	}
+	return "isolated reviewer failed: " + e.Msg
+}
+
+// LensRunner runs one lens isolated (claude -p); failures come as *LensError.
+type LensRunner interface {
+	RunLens(ctx context.Context, r LensRequest) (LensReply, error)
+}
+
+// ReviewEngine says which engine runs the lenses of a project (domain.EngineAgent or EngineClaudeP)
+// and the Spanish warning when the configured value was invalid.
+type ReviewEngine interface {
+	Engine(projectDir string) (engine, warn string)
+}
+
+// RoleDefaults gives the model and effort the frontmatter of the agent of a role declares.
+type RoleDefaults interface {
+	Defaults(role string) (model, effort string)
 }
 
 // BatchPause tells whether batches.pause is on for the project: after a batch goes green nxy asks

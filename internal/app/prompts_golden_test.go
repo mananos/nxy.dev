@@ -70,9 +70,12 @@ func rolePrompts(t *testing.T, role string) map[string]string {
 	case "reviewer":
 		for _, l := range review.Builtin() {
 			out["lens-"+l.Name] = review.ReviewerPrompt(f, l, diffs, exe, "")
+			out["isolated-"+l.Name] = review.IsolatedPrompt(f, l, diffs, []string{"/repo"}, "")
 		}
+		out["isolated-system"] = review.IsolatedSystemPrompt
 	case "reviewer-quick":
 		out["lens-base"] = review.ReviewerPrompt(f, review.Lens{Name: review.BaseLens}, diffs, exe, "")
+		out["isolated-base"] = review.IsolatedPrompt(f, review.Lens{Name: review.BaseLens}, diffs, []string{"/repo"}, "")
 	case "refuter":
 		out["refuter"] = review.RefuterPrompt(f, exe)
 	case "documenter":

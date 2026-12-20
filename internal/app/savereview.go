@@ -38,9 +38,22 @@ func savedLenses(rv *domain.Review) int {
 	return n
 }
 
-// reviewComplete says every lens saved or every reviewer already stopped.
+// reviewComplete says every lens is saved, or every lens is saved or dispatched to an agent and as
+// many agents stopped as were dispatched.
 func reviewComplete(rv *domain.Review) bool {
-	return savedLenses(rv) >= len(rv.Lenses) || len(rv.Returned) >= len(rv.Lenses)
+	if savedLenses(rv) >= len(rv.Lenses) {
+		return true
+	}
+	dispatched := 0
+	for _, l := range rv.Lenses {
+		if !l.Saved && !l.Dispatched {
+			return false
+		}
+		if l.Dispatched {
+			dispatched++
+		}
+	}
+	return len(rv.Returned) >= dispatched
 }
 
 // reviewInFlight says some dispatched lens is still waiting for its reviewer.
@@ -151,22 +164,16 @@ func (h Hooks) preReviewer(ctx context.Context, ev HookEvent, f domain.Feature) 
 		return HookResponse{Deny: "reviewer prompt must be exactly `feature " + f.ID + " review <lens>`; pending lenses: " + pending}
 	}
 	name := words[3]
-	var lens review.Lens
-	found := false
-	for _, l := range h.reviewLenses(f.ProjectDir) {
-		if l.Name == name {
-			lens, found = l, true
-		}
-	}
-	if !found {
-		for _, l := range f.Review.Lenses {
-			if l.Name == name {
-				lens, found = review.Lens{Name: l.Name, Title: l.Title}, true
-			}
-		}
-	}
+	lens, found := h.findLens(f, name)
 	if !found {
 		return HookResponse{Deny: "lens " + name + " is not part of this review; pending lenses: " + pending}
+	}
+	if normEngine(f.Review.Engine) == domain.EngineClaudeP {
+		for _, l := range f.Review.Lenses {
+			if l.Name == name && !l.Saved && !l.Dispatched && l.Fallback == "" {
+				return HookResponse{Deny: "lens " + name + " runs isolated: run exactly `\"" + h.Exe + "\" review lenses --feature " + f.ID + "` as its own Bash call"}
+			}
+		}
 	}
 	nf, applied, err := h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
 		if g.State.Phase != domain.PhaseReviewing || g.Review == nil {
@@ -186,6 +193,33 @@ func (h Hooks) preReviewer(ctx context.Context, ev HookEvent, f domain.Feature) 
 	if !applied {
 		return HookResponse{Deny: "lens " + name + " is already dispatched or saved; pending lenses: " + pending}
 	}
+	nf, diffs, mem := h.lensPacket(ctx, nf, name)
+	return HookResponse{Prompt: review.ReviewerPrompt(nf, lens, diffs, h.Exe, mem)}
+}
+
+// findLens is the lens called name: the merged lens set first, else what the review stored of it.
+func (h Hooks) findLens(f domain.Feature, name string) (review.Lens, bool) {
+	var lens review.Lens
+	found := false
+	for _, l := range h.reviewLenses(f.ProjectDir) {
+		if l.Name == name {
+			lens, found = l, true
+		}
+	}
+	if !found && f.Review != nil {
+		for _, l := range f.Review.Lenses {
+			if l.Name == name {
+				lens, found = review.Lens{Name: l.Name, Title: l.Title}, true
+			}
+		}
+	}
+	return lens, found
+}
+
+// lensPacket is what any engine hands the reviewer of a lens: the diff and the memory packet of its
+// files. The ids it delivered (Delivered, Origins) are stored on the lens, and the feature comes back
+// with them.
+func (h Hooks) lensPacket(ctx context.Context, nf domain.Feature, name string) (domain.Feature, []review.FileDiff, string) {
 	diffs := h.reviewDiffs(ctx, nf)
 	var paths []string
 	for _, d := range diffs {
@@ -196,28 +230,26 @@ func (h Hooks) preReviewer(ctx context.Context, ev HookEvent, f domain.Feature) 
 		paths = h.changedPaths(ctx, nf)
 	}
 	pkt := h.memoryFor(ctx, nf, roleReviewer, paths)
-	{
-		// Delivered holds the K and A ids this reviewer saw: rule and false must come from it.
-		ks := pkt.Referenced
-		if len(ks) > 0 {
-			if mf, ok, err := h.mutate(ctx, f.ID, func(g *domain.Feature) bool {
-				if g.Review == nil {
-					return false
-				}
-				for i := range g.Review.Lenses {
-					if g.Review.Lenses[i].Name == name {
-						g.Review.Lenses[i].Delivered = ks
-						g.Review.Lenses[i].Origins = pkt.Origins
-						return true
-					}
-				}
+	// Delivered holds the K and A ids this reviewer saw: rule and false must come from it.
+	ks := pkt.Referenced
+	if len(ks) > 0 {
+		if mf, ok, err := h.mutate(ctx, nf.ID, func(g *domain.Feature) bool {
+			if g.Review == nil {
 				return false
-			}); err == nil && ok {
-				nf = mf
 			}
+			for i := range g.Review.Lenses {
+				if g.Review.Lenses[i].Name == name {
+					g.Review.Lenses[i].Delivered = ks
+					g.Review.Lenses[i].Origins = pkt.Origins
+					return true
+				}
+			}
+			return false
+		}); err == nil && ok {
+			nf = mf
 		}
 	}
-	return HookResponse{Prompt: review.ReviewerPrompt(nf, lens, diffs, h.Exe, pkt.Text)}
+	return nf, diffs, pkt.Text
 }
 
 // reviewMemory stores what a saved review gives the memory: a citation per K rule it named, the

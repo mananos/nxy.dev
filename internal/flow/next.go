@@ -559,6 +559,14 @@ var table = map[domain.Phase][]row{
 	},
 	domain.PhaseReviewing: {
 		{ReviewDone, always, reviewed},
+		{ReviewBlocked, always, failTo(domain.PhaseReviewBlocked)},
+	},
+	// Reintentar runs the pending lenses; Seguir closes without them (ReviewDone with the findings
+	// of the saved ones, set by the app in the same transition); Parar ends.
+	domain.PhaseReviewBlocked: {
+		{Decided, decided(DecisionRetry), review},
+		{ReviewDone, always, reviewed},
+		{Decided, decided(DecisionStop), stop},
 	},
 	domain.PhaseRefuting: {
 		{RefuterDone, always, afterFindings},
@@ -601,7 +609,7 @@ func AfterBatches(p domain.Phase) bool { return afterBatches(p) }
 func afterBatches(p domain.Phase) bool {
 	switch p {
 	case domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified,
-		domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings, domain.PhaseFixing,
+		domain.PhaseReviewing, domain.PhaseReviewBlocked, domain.PhaseRefuting, domain.PhaseChoosingFindings, domain.PhaseFixing,
 		domain.PhaseFixVerify, domain.PhaseFixesFailed, domain.PhaseDocsCheck, domain.PhaseDocs, domain.PhaseDocumenting:
 		return true
 	}

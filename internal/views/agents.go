@@ -31,6 +31,8 @@ type AgentNode struct {
 	ElapsedMs     int64       `json:"elapsed_ms"` // -1 (UnknownMs) = no duration
 	CostUSD       float64     `json:"cost_usd"`
 	CostEstimated bool        `json:"cost_estimated"`
+	Engine        string      `json:"engine,omitempty"`       // empty is the agent engine
+	CostUnknown   bool        `json:"cost_unknown,omitempty"` // the run reported no usage: cost unknown, not zero
 	Received      []MemRef    `json:"received"`
 	Learned       []string    `json:"learned"` // plain text, without the "learned:" prefix
 	Children      []AgentNode `json:"children"`

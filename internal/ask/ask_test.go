@@ -131,6 +131,7 @@ func TestForDecisions(t *testing.T) {
 		{domain.PhaseAffectedFailed, KindAffectedFailed, "Afectados", "Afectados fallidos"},
 		{domain.PhaseAffectedUnverified, KindAffectedUnverified, "Afectados", "Afectados sin verificar"},
 		{domain.PhaseFixesFailed, KindFixesFailed, "Arreglos", "Arreglos fallidos"},
+		{domain.PhaseReviewBlocked, KindReviewBlocked, "Review", "Review sin cuota"},
 		{domain.PhasePlannerFailed, KindPlannerFailed, "Planner", ""},
 	}
 	for _, c := range cases {

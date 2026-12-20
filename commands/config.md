@@ -1,5 +1,5 @@
 ---
-description: Mirá o cambiá la config de nxy — filtro, motor, modelo y esfuerzo por rol, TTL del prompt cache
+description: Mirá o cambiá la config de nxy — filtro, motor del filtro, motor de la review, modelo y esfuerzo por rol, TTL del prompt cache
 argument-hint: [show | set <key> <value|default> [--repo] | cache-ttl 1h|off]
 allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd" config:*)
 ---

@@ -127,6 +127,26 @@ func ParseLens(text, fallback string) (Lens, bool) {
 	return l, true
 }
 
+// AgentDefaults reads the model and effort the frontmatter of an agent file (agents/*.md) declares;
+// either is empty when the file does not say.
+func AgentDefaults(md string) (model, effort string) {
+	m := frontmatterRE.FindStringSubmatch(md)
+	if m == nil {
+		return "", ""
+	}
+	for _, line := range strings.Split(m[1], "\n") {
+		if kv := metaRE.FindStringSubmatch(strings.TrimSpace(line)); kv != nil {
+			switch kv[1] {
+			case "model":
+				model = strings.TrimSpace(kv[2])
+			case "effort":
+				effort = strings.TrimSpace(kv[2])
+			}
+		}
+	}
+	return model, effort
+}
+
 // Builtin returns the lenses embedded in the binary, sorted by name.
 func Builtin() []Lens {
 	entries, err := builtinFS.ReadDir("lenses")

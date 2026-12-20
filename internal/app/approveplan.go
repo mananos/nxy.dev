@@ -24,7 +24,7 @@ func isNxyQuestion(f domain.Feature, q string) bool {
 	}
 	if q == plan.DecisionQuestion(f.ID, f.State.Batch) || q == plan.PauseQuestion(f.ID, f.State.Batch) || q == plan.PlannerFailedQuestion(f.ID) ||
 		q == plan.AffectedFailedQuestion(f.ID) || q == plan.UnverifiedQuestion(f.ID) ||
-		q == plan.FixesFailedQuestion(f.ID) || q == plan.ClashQuestion(f.ID) || strings.HasPrefix(q, review.FixQuestionPrefix(f.ID)) ||
+		q == plan.FixesFailedQuestion(f.ID) || q == plan.ReviewBlockedQuestion(f.ID) || q == plan.ClashQuestion(f.ID) || strings.HasPrefix(q, review.FixQuestionPrefix(f.ID)) ||
 		q == plan.BranchQuestion(f.ID) || strings.HasPrefix(q, plan.BasePrefix(f.ID)) {
 		return true
 	}
@@ -64,6 +64,8 @@ func decisionAnswer(f domain.Feature, answers map[string]string) (string, bool) 
 		q = plan.UnverifiedQuestion(f.ID)
 	case domain.PhaseFixesFailed:
 		q = plan.FixesFailedQuestion(f.ID)
+	case domain.PhaseReviewBlocked:
+		q = plan.ReviewBlockedQuestion(f.ID)
 	default:
 		return "", false
 	}
@@ -71,7 +73,58 @@ func decisionAnswer(f domain.Feature, answers map[string]string) (string, bool) 
 	return a, ok
 }
 
+// answerReviewBlocked applies the answer to the no-quota question: Reintentar goes back to the
+// review for the pending lenses, Seguir closes it without them (naming them) and Parar ends.
+func (h Hooks) answerReviewBlocked(ctx context.Context, f domain.Feature, answer string) HookResponse {
+	var nf domain.Feature
+	var err error
+	switch answer {
+	case plan.Retry:
+		nf, _, err = h.advanceWith(ctx, f.ID, flow.Event{Kind: flow.Decided, Decision: flow.DecisionRetry}, func(g *domain.Feature) error {
+			if g.Review != nil {
+				g.Review.Blocked = ""
+			}
+			return nil
+		})
+	case plan.Continue:
+		nf, _, err = h.advanceSteps(ctx, f.ID, func(g *domain.Feature) ([]flow.Event, error) {
+			if g.State.Phase != domain.PhaseReviewBlocked || g.Review == nil {
+				return nil, errSkipEvent
+			}
+			g.Review.Blocked = ""
+			g.Review.Warning = strings.Join(nonEmpty(g.Review.Warning, missingLensesNote(g.Review)), " ")
+			g.Undelivered = true
+			return finishReview(g), nil
+		})
+	case plan.Stop:
+		nf, _, err = h.advance(ctx, f.ID, flow.Event{Kind: flow.Decided, Decision: flow.DecisionStop})
+	default:
+		return HookResponse{Next: &Next{Feature: f, Note: "pick one of the options"}}
+	}
+	if err != nil {
+		return HookResponse{Next: &Next{Feature: f, Note: "nxy could not record your answer; ask again"}}
+	}
+	return HookResponse{Next: &Next{Feature: nf}}
+}
+
+// missingLensesNote names the lenses the review closed without; without the base one the criteria
+// stay unchecked.
+func missingLensesNote(rv *domain.Review) string {
+	missing := review.Missing(*rv)
+	if len(missing) == 0 {
+		return ""
+	}
+	s := "Review sin cuota: faltan las lentes " + strings.Join(missing, ", ") + "."
+	if review.BaseMissing(*rv) {
+		s += " Los criterios quedaron sin revisar."
+	}
+	return s
+}
+
 func (h Hooks) answerDecision(ctx context.Context, f domain.Feature, answer string) HookResponse {
+	if f.State.Phase == domain.PhaseReviewBlocked {
+		return h.answerReviewBlocked(ctx, f, answer)
+	}
 	var d flow.Decision
 	switch answer {
 	case plan.Retry:

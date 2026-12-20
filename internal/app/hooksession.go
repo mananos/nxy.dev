@@ -111,7 +111,8 @@ func (h Hooks) sessionStart(ctx context.Context, ev HookEvent) HookResponse {
 					changed := len(g.Review.Returned) > 0
 					g.Review.Returned = nil
 					for i := range g.Review.Lenses {
-						if l := &g.Review.Lenses[i]; !l.Saved && l.Dispatched {
+						// Saved lenses too: the agents stopped are counted against the dispatched ones.
+						if l := &g.Review.Lenses[i]; l.Dispatched {
 							l.Dispatched, changed = false, true
 						}
 					}

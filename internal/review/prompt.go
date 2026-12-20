@@ -2,6 +2,8 @@ package review
 
 import (
 	_ "embed"
+	"fmt"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -97,6 +99,8 @@ type reviewerData struct {
 	Engineer    bool
 	Decisions   []domain.Decision
 	CodeFirst   []codeFirstBatch
+	Isolated    bool
+	Dirs        []string
 }
 
 // codeFirstBatch is a batch whose red came after code was written.
@@ -110,10 +114,66 @@ type codeFirstBatch struct {
 // not fit is listed for the reviewer to read on its own. mem is the memory packet of the diff
 // (repo rules and learnings; empty prints no section).
 func ReviewerPrompt(f domain.Feature, lens Lens, diffs []FileDiff, exe, mem string) string {
+	d := buildReviewerData(f, lens, diffs, mem)
+	d.Exe = strings.ReplaceAll(exe, `\`, "/")
+	var b strings.Builder
+	if err := reviewerTmpl.Execute(&b, d); err != nil {
+		return "nxy: could not build the reviewer prompt: " + err.Error()
+	}
+	return b.String()
+}
+
+// IsolatedSystemPrompt is the one-line system prompt of the isolated reviewer.
+const IsolatedSystemPrompt = "You are the nxy reviewer. Follow the user prompt exactly and reply with only the JSON object it asks for."
+
+// IsolatedPrompt builds the prompt of a reviewer that runs alone in an empty folder
+// (claude -p): the same demands as ReviewerPrompt, but it replies the JSON instead of
+// saving it. dirs are the absolute folders of the repos it may read; the cut files
+// come with their changed line ranges, since there is no git diff.
+func IsolatedPrompt(f domain.Feature, lens Lens, diffs []FileDiff, dirs []string, mem string) string {
+	d := buildReviewerData(f, lens, diffs, mem)
+	d.Isolated = true
+	d.Dirs = dirs
+	byPath := map[string]string{}
+	for _, fd := range diffs {
+		byPath[fd.Path] = fd.Text
+	}
+	for i, p := range d.Cut {
+		var rs []string
+		for _, h := range Hunks(byPath[p]) {
+			if h[0] == h[1] {
+				rs = append(rs, strconv.Itoa(h[0]))
+			} else {
+				rs = append(rs, fmt.Sprintf("%d-%d", h[0], h[1]))
+			}
+		}
+		if len(rs) > 0 {
+			d.Cut[i] = p + " (changed lines " + strings.Join(rs, ", ") + ")"
+		}
+	}
+	var b strings.Builder
+	if err := reviewerTmpl.Execute(&b, d); err != nil {
+		return "nxy: could not build the reviewer prompt: " + err.Error()
+	}
+	return b.String()
+}
+
+// RetryPrompt asks again after a reply that did not validate: the problems and the
+// JSON that was rejected.
+func RetryPrompt(problems []string, last string) string {
+	var b strings.Builder
+	b.WriteString("Your JSON was rejected. Problems:\n\n")
+	for _, p := range problems {
+		b.WriteString("- " + p + "\n")
+	}
+	b.WriteString("\nThe JSON you sent:\n\n" + last + "\n\nReply again with only the corrected JSON object, nothing else.\n")
+	return b.String()
+}
+
+func buildReviewerData(f domain.Feature, lens Lens, diffs []FileDiff, mem string) reviewerData {
 	d := reviewerData{
 		Mem:     mem,
 		Feature: f,
-		Exe:     strings.ReplaceAll(exe, `\`, "/"),
 		Lens:    lens,
 		Example: reviewerExample,
 	}
@@ -149,11 +209,7 @@ func ReviewerPrompt(f domain.Feature, lens Lens, diffs []FileDiff, exe, mem stri
 	for _, fd := range diffs {
 		d.Files = append(d.Files, fd.Path)
 	}
-	var b strings.Builder
-	if err := reviewerTmpl.Execute(&b, d); err != nil {
-		return "nxy: could not build the reviewer prompt: " + err.Error()
-	}
-	return b.String()
+	return d
 }
 
 type refuterData struct {

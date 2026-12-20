@@ -67,7 +67,7 @@ func StageOf(p domain.Phase) string {
 	case domain.PhaseQuick, domain.PhaseRunningBatch, domain.PhaseVerifyingBatch, domain.PhaseBatchFailed, domain.PhaseBatchPause,
 		domain.PhaseAffected, domain.PhaseAffectedFix, domain.PhaseAffectedFailed, domain.PhaseAffectedUnverified:
 		return StageBatches
-	case domain.PhaseReviewing, domain.PhaseRefuting, domain.PhaseChoosingFindings,
+	case domain.PhaseReviewing, domain.PhaseReviewBlocked, domain.PhaseRefuting, domain.PhaseChoosingFindings,
 		domain.PhaseFixing, domain.PhaseFixVerify, domain.PhaseFixesFailed:
 		return StageReview
 	case domain.PhaseDocsCheck, domain.PhaseDocs, domain.PhaseDocumenting, domain.PhaseRules, domain.PhaseDone:
@@ -189,6 +189,8 @@ func failureOf(f domain.Feature) string {
 		return "los afectados no se verificaron"
 	case domain.PhaseFixesFailed:
 		return "los arreglos fallaron"
+	case domain.PhaseReviewBlocked:
+		return "se acabó la cuota de claude"
 	case domain.PhasePlannerFailed:
 		return "el planner falló"
 	}
