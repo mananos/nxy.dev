@@ -18,7 +18,7 @@ func TestDecodeAgentModelEffort(t *testing.T) {
 
 func TestEncodeMergesPromptModelEffort(t *testing.T) {
 	enc := func(resp app.HookResponse) (map[string]any, string) {
-		ev := app.HookEvent{Name: "PreToolUse", Subagent: "nxy:scout", ToolInput: []byte(`{"subagent_type":"nxy:scout","prompt":"old","description":"d"}`)}
+		ev := app.HookEvent{Name: "PreToolUse", Subagent: "scout", ToolInput: []byte(`{"subagent_type":"nxy:scout","prompt":"old","description":"d"}`)}
 		var b bytes.Buffer
 		if err := Encode(&b, ev, resp); err != nil {
 			t.Fatal(err)

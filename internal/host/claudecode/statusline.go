@@ -6,15 +6,15 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // FoldStatusline folds the new transcript bytes into c (hosts/claude-code/statusline.mjs fold):
 // the main transcript, then each subagent in name order with the parent's turn start. It returns
 // the number of subagent transcripts seen.
-func FoldStatusline(transcriptPath string, c *transcript.SessionCache) int {
+func FoldStatusline(transcriptPath string, c *sessionlog.SessionCache) int {
 	if c.Main == nil {
-		c.Main = transcript.NewIncrementalState()
+		c.Main = sessionlog.NewIncrementalState()
 	}
 	ReadIncremental(transcriptPath, c.Main, IncrementalOpts{})
 	agentsDir := strings.TrimSuffix(transcriptPath, ".jsonl") + "/subagents"

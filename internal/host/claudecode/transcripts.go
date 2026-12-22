@@ -11,6 +11,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // ListOpts select the sessions ListSessions returns.
@@ -40,8 +41,8 @@ func ProjectsDir(override string) string {
 
 // ListSessions returns the sessions found, newest first. A transcript that cannot be stat'ed (a
 // dangling entry, a file removed after the listing) is skipped; the 1.x threw there.
-func ListSessions(opts ListOpts) []transcript.SessionRef {
-	out := []transcript.SessionRef{}
+func ListSessions(opts ListOpts) []sessionlog.SessionRef {
+	out := []sessionlog.SessionRef{}
 	root := ProjectsDir(opts.ProjectsDir)
 	if root == "" {
 		return out
@@ -81,7 +82,7 @@ func ListSessions(opts ListOpts) []transcript.SessionRef {
 				continue
 			}
 			id := strings.TrimSuffix(e.Name(), ".jsonl")
-			out = append(out, transcript.SessionRef{
+			out = append(out, sessionlog.SessionRef{
 				SessionID: id,
 				Path:      p,
 				Project:   project,
@@ -97,7 +98,7 @@ func ListSessions(opts ListOpts) []transcript.SessionRef {
 
 // ResolveSession finds a session: "last" is the most recent of the project (of Cwd); anything
 // else is an id or a unique id prefix searched in every project. nil when there is none.
-func ResolveSession(selector string, opts ListOpts) *transcript.SessionRef {
+func ResolveSession(selector string, opts ListOpts) *sessionlog.SessionRef {
 	opts.All = opts.All || selector != "last"
 	sessions := ListSessions(opts)
 	if selector == "last" {
@@ -121,8 +122,8 @@ func ResolveSession(selector string, opts ListOpts) *transcript.SessionRef {
 
 // SubagentFiles lists the subagent transcripts of a session (name order) with their decoded
 // .meta.json (nil when absent or malformed).
-func SubagentFiles(ref transcript.SessionRef) []transcript.Subagent {
-	out := []transcript.Subagent{}
+func SubagentFiles(ref sessionlog.SessionRef) []sessionlog.Subagent {
+	out := []sessionlog.Subagent{}
 	entries, err := os.ReadDir(ref.AgentsDir)
 	if err != nil {
 		return out
@@ -139,7 +140,7 @@ func SubagentFiles(ref transcript.SessionRef) []transcript.Subagent {
 				meta = nil
 			}
 		}
-		out = append(out, transcript.Subagent{
+		out = append(out, sessionlog.Subagent{
 			Path:    p,
 			AgentID: n[len("agent-") : len(n)-len(".jsonl")],
 			Meta:    meta,
@@ -151,7 +152,7 @@ func SubagentFiles(ref transcript.SessionRef) []transcript.Subagent {
 // SessionStamp is the signature of the files of a session (size and mtime of the main transcript
 // and of each subagent-*.jsonl, in name order) and the newest mtime among them in epoch ms. It
 // stats the files and reads none; a file that cannot be stat'ed counts as absent.
-func SessionStamp(ref transcript.SessionRef) (string, float64) {
+func SessionStamp(ref sessionlog.SessionRef) (string, float64) {
 	var b strings.Builder
 	newest := 0.0
 	add := func(name, p string) {
@@ -186,7 +187,7 @@ type IncrementalOpts struct {
 
 // ReadIncremental reads only the bytes appended since st.Offset and folds them into st. A file
 // that cannot be opened leaves st unchanged (after the turn reset, as the 1.x).
-func ReadIncremental(path string, st *transcript.IncrementalState, opts IncrementalOpts) {
+func ReadIncremental(path string, st *sessionlog.IncrementalState, opts IncrementalOpts) {
 	st.StartTurnAt(opts.TurnSinceTs)
 	f, err := os.Open(path)
 	if err != nil {
@@ -202,7 +203,7 @@ func ReadIncremental(path string, st *transcript.IncrementalState, opts Incremen
 
 // foldNew folds the bytes of r between st.Offset and size into st. A read error other than
 // io.EOF (a file that shrank under us) leaves st.Offset where it was, so the next call retries.
-func foldNew(r io.ReaderAt, size int64, st *transcript.IncrementalState, since *int64) {
+func foldNew(r io.ReaderAt, size int64, st *sessionlog.IncrementalState, since *int64) {
 	st.Rewind(size)
 	n := size - st.Offset
 	if n <= 0 {
@@ -214,7 +215,7 @@ func foldNew(r io.ReaderAt, size int64, st *transcript.IncrementalState, since *
 		return
 	}
 	st.Offset += int64(got)
-	st.Fold(buf[:got], since)
+	transcript.Fold(st, buf[:got], since)
 }
 
 // defaultTailBytes is how much of the end of a transcript LastCacheTTL reads.
@@ -250,8 +251,8 @@ func LastCacheTTL(path string, tailBytes int64) (ttl string, ok bool) {
 }
 
 // ParseSession reads the session and its subagents from disk and aggregates them.
-func ParseSession(ref transcript.SessionRef, opts transcript.SessionOpts) transcript.Session {
-	var subs []transcript.Subagent
+func ParseSession(ref sessionlog.SessionRef, opts sessionlog.SessionOpts) sessionlog.Session {
+	var subs []sessionlog.Subagent
 	if opts.IncludeSubagents == nil || *opts.IncludeSubagents {
 		subs = SubagentFiles(ref)
 	}

@@ -16,7 +16,7 @@ func asyncLaunch() HookEvent {
 }
 
 func plannerStop() HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: rolePlanner, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: EventAgentStop, AgentType: rolePlanner, AgentRole: rolePlanner, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
 }
 
 func mainEv(name string) HookEvent {
@@ -57,7 +57,7 @@ func TestBackgroundPlanDeliveredOnce(t *testing.T) {
 	if r := h.Handle(ctx, prompt("otra")); r != (HookResponse{}) {
 		t.Errorf("second prompt = %+v", r)
 	}
-	if r := h.Handle(ctx, mainEv("Stop")); r != (HookResponse{}) {
+	if r := h.Handle(ctx, mainEv(EventTurnEnd)); r != (HookResponse{}) {
 		t.Errorf("stop = %+v", r)
 	}
 }
@@ -71,7 +71,7 @@ func TestBackgroundPlannerWithoutPlanRetries(t *testing.T) {
 	if got := st.feats[f.ID]; got.State.Attempt != 1 {
 		t.Errorf("attempt = %d", got.State.Attempt)
 	}
-	r := h.Handle(ctx, mainEv("Stop"))
+	r := h.Handle(ctx, mainEv(EventTurnEnd))
 	if r.Next == nil || r.Next.Feature.Next.Kind != domain.DispatchPlanner || !r.Next.Feature.Next.Retry {
 		t.Fatalf("delivery = %+v", r)
 	}
@@ -137,6 +137,7 @@ func TestSubagentStopOfOtherTypeIgnored(t *testing.T) {
 	v := st.version[f.ID]
 	ev := plannerStop()
 	ev.AgentType = roleImplementer
+	ev.AgentRole = roleImplementer
 	if r := h.Handle(ctx, ev); r != (HookResponse{}) {
 		t.Fatalf("response = %+v", r)
 	}

@@ -153,7 +153,7 @@ func (h Hooks) preReviewer(ctx context.Context, ev HookEvent, f domain.Feature) 
 		if f.Review.Quick {
 			want = roleReviewerQuick
 		}
-		return HookResponse{Deny: "wrong reviewer: this review needs " + want}
+		return HookResponse{Deny: "wrong reviewer: this review needs " + h.Names.Agent(want)}
 	}
 	pending := strings.Join(pendingLenses(f.Review), ", ")
 	if pending == "" {

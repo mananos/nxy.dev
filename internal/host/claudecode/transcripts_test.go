@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 func TestListSessionsSkipsDanglingEntry(t *testing.T) {
@@ -32,7 +32,7 @@ type failingReaderAt struct{}
 func (failingReaderAt) ReadAt([]byte, int64) (int, error) { return 0, errors.New("disk error") }
 
 func TestFoldNewKeepsOffsetOnReadError(t *testing.T) {
-	st := transcript.NewIncrementalState()
+	st := sessionlog.NewIncrementalState()
 	foldNew(failingReaderAt{}, 100, st, nil)
 	if st.Offset != 0 {
 		t.Fatalf("offset moved to %d after a failed read", st.Offset)

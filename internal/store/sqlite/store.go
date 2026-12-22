@@ -299,7 +299,7 @@ func (s *Store) FeatureRows(ctx context.Context, flt FeatureFilter, doneSince in
 		if err := rows.Scan(&state, &r.CreatedAt, &r.UpdatedAt, &done); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(state), &r.Feature); err != nil {
+		if r.Feature, err = decodeFeature(state); err != nil {
 			return nil, fmt.Errorf("no pude leer la feature: %w", err)
 		}
 		if (flt.Active || flt.Paused) && done == 0 && r.Feature.Paused != flt.Paused {
@@ -342,10 +342,21 @@ func (s *Store) readOne(ctx context.Context, query string, args ...any) (domain.
 	if err != nil {
 		return domain.Feature{}, err
 	}
-	var f domain.Feature
-	if err := json.Unmarshal([]byte(state), &f); err != nil {
+	f, err := decodeFeature(state)
+	if err != nil {
 		return domain.Feature{}, fmt.Errorf("no pude leer la feature: %w", err)
 	}
+	return f, nil
+}
+
+// decodeFeature reads a stored feature. Versions before the neutral role names saved the background
+// role with the plugin prefix.
+func decodeFeature(state string) (domain.Feature, error) {
+	var f domain.Feature
+	if err := json.Unmarshal([]byte(state), &f); err != nil {
+		return domain.Feature{}, err
+	}
+	f.Background = strings.TrimPrefix(f.Background, "nxy:")
 	return f, nil
 }
 
@@ -372,8 +383,8 @@ func (s *Store) Transition(ctx context.Context, id string, fn func(domain.Featur
 		if err != nil {
 			return err
 		}
-		var f domain.Feature
-		if err := json.Unmarshal([]byte(state), &f); err != nil {
+		f, err := decodeFeature(state)
+		if err != nil {
 			return fmt.Errorf("no pude leer la feature %s: %w", id, err)
 		}
 		nf, err := fn(f)

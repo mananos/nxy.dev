@@ -14,12 +14,12 @@ const (
 )
 
 // writeGrantAsk is the question put to the user.
-func writeGrantAsk() *AskSpec {
+func writeGrantAsk(names HostNames) *AskSpec {
 	return &AskSpec{
 		Question: WriteGrantQuestion,
 		Header:   "Código",
 		Options: []AskOption{
-			{Label: WriteGrantSmall, Description: "el hilo principal edita el código, con Edit o consola, hasta tu próximo mensaje; sin tests afectados ni review (después podés pedirlos con /nxy:review run)"},
+			{Label: WriteGrantSmall, Description: "el hilo principal edita el código, con Edit o consola, hasta tu próximo mensaje; sin tests afectados ni review (después podés pedirlos con " + names.Cmd(reviewCommand) + " run)"},
 			{Label: WriteGrantFeature, Description: "lo hace una feature, con plan, lotes, tests y review"},
 		},
 		After: "and then carry on with their message using the answer",
@@ -31,7 +31,7 @@ func (h Hooks) writeAsk(ev HookEvent) *AskSpec {
 	if h.Sessions == nil || ev.SessionID == "" {
 		return nil
 	}
-	return writeGrantAsk()
+	return writeGrantAsk(h.Names)
 }
 
 // writeGranted is true while the user's answer lets this session write code.
@@ -59,9 +59,9 @@ func (h Hooks) answerWriteGrant(ctx context.Context, ev HookEvent) (HookResponse
 		if err := h.Sessions.GrantWrites(ctx, ev.SessionID, sessionFolder(ev), h.now().UnixMilli()); err != nil {
 			return HookResponse{}, true
 		}
-		return HookResponse{Context: "nxy: el usuario dijo que es un arreglo chico: editá el código con Edit o consola las veces que haga falta; vale hasta su próximo mensaje. Si después quiere tests afectados y review de lo que quedó sin commitear, puede escribir /nxy:review run \"qué buscaba\"."}, true
+		return HookResponse{Context: "nxy: el usuario dijo que es un arreglo chico: editá el código con Edit o consola las veces que haga falta; vale hasta su próximo mensaje. Si después quiere tests afectados y review de lo que quedó sin commitear, puede escribir " + h.Names.Cmd(reviewCommand) + " run \"qué buscaba\"."}, true
 	case WriteGrantFeature:
-		return HookResponse{Context: "nxy: el usuario quiere una feature: pedile que escriba `/nxy:feature <qué quiere>`; no la abras vos ni edites el código."}, true
+		return HookResponse{Context: "nxy: el usuario quiere una feature: pedile que escriba `" + h.Names.Cmd(featureCommand) + " <qué quiere>`; no la abras vos ni edites el código."}, true
 	}
 	return HookResponse{}, true
 }

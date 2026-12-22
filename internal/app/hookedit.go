@@ -45,7 +45,7 @@ func (h Hooks) preToolEdit(ctx context.Context, ev HookEvent) HookResponse {
 			return r
 		}
 	}
-	if resp.Deny == "" && ev.FilePath != "" && (ev.AgentID == "" || ev.AgentType == roleImplementer || ev.AgentType == roleDocumenter) {
+	if resp.Deny == "" && ev.FilePath != "" && (ev.AgentID == "" || ev.AgentRole == roleImplementer || ev.AgentRole == roleDocumenter) {
 		h.markEdit(ctx, ev)
 	}
 	return resp
@@ -124,7 +124,7 @@ func (h Hooks) writeGateWith(ctx context.Context, ev HookEvent, tool, file strin
 }
 
 func (h Hooks) preToolEditFeature(ctx context.Context, ev HookEvent) (HookResponse, bool) {
-	if ev.FilePath == "" || (ev.AgentID != "" && !foreignAgent(ev) && ev.AgentType != roleImplementer && ev.AgentType != roleDocumenter) {
+	if ev.FilePath == "" || (ev.AgentID != "" && !foreignAgent(ev) && ev.AgentRole != roleImplementer && ev.AgentRole != roleDocumenter) {
 		return HookResponse{}, false
 	}
 	f, ok := h.activeFeature(ctx, ev)
@@ -142,20 +142,20 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 	target := normPath(ev.FilePath, ev.Cwd)
 	if foreignAgent(ev) {
 		if inFeatureRoots(f, target) {
-			return HookResponse{Deny: featureDeny(f, false)}
+			return HookResponse{Deny: featureDeny(h.Names, f, false)}
 		}
 		return HookResponse{}
 	}
 	if !inFeatureRoots(f, target) {
 		return h.undeclaredEdit(ctx, ev, f, target)
 	}
-	if ev.AgentID != "" && ev.AgentType == roleImplementer {
+	if ev.AgentID != "" && ev.AgentRole == roleImplementer {
 		if wt, ok := originalOfWorktree(f, target); ok {
 			return HookResponse{Deny: "nxy: feature " + f.ID + " works in a worktree — edit in " + wt}
 		}
 	}
 	if ev.AgentID != "" {
-		if ev.AgentType == roleDocumenter {
+		if ev.AgentRole == roleDocumenter {
 			if f.State.Phase != domain.PhaseDocumenting {
 				return HookResponse{}
 			}
@@ -168,11 +168,11 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 		if f.State.Phase == domain.PhaseRunningBatch {
 			n, named := h.editBatch(f, ev, target)
 			h.noteWrite(ctx, f.ID, n, target)
-			if ev.AgentType == roleImplementer && named {
+			if ev.AgentRole == roleImplementer && named {
 				return HookResponse{AllowReason: "nxy: batch " + strconv.Itoa(n) + " of feature " + f.ID + " names this file"}
 			}
 		}
-		if f.State.Phase == domain.PhaseFixing && ev.AgentType == roleImplementer && h.fixNamesFile(f, ev) {
+		if f.State.Phase == domain.PhaseFixing && ev.AgentRole == roleImplementer && h.fixNamesFile(f, ev) {
 			return HookResponse{AllowReason: "nxy: feature " + f.ID + " fixes a finding in this file"}
 		}
 		return HookResponse{}
@@ -183,7 +183,7 @@ func (h Hooks) featureEdit(ctx context.Context, ev HookEvent, f domain.Feature) 
 	if h.mainMayWrite(ctx, ev, []string{ev.FilePath}) {
 		return HookResponse{}
 	}
-	return HookResponse{Deny: featureDeny(f, true)}
+	return HookResponse{Deny: featureDeny(h.Names, f, true)}
 }
 
 // quickPath is true while the main thread edits the feature itself: the quick path's one phase.
@@ -290,7 +290,7 @@ func originalOfWorktree(f domain.Feature, target string) (string, bool) {
 // repo, the repo is added to the feature once (Undeclared, from its HEAD) and the edit is allowed with
 // a notice; it takes the checkout only when no other feature holds it.
 func (h Hooks) undeclaredEdit(ctx context.Context, ev HookEvent, f domain.Feature, target string) HookResponse {
-	if ev.AgentID == "" || ev.AgentType != roleImplementer || h.Repos == nil || h.Store == nil || f.ProjectDir == "" {
+	if ev.AgentID == "" || ev.AgentRole != roleImplementer || h.Repos == nil || h.Store == nil || f.ProjectDir == "" {
 		return HookResponse{}
 	}
 	if f.State.Phase != domain.PhaseRunningBatch && f.State.Phase != domain.PhaseFixing {

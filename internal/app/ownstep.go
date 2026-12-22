@@ -18,7 +18,7 @@ func (h Hooks) ownStep(ctx context.Context, ev HookEvent) (HookResponse, bool) {
 	if ev.Tool != "PowerShell" {
 		cdDir, cmd, hasCd = splitLeadingCd(cmd)
 	}
-	if ev.AgentID != "" && ev.AgentType == roleScout {
+	if ev.AgentID != "" && ev.AgentRole == roleScout {
 		// The scout's own search needs no feature: it only reads and writes the repo map.
 		reason := "nxy: its own locate for the scout"
 		if !h.parseLocate(cmd, ev.Tool == "PowerShell") {
@@ -33,7 +33,7 @@ func (h Hooks) ownStep(ctx context.Context, ev HookEvent) (HookResponse, bool) {
 		}
 		return HookResponse{AllowReason: reason}, true
 	}
-	if ev.AgentID == "" || ev.AgentType == rolePlanner {
+	if ev.AgentID == "" || ev.AgentRole == rolePlanner {
 		// `mem related` only reads the memory: the planner and the main thread may run it on their own.
 		if h.parseMemRelated(cmd, ev.Tool == "PowerShell") {
 			if hasCd && h.normDir(cdDir) != h.normDir(ev.Cwd) {
@@ -51,7 +51,7 @@ func (h Hooks) ownStep(ctx context.Context, ev HookEvent) (HookResponse, bool) {
 	}
 	var id string
 	switch {
-	case ev.AgentID == "" || ev.AgentType == roleImplementer:
+	case ev.AgentID == "" || ev.AgentRole == roleImplementer:
 		id = h.parseBatchStep(cmd, ev.Tool == "PowerShell")
 		if id == "" {
 			id = h.parseAffectedStep(cmd, ev.Tool == "PowerShell")
@@ -62,16 +62,16 @@ func (h Hooks) ownStep(ctx context.Context, ev HookEvent) (HookResponse, bool) {
 		if id == "" && ev.AgentID == "" {
 			id = h.parseLensesStep(cmd, ev.Tool == "PowerShell")
 		}
-	case ev.AgentType == rolePlanner:
+	case ev.AgentRole == rolePlanner:
 		id = h.parsePlanSave(cmd, ev.Tool == "PowerShell")
 		if id == "" {
 			id = h.parseSave(cmd, ev.Tool == "PowerShell", h.planGapsWords)
 		}
-	case ev.AgentType == roleReviewer || ev.AgentType == roleReviewerQuick:
+	case ev.AgentRole == roleReviewer || ev.AgentRole == roleReviewerQuick:
 		id = h.parseSave(cmd, ev.Tool == "PowerShell", h.reviewSaveWords)
-	case ev.AgentType == roleRefuter:
+	case ev.AgentRole == roleRefuter:
 		id = h.parseSave(cmd, ev.Tool == "PowerShell", h.reviewRefuteWords)
-	case ev.AgentType == roleDocumenter:
+	case ev.AgentRole == roleDocumenter:
 		id = h.parseDocsStep(cmd, ev.Tool == "PowerShell")
 	}
 	if id == "" {

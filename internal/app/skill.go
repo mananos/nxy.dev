@@ -8,22 +8,22 @@ import "context"
 // once or reads off is refused unless the user's last message was /nxy:gate.
 func (h Hooks) preToolSkill(ctx context.Context, ev HookEvent) HookResponse {
 	switch ev.Skill {
-	case "nxy:gate":
+	case "gate":
 		if gateOpening(ev.SkillArgs) {
 			if r, denied := h.selfGateDeny(ctx, ev); denied {
 				return r
 			}
 		}
-	case "nxy:change":
+	case "change":
 		return HookResponse{Deny: "Solo arranca tipeado por el usuario, no por un Skill. Decile en una línea que escriba " +
-			"/nxy:change <qué cambiar> al principio de su mensaje."}
-	case "nxy:feature", "nxy:engineer":
+			h.Names.Cmd("change") + " <qué cambiar> al principio de su mensaje."}
+	case "feature", "engineer":
 		if ev.AgentID != "" {
 			return HookResponse{}
 		}
-		cmd := "/" + ev.Skill
+		cmd := h.Names.Cmd(ev.Skill)
 		return HookResponse{Deny: "Solo arranca tipeado por el usuario, no por un Skill. Decile en una línea que escriba " +
-			cmd + " <pedido> al principio de su mensaje (en /nxy:feature <pedido> va lo que quiere hacer)."}
+			cmd + " <pedido> al principio de su mensaje (en " + h.Names.Cmd("feature") + " <pedido> va lo que quiere hacer)."}
 	}
 	return HookResponse{}
 }

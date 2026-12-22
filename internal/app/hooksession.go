@@ -153,7 +153,7 @@ func (h Hooks) sessionStart(ctx context.Context, ev HookEvent) HookResponse {
 					}
 					r.Notice = "nxy: feature " + f.ID + " — " + w + " corriendo; su resultado llega cuando terminan"
 				} else if running {
-					r.Notice = "nxy: feature " + f.ID + " — el " + strings.TrimPrefix(f.Background, "nxy:") + " sigue corriendo; su resultado llega cuando termina"
+					r.Notice = "nxy: feature " + f.ID + " — el " + f.Background + " sigue corriendo; su resultado llega cuando termina"
 				} else {
 					r.Notice = "nxy: feature " + f.ID + " pendiente (" + f.Next.Label() + ") — escribí cualquier cosa para seguir"
 				}

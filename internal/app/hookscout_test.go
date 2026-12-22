@@ -90,7 +90,7 @@ func TestScoutLocateIsPreApprovedWithoutAFeature(t *testing.T) {
 			agentID = "sub-1"
 		}
 		r := h.Handle(context.Background(), HookEvent{Name: "PreToolUse", Tool: c.tool, Command: c.cmd, HasCommand: true,
-			AgentID: agentID, AgentType: c.agent, ProjectDir: "/p", Cwd: "/p"})
+			AgentID: agentID, AgentType: c.agent, AgentRole: testRole(c.agent), ProjectDir: "/p", Cwd: "/p"})
 		if got := r.AllowReason != ""; got != c.want {
 			t.Errorf("%s: allow = %v (%q), want %v", c.name, got, r.AllowReason, c.want)
 		}

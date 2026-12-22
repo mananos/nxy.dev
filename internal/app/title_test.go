@@ -25,7 +25,7 @@ func approvalAsk(f domain.Feature) HookEvent {
 			qs = append(qs, q.Question)
 		}
 	}
-	return HookEvent{Name: "PreToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p", SessionID: "s1", ToolUseID: "tu1",
+	return HookEvent{Name: "PreToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p", SessionID: "s1", ToolUseID: "tu1",
 		Questions: qs}
 }
 
@@ -85,7 +85,7 @@ func TestTitlePendingWhenTheNextStepAsks(t *testing.T) {
 	g.State.Phase = domain.PhasePlannerFailed
 	g.Undelivered = true
 	st.feats[f.ID] = g
-	ev := HookEvent{Name: "Stop", ProjectDir: "/p", Cwd: "/p", SessionID: "s1"}
+	ev := HookEvent{Name: EventTurnEnd, ProjectDir: "/p", Cwd: "/p", SessionID: "s1"}
 	r := h.Handle(context.Background(), ev)
 	if r.Next == nil || r.Title != TitlePending {
 		t.Fatalf("title = %v, response = %+v", r.Title, r)

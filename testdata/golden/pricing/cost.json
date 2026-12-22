@@ -70,7 +70,54 @@
     }
   },
   {
-    "name": "cost-estimated-sonnet-5-6",
+    "name": "cost-opus-5-6",
+    "input": {
+      "model": "claude-opus-5-6",
+      "usage": {
+        "input_tokens": 123,
+        "cache_read_input_tokens": 4567,
+        "output_tokens": 89
+      }
+    },
+    "output": {
+      "usage": {
+        "input": 123,
+        "cacheWrite5m": 0,
+        "cacheWrite1h": 0,
+        "cacheRead": 4567,
+        "output": 89,
+        "thinking": 0,
+        "speed": "standard"
+      },
+      "costFor": 0.0031854
+    }
+  },
+  {
+    "name": "cost-opus-5-6-fast",
+    "input": {
+      "model": "claude-opus-5-6",
+      "usage": {
+        "input_tokens": 123,
+        "cache_read_input_tokens": 4567,
+        "output_tokens": 89,
+        "speed": "fast"
+      }
+    },
+    "output": {
+      "usage": {
+        "input": 123,
+        "cacheWrite5m": 0,
+        "cacheWrite1h": 0,
+        "cacheRead": 4567,
+        "output": 89,
+        "thinking": 0,
+        "speed": "fast"
+      },
+      "costFor": 0.0063708
+    }
+  },
+  {
+    "name": "cost-sonnet-5-6",
     "input": {
       "model": "claude-sonnet-5-6",
       "usage": {

@@ -14,7 +14,7 @@ type fixedClock struct{ t time.Time }
 func (c *fixedClock) Now() time.Time { return c.t }
 
 func mainStopEv(sid string) HookEvent {
-	return HookEvent{Name: "Stop", SessionID: sid, ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: EventTurnEnd, SessionID: sid, ProjectDir: "/p", Cwd: "/p"}
 }
 
 func editEv(sid string) HookEvent {

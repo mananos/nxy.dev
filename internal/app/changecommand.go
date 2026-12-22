@@ -11,10 +11,13 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/plan"
 )
 
-const changeCommand = "/nxy:change"
+const changeCommand = "change"
 
-const changeWhen = "/nxy:change anda desde los lotes (con lotes en curso queda en cola y se aplica al terminar el lote) hasta la documentación, " +
-	"cuando los lotes ya terminaron; antes, en la aprobación del plan, usá Cambiar."
+// changeWhen says when the change command works.
+func changeWhen(names HostNames) string {
+	return names.Cmd(changeCommand) + " anda desde los lotes (con lotes en curso queda en cola y se aplica al terminar el lote) hasta la documentación, " +
+		"cuando los lotes ya terminaron; antes, en la aprobación del plan, usá Cambiar."
+}
 
 // changeCommand handles `/nxy:change <text>` typed by the user: once the batches are done, the
 // text is a change note and the feature goes back to the planner, which adds batches. It reports
@@ -23,16 +26,16 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 	if ev.PromptFromAgent || ev.AgentID != "" || h.Store == nil || h.Repos == nil {
 		return HookResponse{}, false
 	}
-	text, ok := commandRequest(ev.Prompt, changeCommand)
+	text, ok := h.Names.request(ev.Prompt, changeCommand)
 	if !ok {
 		return HookResponse{}, false
 	}
 	if strings.TrimSpace(text) == "" {
-		return HookResponse{Deny: "uso: " + changeCommand + " <qué cambiar>"}, true
+		return HookResponse{Deny: "uso: " + h.Names.Cmd(changeCommand) + " <qué cambiar>"}, true
 	}
 	f, ok := h.activeFeature(ctx, ev)
 	if !ok {
-		return HookResponse{Deny: "no hay una feature activa para cambiar; " + changeWhen}, true
+		return HookResponse{Deny: "no hay una feature activa para cambiar; " + changeWhen(h.Names)}, true
 	}
 	// The phase is read inside the transition: queue or replan is decided on what is stored there.
 	var queueDeny string
@@ -45,7 +48,7 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 			return []flow.Event{ev}, nil
 		case changeQueue:
 			x.QueuedChanges = append(append([]string(nil), x.QueuedChanges...), text)
-			queueDeny = queuedAviso(*x, text)
+			queueDeny = queuedAviso(h.Names, *x, text)
 			return nil, errSkipEvent
 		case changeQueueReplan:
 			x.QueuedChanges = append(append([]string(nil), x.QueuedChanges...), text)
@@ -54,7 +57,7 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 		return nil, errOutOfPhase
 	})
 	if err != nil {
-		return HookResponse{Deny: "la feature " + f.ID + " está en " + string(f.State.Phase.Public()) + "; " + changeWhen}, true
+		return HookResponse{Deny: "la feature " + f.ID + " está en " + string(f.State.Phase.Public()) + "; " + changeWhen(h.Names)}, true
 	}
 	if queueDeny != "" {
 		return HookResponse{Deny: queueDeny}, true
@@ -123,7 +126,7 @@ func replanNotice(n int) string {
 
 // queuedAviso is what the user sees when /nxy:change was queued: position, text, what it waits for
 // and how to take it back.
-func queuedAviso(f domain.Feature, text string) string {
+func queuedAviso(names HostNames, f domain.Feature, text string) string {
 	s := "nxy: cambio en cola, lugar " + strconv.Itoa(len(f.QueuedChanges)) + ": " + strings.TrimSpace(text) + ". "
 	if live := liveSteps(f.State); f.State.Phase == domain.PhaseRunningBatch && len(live) > 0 {
 		ns := make([]string, len(live))
@@ -134,5 +137,5 @@ func queuedAviso(f domain.Feature, text string) string {
 	} else {
 		s += "Se aplica en el próximo replan, cuando termine el planificador en curso; "
 	}
-	return s + "los hechos no se rehacen. No se saca de la cola: para anularlo mandá otro /nxy:change (por ejemplo 'ignorá el pedido " + strconv.Itoa(len(f.QueuedChanges)) + "')."
+	return s + "los hechos no se rehacen. No se saca de la cola: para anularlo mandá otro " + names.Cmd(changeCommand) + " (por ejemplo 'ignorá el pedido " + strconv.Itoa(len(f.QueuedChanges)) + "')."
 }

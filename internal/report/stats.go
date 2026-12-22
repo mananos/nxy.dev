@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // Output is what a command prints: stdout and stderr texts (with their final newline) and the exit code.
@@ -24,7 +24,7 @@ type Output struct {
 
 // StatsData is everything `nxy stats` needs once the session is parsed.
 type StatsData struct {
-	Session  transcript.Session
+	Session  sessionlog.Session
 	Settings Settings
 	JSON     bool
 	Loc      *time.Location
@@ -53,10 +53,10 @@ type ReviewRun struct {
 	Unknown   int     `json:"unknown"`
 }
 
-func id8(s transcript.Session) string { return jscompat.UTF16Prefix(s.SessionID, 8) }
+func id8(s sessionlog.Session) string { return jscompat.UTF16Prefix(s.SessionID, 8) }
 
 // StatsNoCalls is the text printed when a session has no API call yet (and --json was not asked).
-func StatsNoCalls(s transcript.Session) Output {
+func StatsNoCalls(s sessionlog.Session) Output {
 	plural := "s"
 	if s.Turns == 1 {
 		plural = ""
@@ -81,7 +81,7 @@ func NaNOr(p *float64) float64 {
 	return *p
 }
 
-func computeShape(s transcript.Session) shape {
+func computeShape(s sessionlog.Session) shape {
 	var sh shape
 	if s.Turns != 0 {
 		sh.CallsPerTurn = ptr(float64(s.Usage.Calls) / float64(s.Turns))
@@ -97,7 +97,7 @@ func computeShape(s transcript.Session) shape {
 }
 
 type statsJSON struct {
-	transcript.Session
+	sessionlog.Session
 	Shape          shape         `json:"shape"`
 	BroadSearches  BroadSummary  `json:"broadSearches"`
 	Filter         FilterSummary `json:"filter"`

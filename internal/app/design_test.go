@@ -22,7 +22,7 @@ func engineerFeature(t *testing.T) (Hooks, *memStore, string) {
 }
 
 func answer(h Hooks, q, a string) HookResponse {
-	return h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p",
+	return h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 		Answers: map[string]string{q: a}})
 }
 
@@ -300,7 +300,7 @@ func TestOwnStepDesign(t *testing.T) {
 		if agent != "" {
 			aid = "a1"
 		}
-		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: c, HasCommand: true, AgentID: aid, AgentType: agent, ProjectDir: "/p", Cwd: "/p"}
+		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: c, HasCommand: true, AgentID: aid, AgentType: agent, AgentRole: testRole(agent), ProjectDir: "/p", Cwd: "/p"}
 	}
 	for _, sub := range []string{"agenda", "fork", "today", "propose", "close"} {
 		if _, ok := h.ownStep(context.Background(), ev(cmd(sub, id), "")); !ok {

@@ -6,14 +6,16 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
 	"github.com/mananos/nxy.dev/v2/internal/gate"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // Usage runs the usage reports (`nxy stats`, `nxy trend`). The only thing it writes is
 // session_usage, through SessionCache.
 type Usage struct {
+	// Names are the host's prefixes of commands and skills.
+	Names       HostNames
 	Transcripts Transcripts
 	Ledger      Ledger
 	// FilterGroups is the filter summary of a session of the project at dir (empty when none).
@@ -63,13 +65,13 @@ func (u Usage) Stats(args []string) report.Output {
 
 // StatsData is the data of `nxy stats` for the session the args select: the numbers, the session
 // and, when there is nothing to show (no session, no calls), the output that says so instead.
-func (u Usage) StatsData(args []string) (report.StatsData, *transcript.SessionRef, *report.Output) {
+func (u Usage) StatsData(args []string) (report.StatsData, *sessionlog.SessionRef, *report.Output) {
 	d, ref, _, early := u.statsData(args)
 	return d, ref, early
 }
 
-func (u Usage) statsData(args []string) (report.StatsData, *transcript.SessionRef, string, *report.Output) {
-	exit := func(o report.Output) (report.StatsData, *transcript.SessionRef, string, *report.Output) {
+func (u Usage) statsData(args []string) (report.StatsData, *sessionlog.SessionRef, string, *report.Output) {
+	exit := func(o report.Output) (report.StatsData, *sessionlog.SessionRef, string, *report.Output) {
 		return report.StatsData{}, nil, "", &o
 	}
 	a := format.ParseArgs(args)
@@ -103,13 +105,13 @@ func (u Usage) statsData(args []string) (report.StatsData, *transcript.SessionRe
 	if ref == nil {
 		if wantsCurrent || (currentID != "" && selector == currentID) {
 			// Brand-new session: Claude Code creates the transcript with the first API response.
-			return exit(report.Output{Stdout: "nxy stats: esta sesión todavía no tiene llamadas a la API — la primera es la respuesta a este comando. Corré /nxy:stats de nuevo en el próximo turno, o `/nxy:stats last` para la sesión anterior.\n"})
+			return exit(report.Output{Stdout: "nxy stats: esta sesión todavía no tiene llamadas a la API — la primera es la respuesta a este comando. Corré " + u.Names.Cmd("stats") + " de nuevo en el próximo turno, o `" + u.Names.Cmd("stats") + " last` para la sesión anterior.\n"})
 		}
 		return exit(report.Output{Stderr: "nxy: no encontré la sesión (" + selector + ") para " + cwd + ". Probá con --all o --session <id>.\n", Code: 1})
 	}
 	include := !a.Flag("no-agents")
 	threshold := settings.CacheBreakThreshold
-	s := u.Transcripts.ParseSession(*ref, transcript.SessionOpts{IncludeSubagents: &include, CacheBreakThreshold: &threshold, Timing: true})
+	s := u.Transcripts.ParseSession(*ref, sessionlog.SessionOpts{IncludeSubagents: &include, CacheBreakThreshold: &threshold, Timing: true})
 	asJSON := a.Flag("json")
 	if s.Usage.Calls == 0 && !asJSON {
 		return exit(report.StatsNoCalls(s))

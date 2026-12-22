@@ -190,7 +190,7 @@ func TestIgnoredInsideClaudeWorktree(t *testing.T) {
 func TestIgnoredFilesWithActiveFeature(t *testing.T) {
 	ctx := context.Background()
 	edit := func(root, file, agent, typ string) HookEvent {
-		return HookEvent{Name: "PreToolUse", Tool: "Write", FilePath: file, AgentID: agent, AgentType: typ, ProjectDir: root, Cwd: root}
+		return HookEvent{Name: "PreToolUse", Tool: "Write", FilePath: file, AgentID: agent, AgentType: typ, AgentRole: testRole(typ), ProjectDir: root, Cwd: root}
 	}
 	bash := func(root, cmd string) HookEvent {
 		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, ProjectDir: root, Cwd: root}

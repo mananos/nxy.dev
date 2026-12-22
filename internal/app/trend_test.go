@@ -8,9 +8,9 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/version"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // trendFake lists sessions by id and gives each the first timestamp in ts. stamps and mtimes are
@@ -22,29 +22,29 @@ type trendFake struct {
 	parses *int
 }
 
-func (trendFake) ResolveSession(string, SessionLookup) *transcript.SessionRef { return nil }
-func (f trendFake) ListSessions(SessionLookup) []transcript.SessionRef {
-	var out []transcript.SessionRef
+func (trendFake) ResolveSession(string, SessionLookup) *sessionlog.SessionRef { return nil }
+func (f trendFake) ListSessions(SessionLookup) []sessionlog.SessionRef {
+	var out []sessionlog.SessionRef
 	for id := range f.ts {
-		out = append(out, transcript.SessionRef{SessionID: id, Path: "p/" + id, MtimeMs: f.mtimes[id]})
+		out = append(out, sessionlog.SessionRef{SessionID: id, Path: "p/" + id, MtimeMs: f.mtimes[id]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].SessionID < out[j].SessionID })
 	return out
 }
-func (f trendFake) ParseSession(ref transcript.SessionRef, _ transcript.SessionOpts) transcript.Session {
+func (f trendFake) ParseSession(ref sessionlog.SessionRef, _ sessionlog.SessionOpts) sessionlog.Session {
 	if f.parses != nil {
 		*f.parses++
 	}
 	ts := f.ts[ref.SessionID]
 	last := ts + 5000
-	s := transcript.Session{SessionID: ref.SessionID, Cwd: "/w", FirstTs: &ts, LastTs: &last, Usage: metrics.Finished{Calls: 1}}
+	s := sessionlog.Session{SessionID: ref.SessionID, Cwd: "/w", FirstTs: &ts, LastTs: &last, Usage: metrics.Finished{Calls: 1}}
 	if ref.SessionID == "quiet" {
 		s.BySkill.Keys = []string{"nxy:plan"}
 	}
 	return s
 }
 func (trendFake) LastCacheTTL(string) (string, bool) { return "", false }
-func (f trendFake) Stamp(ref transcript.SessionRef) (string, float64) {
+func (f trendFake) Stamp(ref sessionlog.SessionRef) (string, float64) {
 	return f.stamps[ref.SessionID], f.mtimes[ref.SessionID]
 }
 
@@ -79,6 +79,7 @@ func (noLedger) DBPath() string                                      { return ""
 func TestTrendSessionsUntil(t *testing.T) {
 	t.Setenv("NXY_HOME", t.TempDir())
 	u := Usage{
+		Names:        testNames,
 		Transcripts:  trendFake{ts: map[string]int64{"early": 1000, "late": 5000}},
 		Ledger:       noLedger{},
 		FilterGroups: func(string, string) []report.FilterGroup { return nil },
@@ -118,6 +119,7 @@ func TestTrendSessionsCached(t *testing.T) {
 	}
 	mk := func(c SessionUsageCache) Usage {
 		return Usage{
+			Names:            testNames,
 			Transcripts:      fake,
 			Ledger:           noLedger{},
 			FilterGroups:     func(string, string) []report.FilterGroup { return []report.FilterGroup{{Engine: "rtk", Rows: 3}} },

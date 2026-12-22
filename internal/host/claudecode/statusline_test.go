@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 func asst(ts, id string, out int) string {
@@ -34,7 +34,7 @@ func TestFoldStatusline(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendTo(t, main, asst("2026-03-01T10:00:00Z", "a", 5))
-	c := transcript.NewSessionCache()
+	c := sessionlog.NewSessionCache()
 	if n := FoldStatusline(main, &c); n != 0 {
 		t.Fatalf("agents = %d", n)
 	}

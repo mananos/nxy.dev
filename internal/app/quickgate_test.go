@@ -24,7 +24,7 @@ func TestQuickPathGate(t *testing.T) {
 		return h, root
 	}
 	edit := func(root, file, agent string) HookEvent {
-		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentType: agent, ProjectDir: root, Cwd: root}
+		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentType: agent, AgentRole: testRole(agent), ProjectDir: root, Cwd: root}
 	}
 	sh := func(root, cmd string) HookEvent {
 		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, ProjectDir: root, Cwd: root}

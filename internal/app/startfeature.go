@@ -9,20 +9,21 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/flow"
 )
 
+// The names of the commands that start a feature.
 const (
-	featureCommand  = "/nxy:feature"
-	engineerCommand = "/nxy:engineer"
+	featureCommand  = "feature"
+	engineerCommand = "engineer"
 )
 
 // featureRequest returns what follows /nxy:feature, untouched except for the separator, and
 // whether the prompt is that command at all.
-func featureRequest(prompt string) (string, bool) {
-	return commandRequest(prompt, featureCommand)
+func (h Hooks) featureRequest(prompt string) (string, bool) {
+	return h.Names.request(prompt, featureCommand)
 }
 
 // commandRequest is featureRequest for any of the commands that start a feature.
 func commandRequest(prompt, cmd string) (string, bool) {
-	prompt = unwrapCommand(prompt)
+	prompt = unwrapCommand(prompt, cmd)
 	rest, ok := strings.CutPrefix(prompt, cmd)
 	if !ok {
 		return "", false
@@ -39,21 +40,21 @@ func commandRequest(prompt, cmd string) (string, bool) {
 }
 
 // unwrapCommand drops what can sit before a pasted command: a BOM, blanks, and a code fence or
-// backticks around it (the closing one too); an unwrapped prompt only loses its leading part.
-func unwrapCommand(p string) string {
+// backticks around cmd (the closing one too); an unwrapped prompt only loses its leading part.
+func unwrapCommand(p, cmd string) string {
 	p = strings.TrimLeft(p, "\xef\xbb\xbf \t\r\n")
 	switch {
 	case strings.HasPrefix(p, "```"):
 		_, body, _ := strings.Cut(p, "\n")
 		body = strings.TrimLeft(body, " \t\r\n")
-		if !strings.HasPrefix(body, "/nxy:") {
+		if !strings.HasPrefix(body, cmd) {
 			return p
 		}
 		body = strings.TrimRight(body, " \t\r\n")
 		return strings.TrimRight(strings.TrimSuffix(body, "```"), " \t\r\n")
 	case strings.HasPrefix(p, "`"):
 		body := strings.TrimLeft(p, "`")
-		if !strings.HasPrefix(body, "/nxy:") {
+		if !strings.HasPrefix(body, cmd) {
 			return p
 		}
 		return strings.TrimRight(strings.TrimRight(body, " \t\r\n"), "`")
@@ -62,12 +63,12 @@ func unwrapCommand(p string) string {
 }
 
 // laterLineCommand is true when a line after the first starts with /nxy:feature or /nxy:engineer.
-func laterLineCommand(prompt string) bool {
+func (h Hooks) laterLineCommand(prompt string) bool {
 	_, rest, _ := strings.Cut(prompt, "\n")
 	for _, line := range strings.Split(rest, "\n") {
 		line = strings.TrimLeft(line, " \t\r")
 		for _, cmd := range []string{featureCommand, engineerCommand} {
-			if _, ok := commandRequest(line, cmd); ok {
+			if _, ok := h.Names.request(line, cmd); ok {
 				return true
 			}
 		}
@@ -79,19 +80,19 @@ func laterLineCommand(prompt string) bool {
 // and starts a feature; any other prompt is not its business.
 func (h Hooks) startFeature(ctx context.Context, ev HookEvent) HookResponse {
 	cmd := featureCommand
-	request, ok := featureRequest(ev.Prompt)
+	request, ok := h.featureRequest(ev.Prompt)
 	if !ok {
 		cmd = engineerCommand
-		request, ok = commandRequest(ev.Prompt, cmd)
+		request, ok = h.Names.request(ev.Prompt, cmd)
 	}
-	if !ok && !ev.PromptFromAgent && laterLineCommand(ev.Prompt) {
-		return HookResponse{Notice: "nxy: no arrancó ninguna feature. /nxy:feature (o /nxy:engineer) solo arranca si va al principio del mensaje: mandalo de nuevo empezando por el comando."}
+	if !ok && !ev.PromptFromAgent && h.laterLineCommand(ev.Prompt) {
+		return HookResponse{Notice: "nxy: no arrancó ninguna feature. " + h.Names.Cmd(featureCommand) + " (o " + h.Names.Cmd(engineerCommand) + ") solo arranca si va al principio del mensaje: mandalo de nuevo empezando por el comando."}
 	}
 	if !ok || h.Store == nil || h.Repos == nil {
 		return HookResponse{}
 	}
 	if strings.TrimSpace(request) == "" {
-		return HookResponse{Deny: "uso: " + cmd + " <lo que querés hacer>"}
+		return HookResponse{Deny: "uso: " + h.Names.Cmd(cmd) + " <lo que querés hacer>"}
 	}
 	engineer := cmd == engineerCommand
 	dir := ev.ProjectDir

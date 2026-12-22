@@ -25,7 +25,7 @@ const (
 type LensOutcome struct {
 	Lens  string
 	Saved bool
-	// Fallback says why the lens goes to the nxy:reviewer agent; empty when it does not.
+	// Fallback says why the lens goes to the nxy reviewer agent; empty when it does not.
 	Fallback string
 	// Pending: the lens was neither saved nor given to the agent (a cancel, no quota or a store error).
 	Pending bool
@@ -76,9 +76,9 @@ func (h Hooks) RunLenses(ctx context.Context, featureID string) (LensesResult, e
 		res.Saved = savedLenses(f.Review)
 		return res, nil
 	}
-	role := strings.TrimPrefix(roleReviewer, "nxy:")
+	role := roleReviewer
 	if f.Review.Quick {
-		role = strings.TrimPrefix(roleReviewerQuick, "nxy:")
+		role = roleReviewerQuick
 	}
 	model, effort, rwarn := h.lensRole(f.ProjectDir, role)
 	if rwarn != "" {

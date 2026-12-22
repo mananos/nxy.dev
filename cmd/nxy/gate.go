@@ -32,7 +32,7 @@ func runGate(args []string, _ io.Reader, stdout, _ io.Writer) (code int) {
 	cwd := osGetwd()
 	if v, ok := fa.Str("cwd"); ok {
 		cwd = v
-	} else if v := os.Getenv("CLAUDE_PROJECT_DIR"); v != "" {
+	} else if v := claudecode.ProjectDir(); v != "" {
 		cwd = v
 	}
 	cwd = platform.NativePath(cwd)

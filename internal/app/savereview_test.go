@@ -38,7 +38,7 @@ func finding(lens, sev, line string) string {
 }
 
 func reviewerStopEv(agent, id string) HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: agent, AgentID: id, ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: EventAgentStop, AgentType: agent, AgentRole: testRole(agent), AgentID: id, ProjectDir: "/p", Cwd: "/p"}
 }
 
 func TestReviewersInParallelAdvanceOnce(t *testing.T) {
@@ -177,7 +177,7 @@ func TestReviewForegroundDeliversOnce(t *testing.T) {
 	if r := h.Handle(ctx, post); r.Next != nil {
 		t.Errorf("second = %+v", r)
 	}
-	if r := h.Handle(ctx, mainEv("Stop")); r.Next != nil {
+	if r := h.Handle(ctx, mainEv(EventTurnEnd)); r.Next != nil {
 		t.Errorf("stop = %+v", r)
 	}
 }
@@ -201,11 +201,11 @@ func TestReviewBackgroundWaitsThenDeliversOnce(t *testing.T) {
 	h.SaveReview(ctx, id, "base", strings.NewReader(baseOK))
 	h.Handle(ctx, reviewerStopEv(roleReviewer, "a1"))
 	h.Handle(ctx, reviewerStopEv(roleReviewer, "a2"))
-	r := h.Handle(ctx, mainEv("Stop"))
+	r := h.Handle(ctx, mainEv(EventTurnEnd))
 	if r.Next == nil || r.Next.Feature.State.Phase != domain.PhaseChoosingFindings {
 		t.Fatalf("delivery = %+v", r)
 	}
-	if r := h.Handle(ctx, mainEv("Stop")); r.Next != nil {
+	if r := h.Handle(ctx, mainEv(EventTurnEnd)); r.Next != nil {
 		t.Errorf("second = %+v", r)
 	}
 }

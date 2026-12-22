@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const gateCommand = "/nxy:gate"
+const gateCommand = "gate"
 
 // markPrompt records, for each message the user typed, whether it was /nxy:gate. Hand-backs and
 // notifications are not the user: they record nothing.
@@ -14,7 +14,7 @@ func (h Hooks) markPrompt(ctx context.Context, ev HookEvent) {
 	if h.Sessions == nil || ev.SessionID == "" || ev.PromptFromAgent || ev.AgentID != "" || ev.HandBackAgent != "" {
 		return
 	}
-	_, gate := commandRequest(ev.Prompt, gateCommand)
+	_, gate := h.Names.request(ev.Prompt, gateCommand)
 	_ = h.Sessions.MarkPrompt(ctx, ev.SessionID, sessionFolder(ev), gate, h.now().UnixMilli())
 }
 
@@ -34,8 +34,9 @@ func (h Hooks) selfGateDeny(ctx context.Context, ev HookEvent) (HookResponse, bo
 			return HookResponse{}, false
 		}
 	}
-	return HookResponse{Deny: "nxy: `gate once` y `gate reads off` solo valen si el último mensaje del usuario fue /nxy:gate. " +
-		"No los corras vos: pedile en una línea que escriba /nxy:gate once (o /nxy:gate reads off)."}, true
+	gate := h.Names.Cmd(gateCommand)
+	return HookResponse{Deny: "nxy: `gate once` y `gate reads off` solo valen si el último mensaje del usuario fue " + gate + ". " +
+		"No los corras vos: pedile en una línea que escriba " + gate + " once (o " + gate + " reads off)."}, true
 }
 
 // opensGate is true when any segment of the command runs nxy gate once or gate reads off.

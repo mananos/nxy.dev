@@ -41,7 +41,7 @@ func TestToEngineerKeepsForkAnswers(t *testing.T) {
 	h, st := flowHooks(false)
 	f := approvalFeature(t, h, offerPlan())
 	oq := design.OfferQuestion(f.ID)
-	h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion", ProjectDir: "/p", Cwd: "/p",
+	h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 		Questions: []string{oq, "First?"},
 		Answers:   map[string]string{oq: design.LabelToEngineer, "First?": "B"}})
 	got := st.feats[f.ID]
@@ -80,7 +80,7 @@ func (v *fakeViewer) Show(_ context.Context, f domain.Feature) (string, error) {
 func (v *fakeViewer) Discard(string) error { return nil }
 
 func askPost(f domain.Feature, q, a string) HookEvent {
-	return HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion", ProjectDir: "/p", Cwd: "/p",
+	return HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 		Questions: []string{q}, Answers: map[string]string{q: a}}
 }
 
@@ -120,7 +120,7 @@ func TestChangeThenNoteReachesPlanner(t *testing.T) {
 	if got := st.feats[f.ID].ChangeNotes; len(got) != 1 || got[0] != note {
 		t.Errorf("notes = %q", got)
 	}
-	r = h.Handle(context.Background(), agentEv("PreToolUse", "nxy:planner"))
+	r = h.Handle(context.Background(), agentEv("PreToolUse", "planner"))
 	if !strings.Contains(r.Prompt, note) {
 		t.Errorf("planner prompt lacks the note: %q", r.Prompt)
 	}
@@ -205,7 +205,7 @@ func TestViewFullShowsAndAsksAgain(t *testing.T) {
 func TestPrefilledNxyAnswersDenied(t *testing.T) {
 	h, _ := flowHooks(false)
 	f := approvalFeature(t, h, validPlan())
-	ev := HookEvent{Name: "PreToolUse", Tool: "AskUserQuestion", ProjectDir: "/p", Cwd: "/p",
+	ev := HookEvent{Name: "PreToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 		Questions: []string{plan.ApprovalQuestion(f.ID, 1)}, InputHasAnswers: true}
 	if r := h.Handle(context.Background(), ev); !strings.Contains(r.Deny, "answered by the user") {
 		t.Errorf("response = %+v", r)
@@ -257,7 +257,7 @@ func TestDecisionFreeTextAsksAgain(t *testing.T) {
 	if r.Next == nil || !strings.Contains(r.Next.Note, "pick one of the options") || st.feats[f.ID].State.Phase != domain.PhaseBatchFailed {
 		t.Errorf("response = %+v state = %+v", r, st.feats[f.ID].State)
 	}
-	ev := HookEvent{Name: "PreToolUse", Tool: "AskUserQuestion", ProjectDir: "/p", Cwd: "/p",
+	ev := HookEvent{Name: "PreToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 		Questions: []string{plan.DecisionQuestion(f.ID, 1)}, InputHasAnswers: true}
 	if r := h.Handle(context.Background(), ev); r.Deny == "" {
 		t.Errorf("pre-filled decision should be denied: %+v", r)

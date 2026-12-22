@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // materialize writes the golden texts under a temp dir and sets the discovery mtimes.
@@ -62,14 +62,14 @@ func TestGoldenSessions(t *testing.T) {
 				ProjectsDir string                 `json:"projectsDir"`
 				Project     string                 `json:"project"`
 				ID          string                 `json:"id"`
-				Opts        transcript.SessionOpts `json:"opts"`
+				Opts        sessionlog.SessionOpts `json:"opts"`
 			}
 			c.In(t, "projectsDir", &in.ProjectsDir)
 			c.In(t, "project", &in.Project)
 			c.In(t, "id", &in.ID)
 			c.In(t, "opts", &in.Opts)
 			dir := filepath.Join(root, in.ProjectsDir, in.Project)
-			ref := transcript.SessionRef{
+			ref := sessionlog.SessionRef{
 				SessionID: in.ID,
 				Path:      filepath.Join(dir, in.ID+".jsonl"),
 				Project:   in.Project,

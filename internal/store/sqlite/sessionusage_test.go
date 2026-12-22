@@ -5,17 +5,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/pricing"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 func sampleUsage(id string) report.SessionUsage {
 	var est metrics.ModelBasis
 	est.Set("zeta-model", "sonnet")
 	est.Set("alpha-model", "opus")
-	var by transcript.OrderedMap[metrics.Finished]
+	var by sessionlog.OrderedMap[metrics.Finished]
 	by.Keys = []string{"zeta-model", "alpha-model", "mid-model"}
 	by.Values = map[string]metrics.Finished{
 		"zeta-model":  {Calls: 3, Usage: pricing.Usage{Input: 10, Output: 5}, USD: 1.5, UnknownModels: []string{"x"}, EstimatedModels: est},

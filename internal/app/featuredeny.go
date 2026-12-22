@@ -21,7 +21,7 @@ func smallRouteOpen(f domain.Feature) bool {
 // featureDeny is the refusal of a write to a versioned file while a feature is active: the reason, the
 // next step, and only the exits that work in the phase of the feature. mainThread is false for a
 // foreign subagent, which cannot take the exits that belong to the user's thread.
-func featureDeny(f domain.Feature, mainThread bool) string {
+func featureDeny(names HostNames, f domain.Feature, mainThread bool) string {
 	next := nextSituation(f)
 	if f.Next.MainThread() && f.Next.Label() != "" {
 		next = "next step " + next
@@ -33,7 +33,7 @@ func featureDeny(f domain.Feature, mainThread bool) string {
 	if f.State.Phase == domain.PhaseApproval {
 		exits = append(exits, "to change the plan, ask the user to press Cambiar")
 	} else if changeAccepted(f) {
-		exits = append(exits, "for extra changes ask the user to type /nxy:change <what to change>")
+		exits = append(exits, "for extra changes ask the user to type "+names.Cmd(changeCommand)+" <what to change>")
 	}
 	if mainThread {
 		exits = append(exits, "files git ignores can be written (except .git, .nxy, .claude and .env*)")

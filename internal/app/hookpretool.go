@@ -93,23 +93,23 @@ func (h Hooks) preToolBash(ctx context.Context, ev HookEvent) HookResponse {
 	writes, writesOrig, protected := h.shellWriteTargets(ev)
 	if protected && ev.AgentID == "" {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" && !quickPath(f) {
-			return HookResponse{Deny: featureDeny(f, true)}
+			return HookResponse{Deny: featureDeny(h.Names, f, true)}
 		}
 	}
-	if ev.AgentID != "" && ev.AgentType == roleDocumenter && len(writes) > 0 {
+	if ev.AgentID != "" && ev.AgentRole == roleDocumenter && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
 			return HookResponse{Deny: "nxy: feature " + f.ID + " — the documenter edits docs with Edit/Write, not through the shell"}
 		}
 	}
 	if foreignAgent(ev) && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
-			return HookResponse{Deny: featureDeny(f, false)}
+			return HookResponse{Deny: featureDeny(h.Names, f, false)}
 		}
 	}
-	if (ev.AgentID == "" || ev.AgentType == roleImplementer) && len(writes) > 0 {
+	if (ev.AgentID == "" || ev.AgentRole == roleImplementer) && len(writes) > 0 {
 		if f, ok := h.activeFeature(ctx, ev); ok && f.ProjectDir != "" {
 			if ev.AgentID == "" && !quickPath(f) && !h.mainMayWrite(ctx, ev, writesOrig) {
-				return HookResponse{Deny: featureDeny(f, true)}
+				return HookResponse{Deny: featureDeny(h.Names, f, true)}
 			}
 			if f.State.Phase == domain.PhaseRunningBatch {
 				n, _ := h.editBatch(f, ev, writes[0])

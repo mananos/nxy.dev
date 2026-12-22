@@ -22,8 +22,8 @@ const (
 )
 
 // BootstrapDispatch is what the main thread is told to do to start the bootstrap.
-func BootstrapDispatch() string {
-	return "nxy: dispatch the Agent tool with subagent_type \"nxy:scout\" and prompt exactly \"" + BootstrapPromptText +
+func BootstrapDispatch(names HostNames) string {
+	return "nxy: dispatch the Agent tool with subagent_type \"" + names.Agent(roleScout) + "\" and prompt exactly \"" + BootstrapPromptText +
 		"\", in the foreground (not in the background), and nothing else. nxy writes the scout's instructions and then asks the user which rules to keep."
 }
 
@@ -221,7 +221,7 @@ func (h Hooks) answerBootstrap(ctx context.Context, ev HookEvent) (HookResponse,
 			if err := h.Bootstrap.SaveBootstrap(ctx, st); err != nil {
 				return HookResponse{}, true
 			}
-			return HookResponse{Context: BootstrapDispatch()}, true
+			return HookResponse{Context: BootstrapDispatch(h.Names)}, true
 		}
 		return h.finishBootstrap(ctx, ev, st, "nxy bootstrap: sin reglas por ahora."), true
 	}
@@ -278,7 +278,7 @@ func (h Hooks) bootstrapTextAnswer(ctx context.Context, ev HookEvent) (r HookRes
 			if err := h.Bootstrap.SaveBootstrap(ctx, st); err != nil {
 				return HookResponse{}, false, nil
 			}
-			return HookResponse{Context: BootstrapDispatch()}, true, nil
+			return HookResponse{Context: BootstrapDispatch(h.Names)}, true, nil
 		case "no":
 			return h.finishBootstrap(ctx, ev, st, "nxy bootstrap: sin reglas por ahora."), true, nil
 		}

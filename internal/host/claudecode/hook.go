@@ -78,14 +78,15 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		return app.HookEvent{}, fmt.Errorf("decode hook payload: %w", err)
 	}
 	ev := app.HookEvent{
-		Name:           in.HookEventName,
-		Tool:           in.ToolName,
+		Name:           neutralName(neutralEvents, in.HookEventName),
+		Tool:           neutralName(neutralTools, in.ToolName),
 		SessionID:      in.SessionID,
 		Cwd:            platform.NativePath(in.Cwd),
 		TranscriptPath: in.TranscriptPath,
 		ToolInput:      in.ToolInput,
 		AgentID:        in.AgentID,
 		AgentType:      in.AgentType,
+		AgentRole:      RoleOf(in.AgentType),
 		Prompt:         in.Prompt,
 		Source:         in.Source,
 		Reason:         in.Reason,
@@ -117,9 +118,9 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		if string(ti.Command) != "null" && json.Unmarshal(ti.Command, &s) == nil {
 			ev.Command, ev.HasCommand = s, true
 		}
-		ev.Subagent, ev.AgentPrompt = ti.SubagentType, ti.Prompt
+		ev.Subagent, ev.AgentPrompt = RoleOf(ti.SubagentType), ti.Prompt
 		ev.AgentModel, ev.AgentEffort = ti.Model, ti.Effort
-		ev.Skill, ev.SkillArgs = ti.Skill, ti.Args
+		ev.Skill, ev.SkillArgs = RoleOf(ti.Skill), ti.Args
 		ev.FilePath = ti.FilePath
 		if ev.FilePath == "" {
 			ev.FilePath = ti.NotebookPath
@@ -130,7 +131,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		}
 		ev.InputHasAnswers = len(ti.Answers) > 0
 	}
-	if ev.Name == "PostToolUse" && ev.Tool == "AskUserQuestion" {
+	if ev.Name == "PostToolUse" && in.ToolName == askTool {
 		var tr struct {
 			Answers map[string]any `json:"answers"`
 		}
@@ -150,7 +151,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 			ev.AsyncAgentID = asyncAgentID(in.ToolResponse)
 		}
 	}
-	if ev.Name == "SubagentStop" {
+	if in.HookEventName == "SubagentStop" {
 		ev.AgentResult = in.LastAssistantMessage
 		ev.AgentTranscript = in.AgentTranscriptPath
 		if ev.AgentResult == "" {
@@ -161,7 +162,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 			ev.AgentPrompt = firstUserText(in.AgentTranscriptPath)
 		}
 	}
-	dir := os.Getenv("CLAUDE_PROJECT_DIR")
+	dir := ProjectDir()
 	if dir == "" {
 		dir = in.Cwd
 	}
@@ -223,7 +224,7 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 			if resp.Effort != "" {
 				set = append(set, "effort")
 			}
-			reason = "nxy: roles." + strings.TrimPrefix(ev.Subagent, "nxy:") + "." + strings.Join(set, "/")
+			reason = "nxy: roles." + ev.Subagent + "." + strings.Join(set, "/")
 		}
 		out = map[string]any{"hookSpecificOutput": map[string]any{
 			"hookEventName":            "PreToolUse",
@@ -234,14 +235,14 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 		if resp.Notice != "" {
 			out["systemMessage"] = resp.Notice
 		}
-	case ev.Name == "PreToolUse" && resp.Notice != "" && strings.HasPrefix(ev.Subagent, "nxy:"):
+	case ev.Name == "PreToolUse" && resp.Notice != "" && ev.Subagent != "":
 		// A notice alone decides nothing: only the message, no permissionDecision.
 		out = map[string]any{"systemMessage": resp.Notice}
-	case ev.Name == "Stop" && resp.Block != "":
+	case ev.Name == app.EventTurnEnd && resp.Block != "":
 		out = map[string]any{"decision": "block", "reason": resp.Block}
-	case ev.Name == "Stop" && resp.Ask != nil && resp.Next == nil:
+	case ev.Name == app.EventTurnEnd && resp.Ask != nil && resp.Next == nil:
 		out = map[string]any{"decision": "block", "reason": askInstruction(*resp.Ask)}
-	case ev.Name == "Stop" && resp.Next != nil:
+	case ev.Name == app.EventTurnEnd && resp.Next != nil:
 		out = map[string]any{"decision": "block", "reason": StopInstruction(resp.Next.Feature, resp.Next.Note, resp.Next.Exe)}
 	case ev.Name != "PreToolUse" && (resp.Next != nil || resp.Notice != "" || resp.Context != "" || resp.Ask != nil):
 		out = map[string]any{}
@@ -257,7 +258,7 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 				parts = append(parts, resp.Context)
 			}
 			out["hookSpecificOutput"] = map[string]any{
-				"hookEventName":     ev.Name,
+				"hookEventName":     hostName(neutralEvents, ev.Name),
 				"additionalContext": strings.Join(parts, "\n\n"),
 			}
 		}

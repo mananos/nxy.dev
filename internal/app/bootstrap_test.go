@@ -63,7 +63,7 @@ func bootHooks(t *testing.T) (Hooks, *bootMemory, *fakeBootstrap) {
 }
 
 func bootAnswerEv(answers map[string]string) HookEvent {
-	return HookEvent{Name: "PostToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p", Answers: answers}
+	return HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p", Answers: answers}
 }
 
 func scoutDone() HookEvent {
@@ -112,7 +112,7 @@ func scoutPre() HookEvent {
 }
 
 func scoutSave(exe string) HookEvent {
-	return HookEvent{Name: "PreToolUse", Tool: "Bash", AgentID: "a1", AgentType: roleScout, ProjectDir: "/p", Cwd: "/p",
+	return HookEvent{Name: "PreToolUse", Tool: "Bash", AgentID: "a1", AgentType: roleScout, AgentRole: roleScout, ProjectDir: "/p", Cwd: "/p",
 		Command: "\"" + exe + "\" mem bootstrap save <<'JSON'\n[]\nJSON\n", HasCommand: true}
 }
 
@@ -269,7 +269,7 @@ func TestBootstrapBackgroundScoutIsLeftAlone(t *testing.T) {
 func TestBootstrapStopAsksWhenConfirming(t *testing.T) {
 	h, _, bs := bootHooks(t)
 	ctx := context.Background()
-	stop := HookEvent{Name: "Stop", ProjectDir: "/p", Cwd: "/p"}
+	stop := HookEvent{Name: EventTurnEnd, ProjectDir: "/p", Cwd: "/p"}
 	if r := h.Handle(ctx, stop); r.Ask != nil {
 		t.Errorf("asked without bootstrap: %+v", r)
 	}
@@ -300,7 +300,7 @@ func TestBootstrapAskedMarkedOnPreToolUse(t *testing.T) {
 	h, _, bs := bootHooks(t)
 	bs.rows["repo:/p"] = BootstrapState{Repo: "repo:/p", OfferedAt: 1, Status: bootstrapConfirming, Candidates: bootCands(2)}
 	q := memory.BootstrapQuestions(bootCands(2))[0].Question
-	ev := HookEvent{Name: "PreToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p", Questions: []string{q}}
+	ev := HookEvent{Name: "PreToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p", Questions: []string{q}}
 	h.Handle(context.Background(), ev)
 	if got := bs.rows["repo:/p"].Status; got != bootstrapAsked {
 		t.Fatalf("status = %q", got)
@@ -330,7 +330,7 @@ func TestBootstrapTextAnswerToOffer(t *testing.T) {
 	h, _, bs := bootHooks(t)
 	bs.rows["repo:/p"] = BootstrapState{Repo: "repo:/p", OfferedAt: 1, PendingRequest: "add a flag"}
 	r := h.Handle(context.Background(), prompt("sí"))
-	if st := bs.rows["repo:/p"]; st.Status != bootstrapScouting || !strings.Contains(r.Context, BootstrapDispatch()) {
+	if st := bs.rows["repo:/p"]; st.Status != bootstrapScouting || !strings.Contains(r.Context, BootstrapDispatch(testNames)) {
 		t.Fatalf("yes: %+v %+v", st, r)
 	}
 	bs.rows["repo:/p"] = BootstrapState{Repo: "repo:/p", OfferedAt: 1, PendingRequest: "add a flag"}

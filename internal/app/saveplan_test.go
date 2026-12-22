@@ -303,7 +303,7 @@ func TestPreToolPlannerGetsInjectedPrompt(t *testing.T) {
 	h.Exe = "C:/bin/nxy.exe"
 	req := "add  a flag\n  verbatim"
 	f := startedFeature(t, h, req)
-	r := h.Handle(context.Background(), agentEv("PreToolUse", "nxy:planner"))
+	r := h.Handle(context.Background(), agentEv("PreToolUse", "planner"))
 	if !strings.Contains(r.Prompt, req) || !strings.Contains(r.Prompt, "C:/bin/nxy.exe") || !strings.Contains(r.Prompt, f.ID) || r.Deny != "" {
 		t.Errorf("response = %+v", r)
 	}
@@ -312,23 +312,23 @@ func TestPreToolPlannerGetsInjectedPrompt(t *testing.T) {
 func TestPreToolRolesOutOfOrder(t *testing.T) {
 	h, _ := flowHooks(false)
 	startedFeature(t, h, "go")
-	r := h.Handle(context.Background(), agentEv("PreToolUse", "nxy:implementer"))
+	r := h.Handle(context.Background(), agentEv("PreToolUse", "implementer"))
 	if !strings.Contains(r.Deny, "plan not approved") || !strings.Contains(r.Deny, "Planificar") {
 		t.Errorf("implementer: %+v", r)
 	}
-	r = h.Handle(context.Background(), agentEv("PreToolUse", "nxy:reviewer"))
+	r = h.Handle(context.Background(), agentEv("PreToolUse", "reviewer"))
 	if !strings.Contains(r.Deny, "out of order") {
 		t.Errorf("reviewer: %+v", r)
 	}
-	if r := h.Handle(context.Background(), agentEv("PreToolUse", "Explore")); r != (HookResponse{}) {
+	if r := h.Handle(context.Background(), agentEv("PreToolUse", "")); r != (HookResponse{}) {
 		t.Errorf("foreign agent: %+v", r)
 	}
-	sub := agentEv("PreToolUse", "nxy:implementer")
+	sub := agentEv("PreToolUse", "implementer")
 	sub.AgentID = "a1"
 	if r := h.Handle(context.Background(), sub); r != (HookResponse{}) {
 		t.Errorf("subagent call: %+v", r)
 	}
-	other := agentEv("PreToolUse", "nxy:implementer")
+	other := agentEv("PreToolUse", "implementer")
 	other.ProjectDir, other.Cwd = "/q", "/q"
 	if r := h.Handle(context.Background(), other); r != (HookResponse{}) {
 		t.Errorf("no feature: %+v", r)
@@ -338,14 +338,14 @@ func TestPreToolRolesOutOfOrder(t *testing.T) {
 func TestPostToolPlannerWithoutPlanRetriesOnce(t *testing.T) {
 	h, st := flowHooks(false)
 	f := startedFeature(t, h, "go")
-	r := h.Handle(context.Background(), agentEv("PostToolUse", "nxy:planner"))
+	r := h.Handle(context.Background(), agentEv("PostToolUse", "planner"))
 	if r.Next == nil || r.Next.Feature.Next.Kind != domain.DispatchPlanner || !r.Next.Feature.Next.Retry {
 		t.Fatalf("first return: %+v", r)
 	}
 	if st.feats[f.ID].State.Phase != domain.PhasePlanning {
 		t.Errorf("phase = %s", st.feats[f.ID].State.Phase)
 	}
-	r = h.Handle(context.Background(), agentEv("PostToolUse", "nxy:planner"))
+	r = h.Handle(context.Background(), agentEv("PostToolUse", "planner"))
 	if r.Next == nil || r.Next.Feature.State.Phase != domain.PhasePlannerFailed || r.Next.Feature.Next.Kind != domain.AskDecision {
 		t.Fatalf("second return: %+v", r)
 	}
@@ -357,7 +357,7 @@ func TestPostToolPlannerAfterSaveRepeatsStep(t *testing.T) {
 	if _, err := h.SavePlan(context.Background(), f.ID, planReader(t, validPlan())); err != nil {
 		t.Fatal(err)
 	}
-	r := h.Handle(context.Background(), agentEv("PostToolUse", "nxy:planner"))
+	r := h.Handle(context.Background(), agentEv("PostToolUse", "planner"))
 	if r.Next == nil || r.Next.Feature.Next.Kind != domain.AskApproval || r.Next.Feature.Plan == nil {
 		t.Errorf("response = %+v", r)
 	}

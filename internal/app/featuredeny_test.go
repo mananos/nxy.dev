@@ -16,7 +16,7 @@ func TestFeatureDenyExitsByPhase(t *testing.T) {
 		}
 		f := domain.Feature{ID: "F1", State: st}
 		for _, main := range []bool{true, false} {
-			msg := featureDeny(f, main)
+			msg := featureDeny(testNames, f, main)
 			if !strings.Contains(msg, "do not write code") || !strings.Contains(msg, "tested and reviewed") ||
 				!strings.Contains(msg, "`nxy feature stop`") {
 				t.Errorf("%s: missing reason or stop: %q", p, msg)
@@ -44,7 +44,7 @@ func TestFeatureDenyExitsByPhase(t *testing.T) {
 func TestFeatureDenyNoSmallRouteOnceBatchRan(t *testing.T) {
 	f := domain.Feature{ID: "F1", State: domain.State{Phase: domain.PhasePlanning,
 		Steps: []domain.Step{{N: 1, Status: domain.StepGreen}}}}
-	if msg := featureDeny(f, true); strings.Contains(msg, "feature route small") {
+	if msg := featureDeny(testNames, f, true); strings.Contains(msg, "feature route small") {
 		t.Errorf("deny = %q", msg)
 	}
 }

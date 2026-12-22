@@ -140,7 +140,7 @@ func TestDocumenterInBackgroundReturnsThroughSubagentStop(t *testing.T) {
 	if r := h.Handle(ctx, post); r.Next != nil || !strings.Contains(r.Context, "background") {
 		t.Fatalf("launch = %+v", r)
 	}
-	h.Handle(ctx, HookEvent{Name: "SubagentStop", AgentType: roleDocumenter, AgentID: "d1", ProjectDir: "/p", Cwd: "/p"})
+	h.Handle(ctx, HookEvent{Name: EventAgentStop, AgentType: roleDocumenter, AgentRole: roleDocumenter, AgentID: "d1", ProjectDir: "/p", Cwd: "/p"})
 	if got := st.feats[id]; got.State.Phase != domain.PhaseDone || !got.Undelivered {
 		t.Fatalf("stored = %+v undelivered = %v", got.State, got.Undelivered)
 	}
@@ -159,7 +159,7 @@ func TestDocsCheckLeftHalfwayIsFinishedByTheNextHook(t *testing.T) {
 	f.State = domain.State{Phase: domain.PhaseDocsCheck, Batch: 1, Batches: 1}
 	f.Next = domain.Action{}
 	st.feats[id] = f
-	h.Handle(context.Background(), mainEv("Stop"))
+	h.Handle(context.Background(), mainEv(EventTurnEnd))
 	if got := st.feats[id]; got.State.Phase != domain.PhaseDocs || got.Next.Kind != domain.AskDocs {
 		t.Errorf("stored = %+v %+v", got.State, got.Next)
 	}
@@ -212,7 +212,7 @@ func TestDocumenterEditsOnlyTheListedDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := func(file, agent string) HookEvent {
-		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentID: "d1", AgentType: agent, ProjectDir: root, Cwd: root}
+		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentID: "d1", AgentType: agent, AgentRole: testRole(agent), ProjectDir: root, Cwd: root}
 	}
 	cases := []struct {
 		name  string
@@ -258,7 +258,7 @@ func TestDocumenterShellWritesAreDenied(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := func(cmd string) HookEvent {
-		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, AgentID: "d1", AgentType: roleDocumenter, ProjectDir: root, Cwd: root}
+		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, AgentID: "d1", AgentType: roleDocumenter, AgentRole: roleDocumenter, ProjectDir: root, Cwd: root}
 	}
 	if r := h.Handle(context.Background(), ev("echo x > README.md")); r.Deny == "" {
 		t.Errorf("shell write allowed: %+v", r)

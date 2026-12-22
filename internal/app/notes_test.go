@@ -326,7 +326,7 @@ func TestFirstPromptOtherSlashCommandKeepsItPending(t *testing.T) {
 }
 
 func noteAnswerEv(sid, answer string) HookEvent {
-	return HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion", SessionID: sid, ProjectDir: "/p", Cwd: "/p",
+	return HookEvent{Name: "PostToolUse", Tool: ToolAskUser, SessionID: sid, ProjectDir: "/p", Cwd: "/p",
 		Answers: map[string]string{memory.NotesQuestionText: answer}}
 }
 

@@ -32,7 +32,7 @@ func TestRolesFillModelAndEffort(t *testing.T) {
 		t.Fatalf("refuter = %+v", r)
 	}
 	// not an nxy role
-	if r := h.Handle(ctx, agentEv("PreToolUse", "general-purpose")); r != (HookResponse{}) {
+	if r := h.Handle(ctx, agentEv("PreToolUse", "")); r != (HookResponse{}) {
 		t.Fatalf("other = %+v", r)
 	}
 	// a step of the flow: the planner prompt and its model go together

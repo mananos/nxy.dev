@@ -171,7 +171,7 @@ func TestGuideCarriesDecisionsAndPending(t *testing.T) {
 	Propose(d, ProposalInput{Fork: "B1", Text: "usar cola", Why: "desacopla", Dissent: "prefiero tabla", Scope: domain.ScopeTask})
 	Approve(d)
 	Propose(d, prop("B2"))
-	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
+	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy", "askTool")
 	for _, w := range []string{"D1", "usar cola", "desacopla", "prefiero tabla", "esperando respuesta"} {
 		if !strings.Contains(g, w) {
 			t.Errorf("guide lacks %q", w)
@@ -186,9 +186,13 @@ func TestGuideCarriesForkQuestion(t *testing.T) {
 		{Label: "En memoria", Summary: "s"}, {Label: "En disco", Summary: "s"}}}); p != nil {
 		t.Fatal(p)
 	}
-	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
+	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy", "askTool")
 	if !strings.Contains(g, ForkQuestion("f1", "B1")) || !strings.Contains(g, "En disco") {
 		t.Errorf("guide lacks the fork question: %s", g)
+	}
+	// The question tool is the host's: the guide names the one it was given, prompt included.
+	if !strings.Contains(g, "hacé con askTool esta pregunta exacta") || !strings.Contains(g, "la pregunta de cierre con askTool") {
+		t.Errorf("guide does not name the question tool: %s", g)
 	}
 }
 
@@ -198,7 +202,7 @@ func TestGuideCarriesLastRefs(t *testing.T) {
 		d.Refs = append(d.Refs, fmt.Sprintf("mensaje-%02d-fin", i))
 	}
 	d.Refs = append(d.Refs, strings.Repeat("ñ", 500))
-	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy")
+	g := Guide(domain.Feature{ID: "f1", Design: d}, "nxy", "askTool")
 	for _, w := range []string{"mensaje-04-fin", "mensaje-12-fin", strings.Repeat("ñ", 300) + "…"} {
 		if !strings.Contains(g, w) {
 			t.Errorf("guide lacks %q", w)
@@ -213,7 +217,7 @@ func TestGuideCarriesLastRefs(t *testing.T) {
 
 func TestGuideHasCommands(t *testing.T) {
 	f := domain.Feature{ID: "f1", Request: "hacer x", Design: &domain.Design{}}
-	g := Guide(f, `C:\bin\nxy.exe`)
+	g := Guide(f, `C:\bin\nxy.exe`, "askTool")
 	for _, w := range []string{"design agenda --feature f1", "design today --feature f1", "design propose --feature f1", "design close --feature f1", "salvo que", "C:/bin/nxy.exe", "una sola vez"} {
 		if !strings.Contains(g, w) {
 			t.Errorf("guide lacks %q", w)

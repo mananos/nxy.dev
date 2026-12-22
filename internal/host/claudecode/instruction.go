@@ -143,7 +143,7 @@ func instruction(f domain.Feature, note, exe string, stop bool) string {
 	case domain.EditInline:
 		s = "nxy: feature " + f.ID + " — " + route.QuickGuide(f, exe)
 	case domain.DesignDebate:
-		s = "nxy: feature " + f.ID + " — " + design.Guide(f, exe)
+		s = "nxy: feature " + f.ID + " — " + design.Guide(f, exe, askTool)
 	case domain.DispatchPlanner:
 		s = fmt.Sprintf("nxy: feature %s — Next: Agent tool, subagent_type `nxy:planner`, prompt `feature %s`; nothing else, nxy writes its prompt.", f.ID, f.ID)
 		if f.ChangeNow > 0 {

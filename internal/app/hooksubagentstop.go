@@ -51,10 +51,10 @@ func (h Hooks) harvestRisk(ctx context.Context, f domain.Feature, ev HookEvent) 
 // foreground subagent is ignored: its PostToolUse follows. It never blocks the subagent.
 func (h Hooks) subagentStop(ctx context.Context, ev HookEvent) HookResponse {
 	h.recordAgentRun(ctx, ev)
-	if isReviewerRole(ev.AgentType) {
+	if isReviewerRole(ev.AgentRole) {
 		return h.reviewerStop(ctx, ev)
 	}
-	role, known := roles[ev.AgentType]
+	role, known := roles[ev.AgentRole]
 	if !known {
 		return HookResponse{}
 	}
@@ -62,7 +62,7 @@ func (h Hooks) subagentStop(ctx context.Context, ev HookEvent) HookResponse {
 	if !ok {
 		return HookResponse{}
 	}
-	if ev.AgentType == roleImplementer {
+	if ev.AgentRole == roleImplementer {
 		h.harvest(ctx, f, ev)
 		if f.State.Phase == domain.PhaseRunningBatch {
 			h.harvestRisk(ctx, f, ev)
@@ -82,11 +82,11 @@ func (h Hooks) subagentStop(ctx context.Context, ev HookEvent) HookResponse {
 		})
 		return HookResponse{}
 	}
-	if f.Background != ev.AgentType {
+	if f.Background != ev.AgentRole {
 		return HookResponse{}
 	}
 	_, _, _ = h.advanceSteps(ctx, f.ID, func(g *domain.Feature) ([]flow.Event, error) {
-		if g.Background != ev.AgentType {
+		if g.Background != ev.AgentRole {
 			return nil, errSkipEvent // another hook handled it
 		}
 		g.Background = ""

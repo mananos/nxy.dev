@@ -87,11 +87,11 @@ func TestPrepareReviewContractLensNeedsTwoRepos(t *testing.T) {
 }
 
 func TestReviewingWithoutReviewIsPreparedLazily(t *testing.T) {
-	for _, name := range []string{"SessionStart", "Stop"} {
+	for _, name := range []string{"SessionStart", EventTurnEnd} {
 		h, st := flowHooks(false)
 		h.Changes = fakeChanges{changed: []string{"cmd/main.go"}}
 		id, _ := st.CreateFeature(context.Background(), domain.Feature{
-			Repo: "repo:/p", ProjectDir: "/p", Undelivered: name == "Stop",
+			Repo: "repo:/p", ProjectDir: "/p", Undelivered: name == EventTurnEnd,
 			State: domain.State{Phase: domain.PhaseReviewing}, Next: domain.Action{Kind: domain.DispatchReviewer},
 		})
 		r := h.Handle(context.Background(), HookEvent{Name: name, Source: "resume", ProjectDir: "/p", Cwd: "/p"})
@@ -132,7 +132,7 @@ func TestDoneFeatureIsDeliveredOnce(t *testing.T) {
 		Repo: "repo:/p", ProjectDir: "/p", Undelivered: true,
 		State: domain.State{Phase: domain.PhaseDone, Outcome: domain.OutcomeSuccess},
 	})
-	ev := HookEvent{Name: "Stop", ProjectDir: "/p", Cwd: "/p"}
+	ev := HookEvent{Name: EventTurnEnd, ProjectDir: "/p", Cwd: "/p"}
 	if r := h.Handle(context.Background(), ev); r.Next == nil || r.Next.Feature.ID != id {
 		t.Fatalf("first = %+v", r)
 	}

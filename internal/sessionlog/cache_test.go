@@ -1,4 +1,4 @@
-package transcript
+package sessionlog
 
 import (
 	"encoding/json"
