@@ -31,7 +31,17 @@ func TestDecodeRegistrations(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s/%s: %v", c.name, c.tool, err)
 		}
-		if ev.Name != c.name || ev.Tool != c.tool || ev.SessionID != "s1" || ev.TranscriptPath != "/tmp/t.jsonl" {
+		name, tool := c.name, c.tool
+		switch c.name {
+		case "Stop":
+			name = app.EventTurnEnd
+		case "SubagentStop":
+			name = app.EventAgentStop
+		}
+		if c.tool == "AskUserQuestion" {
+			tool = app.ToolAskUser
+		}
+		if ev.Name != name || ev.Tool != tool || ev.SessionID != "s1" || ev.TranscriptPath != "/tmp/t.jsonl" {
 			t.Errorf("%s/%s: got %+v", c.name, c.tool, ev)
 		}
 	}

@@ -24,7 +24,7 @@ func halfPlanWorld(t *testing.T) (Hooks, *fakeLegacyData, *fakeLegacyStore, *not
 }
 
 func planAnswerEv(sid, q, a string) HookEvent {
-	return HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion", SessionID: sid, ProjectDir: "/p", Cwd: "/p",
+	return HookEvent{Name: "PostToolUse", Tool: ToolAskUser, SessionID: sid, ProjectDir: "/p", Cwd: "/p",
 		Answers: map[string]string{q: a}}
 }
 

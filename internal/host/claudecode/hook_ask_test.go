@@ -34,18 +34,18 @@ func TestDecodeQuestions(t *testing.T) {
 }
 
 func TestEncodeTitleIsATerminalSequenceEvenAlone(t *testing.T) {
-	m := encode(t, app.HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion"}, app.HookResponse{Title: app.TitlePending})
+	m := encode(t, app.HookEvent{Name: "PostToolUse", Tool: app.ToolAskUser}, app.HookResponse{Title: app.TitlePending})
 	if m["terminalSequence"] != "\x1b]2;● nxy: decisión pendiente\x07" {
 		t.Errorf("pending = %q", m["terminalSequence"])
 	}
-	m = encode(t, app.HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion"}, app.HookResponse{Title: app.TitleRestore})
+	m = encode(t, app.HookEvent{Name: "PostToolUse", Tool: app.ToolAskUser}, app.HookResponse{Title: app.TitleRestore})
 	if m["terminalSequence"] != "\x1b]2;\x07" {
 		t.Errorf("restore = %q", m["terminalSequence"])
 	}
 }
 
 func TestEncodeTitleRidesWithTheContext(t *testing.T) {
-	m := encode(t, app.HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion"}, app.HookResponse{Context: "x", Title: app.TitleRestore})
+	m := encode(t, app.HookEvent{Name: "PostToolUse", Tool: app.ToolAskUser}, app.HookResponse{Context: "x", Title: app.TitleRestore})
 	if m["terminalSequence"] == nil || m["hookSpecificOutput"] == nil {
 		t.Errorf("out = %v", m)
 	}
@@ -59,7 +59,7 @@ func TestEncodeNoTitleNoOutput(t *testing.T) {
 }
 
 func TestEncodeStopBlockIsADecisionBlock(t *testing.T) {
-	m := encode(t, app.HookEvent{Name: "Stop"}, app.HookResponse{Block: "save a note"})
+	m := encode(t, app.HookEvent{Name: app.EventTurnEnd}, app.HookResponse{Block: "save a note"})
 	if m["decision"] != "block" || m["reason"] != "save a note" {
 		t.Errorf("out = %v", m)
 	}
@@ -109,7 +109,7 @@ func TestEncodePreToolDenyCarriesTheAskUserInput(t *testing.T) {
 
 func TestEncodeStopAskIsADecisionBlock(t *testing.T) {
 	ask := &app.AskSpec{Question: "¿Qué reglas?", Header: "Reglas", MultiSelect: true, Options: []app.AskOption{{Label: "B1 x", Description: "d"}, {Label: "B2 y", Description: "d"}}}
-	m := encode(t, app.HookEvent{Name: "Stop"}, app.HookResponse{Ask: ask})
+	m := encode(t, app.HookEvent{Name: app.EventTurnEnd}, app.HookResponse{Ask: ask})
 	reason, _ := m["reason"].(string)
 	if m["decision"] != "block" || !strings.Contains(reason, "AskUserQuestion") || !strings.Contains(reason, "¿Qué reglas?") {
 		t.Errorf("out = %v", m)

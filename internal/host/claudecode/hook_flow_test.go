@@ -178,12 +178,12 @@ func TestEncodeResponses(t *testing.T) {
 		}
 	}
 
-	m = encode(t, app.HookEvent{Name: "Stop"}, app.HookResponse{Next: &app.Next{Feature: f}})
+	m = encode(t, app.HookEvent{Name: app.EventTurnEnd}, app.HookResponse{Next: &app.Next{Feature: f}})
 	if m["decision"] != "block" || !strings.Contains(m["reason"].(string), "nxy: feature") {
 		t.Errorf("stop: %v", m)
 	}
 	var b bytes.Buffer
-	if err := Encode(&b, app.HookEvent{Name: "Stop"}, app.HookResponse{}); err != nil || b.Len() != 0 {
+	if err := Encode(&b, app.HookEvent{Name: app.EventTurnEnd}, app.HookResponse{}); err != nil || b.Len() != 0 {
 		t.Errorf("stop zero: %q %v", b.String(), err)
 	}
 	m = encode(t, app.HookEvent{Name: "PostToolUse"}, app.HookResponse{Context: "espera"})

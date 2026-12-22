@@ -12,6 +12,15 @@ import (
 // permissionModeAuto is the one permission mode where a rewritten input with no decision gets refused.
 const permissionModeAuto = "auto"
 
+// Neutral names of the host's own events and tools; the adapter translates them both ways.
+const (
+	// EventTurnEnd is the main thread about to stop; EventAgentStop is a subagent that stopped.
+	EventTurnEnd   = "TurnEnd"
+	EventAgentStop = "AgentStop"
+	// ToolAskUser is the tool that asks the user questions.
+	ToolAskUser = "AskUser"
+)
+
 // HookEvent is a host hook call, already decoded by an adapter.
 type HookEvent struct {
 	// PermissionMode is the host's permission mode as sent (Claude Code: default, plan, acceptEdits,
@@ -251,7 +260,7 @@ type Hooks struct {
 
 // Handle answers a hook event, one use case per event/tool.
 func (h Hooks) Handle(ctx context.Context, ev HookEvent) HookResponse {
-	answeredNxy := ev.Name == "PostToolUse" && ev.Tool == toolAskUser && h.askedByNxy(ctx, ev)
+	answeredNxy := ev.Name == "PostToolUse" && ev.Tool == ToolAskUser && h.askedByNxy(ctx, ev)
 	resp := h.handle(ctx, ev)
 	if resp.Next != nil {
 		resp.Next.Exe = h.Exe
@@ -344,9 +353,9 @@ func (h Hooks) handle(ctx context.Context, ev HookEvent) HookResponse {
 			return r
 		}
 		return h.handlePrompt(ctx, ev)
-	case ev.Name == "PreToolUse" && ev.Tool == toolAskUser:
+	case ev.Name == "PreToolUse" && ev.Tool == ToolAskUser:
 		return h.preToolAskUser(ctx, ev)
-	case ev.Name == "PostToolUse" && ev.Tool == toolAskUser:
+	case ev.Name == "PostToolUse" && ev.Tool == ToolAskUser:
 		return h.deliverPending(ctx, ev, h.postToolAskUser(ctx, ev))
 	case ev.Name == "PreToolUse" && isEditTool(ev.Tool):
 		return h.preToolEdit(ctx, ev)
@@ -354,9 +363,9 @@ func (h Hooks) handle(ctx context.Context, ev HookEvent) HookResponse {
 		return h.deliverPending(ctx, ev, h.sessionStart(ctx, ev))
 	case ev.Name == "SessionEnd":
 		return h.sessionEnd(ctx, ev)
-	case ev.Name == "SubagentStop":
+	case ev.Name == EventAgentStop:
 		return h.subagentStop(ctx, ev)
-	case ev.Name == "Stop":
+	case ev.Name == EventTurnEnd:
 		r := h.deliverPending(ctx, ev, HookResponse{})
 		if r.Next == nil && ev.AgentID == "" && !ev.StopHookActive && h.Bootstrap != nil && h.Repos != nil {
 			_, repo := h.bootstrapRepo(ev)

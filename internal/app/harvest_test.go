@@ -19,7 +19,7 @@ func (m *harvestMemory) AddLearning(_ context.Context, l memory.Learning) (memor
 }
 
 func stopEv(root, agentType, id, msg string) HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: agentType, AgentRole: testRole(agentType), AgentID: id, AgentResult: msg, ProjectDir: root, Cwd: root}
+	return HookEvent{Name: EventAgentStop, AgentType: agentType, AgentRole: testRole(agentType), AgentID: id, AgentResult: msg, ProjectDir: root, Cwd: root}
 }
 
 func TestHarvestImplementerLearningsStickToBatchFiles(t *testing.T) {

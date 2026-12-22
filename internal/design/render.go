@@ -26,13 +26,16 @@ type guideData struct {
 	Feature domain.Feature
 	Exe     string
 	Agenda  string
+	// AskTool is the host's tool to ask the user.
+	AskTool string
 }
 
-// Guide is the instruction for the main thread while the feature is in Diseñando.
-func Guide(f domain.Feature, exe string) string {
-	d := guideData{Feature: f, Exe: strings.ReplaceAll(exe, `\`, "/")}
+// Guide is the instruction for the main thread while the feature is in Diseñando; askTool is the
+// name of the host's tool to ask the user.
+func Guide(f domain.Feature, exe, askTool string) string {
+	d := guideData{Feature: f, Exe: strings.ReplaceAll(exe, `\`, "/"), AskTool: askTool}
 	if f.Design != nil {
-		d.Agenda = Agenda(f.Design) + pendingState(f.ID, f.Design)
+		d.Agenda = Agenda(f.Design) + pendingState(f.ID, f.Design, askTool)
 	}
 	var b bytes.Buffer
 	if err := engineerTmpl.Execute(&b, d); err != nil {
@@ -43,7 +46,7 @@ func Guide(f domain.Feature, exe string) string {
 
 // pendingState lists the saved decisions and what waits for the user's answer,
 // so the guide still carries them after a /clear.
-func pendingState(id string, d *domain.Design) string {
+func pendingState(id string, d *domain.Design, askTool string) string {
 	var b strings.Builder
 	if len(d.Decisions) > 0 {
 		b.WriteString("\n\nDecisiones guardadas")
@@ -76,7 +79,7 @@ func pendingState(id string, d *domain.Design) string {
 		for _, o := range OptionKeys(f.Options) {
 			fmt.Fprintf(&b, "\n- %s %s", o.Key, o.Label)
 		}
-		fmt.Fprintf(&b, "\nSi el usuario quiere elegir, hacé con AskUserQuestion esta pregunta exacta: %q; las opciones van con las etiquetas de arriba tal cual (sin la letra).", ForkQuestion(id, f.ID))
+		fmt.Fprintf(&b, "\nSi el usuario quiere elegir, hacé con %s esta pregunta exacta: %q; las opciones van con las etiquetas de arriba tal cual (sin la letra).", askTool, ForkQuestion(id, f.ID))
 	}
 	if d.Pending != nil {
 		b.WriteString("\n\nPropuesta esperando respuesta del usuario\n" + Proposal(d))

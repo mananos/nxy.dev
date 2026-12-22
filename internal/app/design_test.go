@@ -22,7 +22,7 @@ func engineerFeature(t *testing.T) (Hooks, *memStore, string) {
 }
 
 func answer(h Hooks, q, a string) HookResponse {
-	return h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p",
+	return h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 		Answers: map[string]string{q: a}})
 }
 

@@ -154,7 +154,7 @@ func TestRecordAgentRunFixerReviewerScout(t *testing.T) {
 		t.Errorf("fixer = %+v", got)
 	}
 	for _, c := range []struct{ typ, role string }{{"nxy:reviewer", "reviewer"}, {"nxy:scout", "scout"}} {
-		e := HookEvent{Name: "SubagentStop", AgentType: c.typ, AgentRole: c.role, AgentID: c.role, ProjectDir: "/p", Cwd: "/p"}
+		e := HookEvent{Name: EventAgentStop, AgentType: c.typ, AgentRole: c.role, AgentID: c.role, ProjectDir: "/p", Cwd: "/p"}
 		h.recordAgentRun(context.Background(), e)
 		if got := runs.rows[id+"/"+c.role]; got.Role != c.role || got.Batch != 0 {
 			t.Errorf("%s = %+v", c.role, got)

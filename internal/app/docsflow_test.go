@@ -140,7 +140,7 @@ func TestDocumenterInBackgroundReturnsThroughSubagentStop(t *testing.T) {
 	if r := h.Handle(ctx, post); r.Next != nil || !strings.Contains(r.Context, "background") {
 		t.Fatalf("launch = %+v", r)
 	}
-	h.Handle(ctx, HookEvent{Name: "SubagentStop", AgentType: roleDocumenter, AgentRole: roleDocumenter, AgentID: "d1", ProjectDir: "/p", Cwd: "/p"})
+	h.Handle(ctx, HookEvent{Name: EventAgentStop, AgentType: roleDocumenter, AgentRole: roleDocumenter, AgentID: "d1", ProjectDir: "/p", Cwd: "/p"})
 	if got := st.feats[id]; got.State.Phase != domain.PhaseDone || !got.Undelivered {
 		t.Fatalf("stored = %+v undelivered = %v", got.State, got.Undelivered)
 	}
@@ -159,7 +159,7 @@ func TestDocsCheckLeftHalfwayIsFinishedByTheNextHook(t *testing.T) {
 	f.State = domain.State{Phase: domain.PhaseDocsCheck, Batch: 1, Batches: 1}
 	f.Next = domain.Action{}
 	st.feats[id] = f
-	h.Handle(context.Background(), mainEv("Stop"))
+	h.Handle(context.Background(), mainEv(EventTurnEnd))
 	if got := st.feats[id]; got.State.Phase != domain.PhaseDocs || got.Next.Kind != domain.AskDocs {
 		t.Errorf("stored = %+v %+v", got.State, got.Next)
 	}

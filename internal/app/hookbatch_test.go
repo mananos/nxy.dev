@@ -43,7 +43,7 @@ var (
 )
 
 func implStop() HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: roleImplementer, AgentRole: roleImplementer, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: EventAgentStop, AgentType: roleImplementer, AgentRole: roleImplementer, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
 }
 
 func implWrite() HookEvent {

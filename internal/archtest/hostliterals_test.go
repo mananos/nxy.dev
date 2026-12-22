@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -57,28 +58,47 @@ func TestProjectDirEnvOneReader(t *testing.T) {
 }
 
 // The slash command and agent prefixes belong to the host: internal/app gets them from HostNames.
+// The same goes for the host's event and tool names, which internal/design may not say either.
 func TestAppHasNoHostLiterals(t *testing.T) {
 	prefixed := regexp.MustCompile(`nxy:[A-Za-z]|^/?nxy:$`)
-	files, err := filepath.Glob(filepath.Join("..", "app", "*.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no files in internal/app: %v", err)
-	}
+	hostNames := regexp.MustCompile(`AskUserQuestion|SubagentStop|\bStop\b`)
 	fset := token.NewFileSet()
-	for _, path := range files {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
+	for _, pkg := range []string{"app", "design"} {
+		files, err := filepath.Glob(filepath.Join("..", pkg, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no files in internal/%s: %v", pkg, err)
 		}
-		f, err := parser.ParseFile(fset, path, nil, 0)
+		for _, path := range files {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					s, err := strconv.Unquote(lit.Value)
+					if err == nil && (hostNames.MatchString(s) || pkg == "app" && prefixed.MatchString(s)) {
+						t.Errorf("%s: host literal %s", fset.Position(lit.Pos()), lit.Value)
+					}
+				}
+				return true
+			})
+		}
+	}
+	// The embedded prompts are part of internal/design too.
+	prompts, err := filepath.Glob(filepath.Join("..", "design", "prompts", "*.md"))
+	if err != nil || len(prompts) == 0 {
+		t.Fatalf("no prompts in internal/design: %v", err)
+	}
+	for _, path := range prompts {
+		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				if s, err := strconv.Unquote(lit.Value); err == nil && prefixed.MatchString(s) {
-					t.Errorf("%s: host literal %s", fset.Position(lit.Pos()), lit.Value)
-				}
-			}
-			return true
-		})
+		if m := hostNames.FindString(string(b)); m != "" {
+			t.Errorf("%s: host literal %q", path, m)
+		}
 	}
 }

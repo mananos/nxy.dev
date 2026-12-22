@@ -78,8 +78,8 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		return app.HookEvent{}, fmt.Errorf("decode hook payload: %w", err)
 	}
 	ev := app.HookEvent{
-		Name:           in.HookEventName,
-		Tool:           in.ToolName,
+		Name:           neutralName(neutralEvents, in.HookEventName),
+		Tool:           neutralName(neutralTools, in.ToolName),
 		SessionID:      in.SessionID,
 		Cwd:            platform.NativePath(in.Cwd),
 		TranscriptPath: in.TranscriptPath,
@@ -131,7 +131,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		}
 		ev.InputHasAnswers = len(ti.Answers) > 0
 	}
-	if ev.Name == "PostToolUse" && ev.Tool == "AskUserQuestion" {
+	if ev.Name == "PostToolUse" && in.ToolName == askTool {
 		var tr struct {
 			Answers map[string]any `json:"answers"`
 		}
@@ -151,7 +151,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 			ev.AsyncAgentID = asyncAgentID(in.ToolResponse)
 		}
 	}
-	if ev.Name == "SubagentStop" {
+	if in.HookEventName == "SubagentStop" {
 		ev.AgentResult = in.LastAssistantMessage
 		ev.AgentTranscript = in.AgentTranscriptPath
 		if ev.AgentResult == "" {
@@ -238,11 +238,11 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 	case ev.Name == "PreToolUse" && resp.Notice != "" && ev.Subagent != "":
 		// A notice alone decides nothing: only the message, no permissionDecision.
 		out = map[string]any{"systemMessage": resp.Notice}
-	case ev.Name == "Stop" && resp.Block != "":
+	case ev.Name == app.EventTurnEnd && resp.Block != "":
 		out = map[string]any{"decision": "block", "reason": resp.Block}
-	case ev.Name == "Stop" && resp.Ask != nil && resp.Next == nil:
+	case ev.Name == app.EventTurnEnd && resp.Ask != nil && resp.Next == nil:
 		out = map[string]any{"decision": "block", "reason": askInstruction(*resp.Ask)}
-	case ev.Name == "Stop" && resp.Next != nil:
+	case ev.Name == app.EventTurnEnd && resp.Next != nil:
 		out = map[string]any{"decision": "block", "reason": StopInstruction(resp.Next.Feature, resp.Next.Note, resp.Next.Exe)}
 	case ev.Name != "PreToolUse" && (resp.Next != nil || resp.Notice != "" || resp.Context != "" || resp.Ask != nil):
 		out = map[string]any{}
@@ -258,7 +258,7 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 				parts = append(parts, resp.Context)
 			}
 			out["hookSpecificOutput"] = map[string]any{
-				"hookEventName":     ev.Name,
+				"hookEventName":     hostName(neutralEvents, ev.Name),
 				"additionalContext": strings.Join(parts, "\n\n"),
 			}
 		}

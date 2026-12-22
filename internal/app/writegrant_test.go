@@ -8,7 +8,7 @@ import (
 )
 
 func grantAnswerEv(root, session, question, answer string) HookEvent {
-	return HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion", ProjectDir: root, Cwd: root, SessionID: session,
+	return HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: root, Cwd: root, SessionID: session,
 		Answers: map[string]string{question: answer}}
 }
 
@@ -85,7 +85,7 @@ func TestWriteGrantOnlyComesFromTheUsersAnswer(t *testing.T) {
 	code := filepath.Join(root, "b.go")
 
 	// answers filled in by the model are refused, with no feature too
-	pre := HookEvent{Name: "PreToolUse", Tool: "AskUserQuestion", Questions: []string{WriteGrantQuestion}, InputHasAnswers: true,
+	pre := HookEvent{Name: "PreToolUse", Tool: ToolAskUser, Questions: []string{WriteGrantQuestion}, InputHasAnswers: true,
 		ProjectDir: root, Cwd: root, SessionID: "s1"}
 	if r := h.Handle(ctx, pre); r.Deny == "" {
 		t.Errorf("pre-filled answers accepted")

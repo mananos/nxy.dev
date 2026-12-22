@@ -14,8 +14,6 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/review"
 )
 
-const toolAskUser = "AskUserQuestion"
-
 // isNxyQuestion is true for the approval question of the feature (any revision) and for the
 // questions of its plan.
 func isNxyQuestion(f domain.Feature, q string) bool {

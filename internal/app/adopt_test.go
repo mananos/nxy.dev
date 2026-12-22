@@ -44,7 +44,7 @@ func adoptPrompt(text string) HookEvent {
 }
 
 func adoptAnswer(question, answer string) HookEvent {
-	return HookEvent{Name: "PostToolUse", Tool: "AskUserQuestion", ProjectDir: "/p", Cwd: "/p", SessionID: "s1",
+	return HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p", SessionID: "s1",
 		Answers: map[string]string{question: answer}}
 }
 
@@ -231,7 +231,7 @@ func TestAdoptRefusesPrefilledAnswers(t *testing.T) {
 	ctx := context.Background()
 	h, st, _, _ := adoptHooks(t, "abc", "a.go")
 	r := h.Handle(ctx, adoptPrompt("/nxy:review run algo"))
-	pre := HookEvent{Name: "PreToolUse", Tool: "AskUserQuestion", Questions: []string{r.Ask.Question}, InputHasAnswers: true,
+	pre := HookEvent{Name: "PreToolUse", Tool: ToolAskUser, Questions: []string{r.Ask.Question}, InputHasAnswers: true,
 		ProjectDir: "/p", Cwd: "/p", SessionID: "s1"}
 	if got := h.Handle(ctx, pre); got.Deny == "" {
 		t.Errorf("pre-filled answers accepted")

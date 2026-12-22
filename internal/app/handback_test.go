@@ -122,7 +122,7 @@ func TestHandBackTimeoutCutsTheTurnAndStopDelivers(t *testing.T) {
 	if !st.feats[id].Undelivered {
 		t.Fatalf("stop did not leave the result: %+v", st.feats[id])
 	}
-	r = h.Handle(ctx, mainEv("Stop"))
+	r = h.Handle(ctx, mainEv(EventTurnEnd))
 	if r.Next == nil || r.Next.Feature.Next.Batch != 2 {
 		t.Fatalf("stop = %+v", r)
 	}

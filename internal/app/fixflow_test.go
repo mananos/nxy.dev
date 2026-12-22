@@ -38,7 +38,7 @@ func reviewedFeature(t *testing.T, phase domain.Phase, next domain.ActionKind, f
 }
 
 func answerEv(id string, parts map[int]string, n int) HookEvent {
-	ev := HookEvent{Name: "PostToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p", Answers: map[string]string{}}
+	ev := HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p", Answers: map[string]string{}}
 	for part, a := range parts {
 		q := review.FixQuestion(id, part, n)
 		ev.Questions = append(ev.Questions, q)
@@ -110,12 +110,12 @@ func TestRefuterBackgroundWithoutSavingIsInconclusive(t *testing.T) {
 	if r := h.Handle(ctx, post); r.Next != nil || !strings.Contains(r.Context, "background") {
 		t.Fatalf("launch = %+v", r)
 	}
-	h.Handle(ctx, HookEvent{Name: "SubagentStop", AgentType: roleRefuter, AgentRole: roleRefuter, AgentID: "r1", ProjectDir: "/p", Cwd: "/p"})
+	h.Handle(ctx, HookEvent{Name: EventAgentStop, AgentType: roleRefuter, AgentRole: roleRefuter, AgentID: "r1", ProjectDir: "/p", Cwd: "/p"})
 	got := st.feats[id]
 	if got.State.Phase != domain.PhaseChoosingFindings || got.Review.Findings[0].Verdict != domain.VerdictInconclusive {
 		t.Fatalf("stored = %+v", got)
 	}
-	if r := h.Handle(ctx, mainEv("Stop")); r.Next == nil || r.Next.Feature.Next.Kind != domain.AskFindings {
+	if r := h.Handle(ctx, mainEv(EventTurnEnd)); r.Next == nil || r.Next.Feature.Next.Kind != domain.AskFindings {
 		t.Fatalf("delivery = %+v", r)
 	}
 }
@@ -268,11 +268,11 @@ func TestFixesFailedDecisions(t *testing.T) {
 			f.State.Phase, f.State.Attempt, f.Next = domain.PhaseFixesFailed, 1, domain.Action{Kind: domain.AskDecision}
 			st.feats[id] = f
 			q := plan.FixesFailedQuestion(id)
-			pre := HookEvent{Name: "PreToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p", Questions: []string{q}, InputHasAnswers: true}
+			pre := HookEvent{Name: "PreToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p", Questions: []string{q}, InputHasAnswers: true}
 			if r := h.Handle(context.Background(), pre); r.Deny == "" {
 				t.Error("pre-filled answer accepted")
 			}
-			ev := HookEvent{Name: "PostToolUse", Tool: toolAskUser, ProjectDir: "/p", Cwd: "/p",
+			ev := HookEvent{Name: "PostToolUse", Tool: ToolAskUser, ProjectDir: "/p", Cwd: "/p",
 				Questions: []string{q}, Answers: map[string]string{q: c.answer}}
 			h.Handle(context.Background(), ev)
 			got := st.feats[id]
