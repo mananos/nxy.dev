@@ -191,8 +191,8 @@
         "usdEstimatedCalls": 5,
         "estimatedModels": {
           "claude-opus-4-9": "claude-opus-4-8",
-          "claude-sonnet-6": "claude-sonnet-5-5",
-          "x-opus-9": "claude-opus-5-5",
+          "claude-sonnet-6": "claude-sonnet-5-6",
+          "x-opus-9": "claude-opus-5-6",
           "claude-3-5-haiku-latest": "claude-haiku-3-5"
         },
         "contextPeak": 6000,
