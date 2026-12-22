@@ -161,7 +161,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 			ev.AgentPrompt = firstUserText(in.AgentTranscriptPath)
 		}
 	}
-	dir := os.Getenv("CLAUDE_PROJECT_DIR")
+	dir := ProjectDir()
 	if dir == "" {
 		dir = in.Cwd
 	}

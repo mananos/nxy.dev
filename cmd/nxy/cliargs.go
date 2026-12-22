@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mananos/nxy.dev/v2/internal/host/claudecode"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
@@ -12,7 +13,7 @@ import (
 func resolveCwd(a setupArgs) string {
 	cwd := a.cwd
 	if cwd == "" {
-		cwd = os.Getenv("CLAUDE_PROJECT_DIR")
+		cwd = claudecode.ProjectDir()
 	}
 	if cwd == "" {
 		cwd = osGetwd()
