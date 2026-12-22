@@ -32,7 +32,7 @@ func TestDescribeEngineGolden(t *testing.T) {
 			if in.RgInstalledAt != nil {
 				rg.InstalledAt = *in.RgInstalledAt
 			}
-			goldentest.Check(t, c, map[string]any{"text": DescribeEngine(info, rg, Settings{Engine: engine})})
+			goldentest.Check(t, c, map[string]any{"text": DescribeEngine(info, rg, Settings{Engine: engine}, "/nxy:setup")})
 		})
 	}
 }

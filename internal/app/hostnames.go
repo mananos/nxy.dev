@@ -19,3 +19,11 @@ func (n HostNames) Agent(role string) string { return n.AgentPrefix + role }
 func (n HostNames) OwnSkill(name string) bool {
 	return n.AgentPrefix != "" && strings.HasPrefix(name, n.AgentPrefix)
 }
+
+// request is commandRequest for the command name; a host without a command prefix has no commands.
+func (n HostNames) request(prompt, name string) (string, bool) {
+	if n.CommandPrefix == "" {
+		return "", false
+	}
+	return commandRequest(prompt, n.Cmd(name))
+}

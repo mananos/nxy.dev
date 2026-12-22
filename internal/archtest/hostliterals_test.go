@@ -59,11 +59,12 @@ func TestProjectDirEnvOneReader(t *testing.T) {
 
 // The slash command and agent prefixes belong to the host: internal/app gets them from HostNames.
 // The same goes for the host's event and tool names, which internal/design may not say either.
+// internal/filter may not spell a slash command.
 func TestAppHasNoHostLiterals(t *testing.T) {
 	prefixed := regexp.MustCompile(`nxy:[A-Za-z]|^/?nxy:$`)
 	hostNames := regexp.MustCompile(`AskUserQuestion|SubagentStop|\bStop\b`)
 	fset := token.NewFileSet()
-	for _, pkg := range []string{"app", "design"} {
+	for _, pkg := range []string{"app", "design", "filter"} {
 		files, err := filepath.Glob(filepath.Join("..", pkg, "*.go"))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no files in internal/%s: %v", pkg, err)
@@ -79,7 +80,8 @@ func TestAppHasNoHostLiterals(t *testing.T) {
 			ast.Inspect(f, func(n ast.Node) bool {
 				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
 					s, err := strconv.Unquote(lit.Value)
-					if err == nil && (hostNames.MatchString(s) || pkg == "app" && prefixed.MatchString(s)) {
+					if err == nil && (pkg != "filter" && hostNames.MatchString(s) ||
+						pkg == "app" && prefixed.MatchString(s) || strings.Contains(s, "/nxy:")) {
 						t.Errorf("%s: host literal %s", fset.Position(lit.Pos()), lit.Value)
 					}
 				}

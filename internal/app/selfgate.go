@@ -14,7 +14,7 @@ func (h Hooks) markPrompt(ctx context.Context, ev HookEvent) {
 	if h.Sessions == nil || ev.SessionID == "" || ev.PromptFromAgent || ev.AgentID != "" || ev.HandBackAgent != "" {
 		return
 	}
-	_, gate := commandRequest(ev.Prompt, h.Names.Cmd(gateCommand))
+	_, gate := h.Names.request(ev.Prompt, gateCommand)
 	_ = h.Sessions.MarkPrompt(ctx, ev.SessionID, sessionFolder(ev), gate, h.now().UnixMilli())
 }
 

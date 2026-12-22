@@ -12,7 +12,7 @@ type RgState struct {
 // DescribeEngine is the status block of `nxy filter status`, line for line the 1.x describeEngine
 // (core/filter/engine.mjs). Unlike the 1.x it also treats a backslash in the rtk path as "found in
 // a known install dir" (the 1.x regex only looks for a slash).
-func DescribeEngine(info EngineInfo, rg RgState, s Settings) string {
+func DescribeEngine(info EngineInfo, rg RgState, s Settings, setupCmd string) string {
 	rtk := "no está en el PATH ni en las carpetas de instalación conocidas"
 	if info.RtkPath != "" {
 		rtk = info.RtkPath + " v" + info.RtkVersion
@@ -39,12 +39,12 @@ func DescribeEngine(info EngineInfo, rg RgState, s Settings) string {
 	}
 	if info.RtkPath == "" {
 		lines = append(lines,
-			"instalar:      corré /nxy:setup (muestra el comando exacto y lo corre cuando confirmás)   |   Windows → winget install rtk-ai.rtk   |   Linux/macOS → mirá https://github.com/rtk-ai/rtk#installation",
+			"instalar:      corré "+setupCmd+" (muestra el comando exacto y lo corre cuando confirmás)   |   Windows → winget install rtk-ai.rtk   |   Linux/macOS → mirá https://github.com/rtk-ai/rtk#installation",
 			"               NO corras `rtk init -g`: nxy instala su propio hook.",
 		)
 	}
 	if !rg.Available && rg.InstalledAt == "" {
-		lines = append(lines, "instalar rg:   corré /nxy:setup   |   Windows → winget install BurntSushi.ripgrep.MSVC   |   Linux → apt/dnf install ripgrep")
+		lines = append(lines, "instalar rg:   corré "+setupCmd+"   |   Windows → winget install BurntSushi.ripgrep.MSVC   |   Linux → apt/dnf install ripgrep")
 	}
 	return strings.Join(lines, "\n")
 }

@@ -35,7 +35,7 @@ type adoptPending struct {
 
 // reviewRunRequest is the text of `/nxy:review run <text>` and whether the prompt is that command.
 func (h Hooks) reviewRunRequest(prompt string) (string, bool) {
-	rest, ok := commandRequest(prompt, h.Names.Cmd(reviewCommand))
+	rest, ok := h.Names.request(prompt, reviewCommand)
 	if !ok {
 		return "", false
 	}

@@ -18,7 +18,7 @@ const (
 // featureRequest returns what follows /nxy:feature, untouched except for the separator, and
 // whether the prompt is that command at all.
 func (h Hooks) featureRequest(prompt string) (string, bool) {
-	return commandRequest(prompt, h.Names.Cmd(featureCommand))
+	return h.Names.request(prompt, featureCommand)
 }
 
 // commandRequest is featureRequest for any of the commands that start a feature.
@@ -68,7 +68,7 @@ func (h Hooks) laterLineCommand(prompt string) bool {
 	for _, line := range strings.Split(rest, "\n") {
 		line = strings.TrimLeft(line, " \t\r")
 		for _, cmd := range []string{featureCommand, engineerCommand} {
-			if _, ok := commandRequest(line, h.Names.Cmd(cmd)); ok {
+			if _, ok := h.Names.request(line, cmd); ok {
 				return true
 			}
 		}
@@ -83,7 +83,7 @@ func (h Hooks) startFeature(ctx context.Context, ev HookEvent) HookResponse {
 	request, ok := h.featureRequest(ev.Prompt)
 	if !ok {
 		cmd = engineerCommand
-		request, ok = commandRequest(ev.Prompt, h.Names.Cmd(cmd))
+		request, ok = h.Names.request(ev.Prompt, cmd)
 	}
 	if !ok && !ev.PromptFromAgent && h.laterLineCommand(ev.Prompt) {
 		return HookResponse{Notice: "nxy: no arrancó ninguna feature. " + h.Names.Cmd(featureCommand) + " (o " + h.Names.Cmd(engineerCommand) + ") solo arranca si va al principio del mensaje: mandalo de nuevo empezando por el comando."}

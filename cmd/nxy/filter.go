@@ -92,7 +92,7 @@ func runFilter(args []string, _ io.Reader, stdout, _ io.Writer) (code int) {
 		metrics = "activado"
 	}
 	fmt.Fprintf(stdout, "módulo de filtros: %s (módulo de métricas: %s)\n", on, metrics)
-	fmt.Fprintln(stdout, filter.DescribeEngine(info, rg, s))
+	fmt.Fprintln(stdout, filter.DescribeEngine(info, rg, s, claudecode.Names().Cmd("setup")))
 	if len(s.ExcludeCommands) > 0 {
 		fmt.Fprintf(stdout, "excluidos:     %s\n", strings.Join(s.ExcludeCommands, ", "))
 	}

@@ -26,7 +26,7 @@ func (h Hooks) changeCommand(ctx context.Context, ev HookEvent) (HookResponse, b
 	if ev.PromptFromAgent || ev.AgentID != "" || h.Store == nil || h.Repos == nil {
 		return HookResponse{}, false
 	}
-	text, ok := commandRequest(ev.Prompt, h.Names.Cmd(changeCommand))
+	text, ok := h.Names.request(ev.Prompt, changeCommand)
 	if !ok {
 		return HookResponse{}, false
 	}

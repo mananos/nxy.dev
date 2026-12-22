@@ -84,6 +84,8 @@ internal/
 - `internal/app` (los casos de uso) sólo importa paquetes puros y la biblioteca estándar: habla con el mundo a través de interfaces que declara en `ports.go`.
 - Los adaptadores (`store/sqlite`, `host/claudecode`, `tools`...) y los de apoyo (`platform`, `views`) no se importan entre sí: sólo `cmd/nxy` los conecta. La excepción es un adaptador anidado en la ruta de otro: `host/claudecode/transcript` (el parser del transcript) es un adaptador que sólo usan `host/claudecode` y `cmd/nxy`; los demás consumen sus datos como tipos de `sessionlog`.
 
+`internal/app` usa nombres neutros: los roles de agente (`planner`, `reviewer`...), los eventos (fin de turno, fin de agente), la herramienta de preguntas y los comandos (`feature`, `change`, `setup`...) no llevan nada de Claude Code. La traducción la hace el host (`internal/host/claudecode`): decodifica eventos, herramientas y roles a los nombres neutros, y le pasa a `app` los prefijos (`app.HostNames`) con los que se arman los textos visibles, como `/nxy:change`. Un host sin prefijo de comandos no reconoce ninguno.
+
 Consecuencia práctica: una regla de negocio nueva va en un paquete puro y se prueba sin tocar disco; la parte que toca archivos, git o la base va en un adaptador y se cablea en `cmd/nxy`. Soportar otro agente de código es escribir otro adaptador en `internal/host/`, sin tocar los casos de uso.
 
 ### La base y sus migraciones
