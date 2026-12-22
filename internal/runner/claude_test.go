@@ -25,6 +25,11 @@ func TestMain(m *testing.M) {
 	case "sleep":
 		time.Sleep(5 * time.Minute)
 		os.Exit(0)
+	case "busy":
+		// says it is up, so its working folder is already held open
+		os.Stdout.WriteString(".")
+		time.Sleep(5 * time.Minute)
+		os.Exit(0)
 	}
 	fakeClaude(os.Getenv("NXY_RUNNER_FAKE"))
 }
@@ -299,5 +304,37 @@ func TestClaudeRun(t *testing.T) {
 				t.Errorf("grandchild %d still alive", pid)
 			}
 		})
+	}
+}
+
+func TestRemoveTempWaitsForBusyFolder(t *testing.T) {
+	dir, err := os.MkdirTemp("", "nxy-claude-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	child := exec.Command(os.Args[0])
+	child.Dir = dir
+	child.Env = append(os.Environ(), "NXY_RUNNER_FAKE=busy")
+	up, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	if _, err := up.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	kill := time.AfterFunc(300*time.Millisecond, func() { _ = child.Process.Kill() })
+	defer kill.Stop()
+
+	removeTemp(dir)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("temp folder %s still exists (err %v)", dir, err)
 	}
 }
