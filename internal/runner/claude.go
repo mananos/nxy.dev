@@ -58,6 +58,15 @@ func args(r Request) []string {
 	return a
 }
 
+// removeTemp retries for up to 5s: on Windows a process of the killed tree may still be
+// exiting, and a folder that is someone's working directory can't be removed.
+func removeTemp(dir string) {
+	deadline := time.Now().Add(5 * time.Second)
+	for os.RemoveAll(dir) != nil && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // Run executes claude -p without tools beyond Read, Grep and Glob, settings or
 // CLAUDE.md, from an empty temporary folder. No child outlives the call.
 func Run(ctx context.Context, r Request) (Result, error) {
@@ -69,7 +78,7 @@ func Run(ctx context.Context, r Request) (Result, error) {
 	if err != nil {
 		return Result{}, &Error{Kind: Other, Msg: err.Error()}
 	}
-	defer os.RemoveAll(dir)
+	defer removeTemp(dir)
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
