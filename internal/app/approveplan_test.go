@@ -120,7 +120,7 @@ func TestChangeThenNoteReachesPlanner(t *testing.T) {
 	if got := st.feats[f.ID].ChangeNotes; len(got) != 1 || got[0] != note {
 		t.Errorf("notes = %q", got)
 	}
-	r = h.Handle(context.Background(), agentEv("PreToolUse", "nxy:planner"))
+	r = h.Handle(context.Background(), agentEv("PreToolUse", "planner"))
 	if !strings.Contains(r.Prompt, note) {
 		t.Errorf("planner prompt lacks the note: %q", r.Prompt)
 	}

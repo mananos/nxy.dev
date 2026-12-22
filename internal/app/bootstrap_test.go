@@ -112,7 +112,7 @@ func scoutPre() HookEvent {
 }
 
 func scoutSave(exe string) HookEvent {
-	return HookEvent{Name: "PreToolUse", Tool: "Bash", AgentID: "a1", AgentType: roleScout, ProjectDir: "/p", Cwd: "/p",
+	return HookEvent{Name: "PreToolUse", Tool: "Bash", AgentID: "a1", AgentType: roleScout, AgentRole: roleScout, ProjectDir: "/p", Cwd: "/p",
 		Command: "\"" + exe + "\" mem bootstrap save <<'JSON'\n[]\nJSON\n", HasCommand: true}
 }
 
@@ -330,7 +330,7 @@ func TestBootstrapTextAnswerToOffer(t *testing.T) {
 	h, _, bs := bootHooks(t)
 	bs.rows["repo:/p"] = BootstrapState{Repo: "repo:/p", OfferedAt: 1, PendingRequest: "add a flag"}
 	r := h.Handle(context.Background(), prompt("sí"))
-	if st := bs.rows["repo:/p"]; st.Status != bootstrapScouting || !strings.Contains(r.Context, BootstrapDispatch()) {
+	if st := bs.rows["repo:/p"]; st.Status != bootstrapScouting || !strings.Contains(r.Context, BootstrapDispatch(testNames)) {
 		t.Fatalf("yes: %+v %+v", st, r)
 	}
 	bs.rows["repo:/p"] = BootstrapState{Repo: "repo:/p", OfferedAt: 1, PendingRequest: "add a flag"}

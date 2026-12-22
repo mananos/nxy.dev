@@ -26,7 +26,7 @@ func clashedFeature(t *testing.T, paths ...string) (Hooks, *memStore, domain.Fea
 	if err != nil || res.Blocked == "" {
 		t.Fatalf("res = %+v err = %v", res, err)
 	}
-	r := h.Handle(ctx, agentEv("PostToolUse", "nxy:planner"))
+	r := h.Handle(ctx, agentEv("PostToolUse", "planner"))
 	g := st.feats[f.ID]
 	if r.Next == nil || g.State.Phase != domain.PhaseRepoClash || g.Next.Kind != domain.AskClash {
 		t.Fatalf("after the planner: %+v phase %s next %s", r, g.State.Phase, g.Next.Kind)

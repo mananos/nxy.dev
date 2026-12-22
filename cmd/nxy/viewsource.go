@@ -316,7 +316,7 @@ func (v *viewSource) featureData(ctx context.Context, row sqlite.FeatureRow) (fe
 			}
 			meta, _ := sub.Meta.(map[string]any)
 			agentType, _ := meta["agentType"].(string)
-			if !strings.HasPrefix(agentType, "nxy:") || !nxyRoles[strings.TrimPrefix(agentType, "nxy:")] {
+			if !nxyRoles[claudecode.RoleOf(agentType)] {
 				continue
 			}
 			if info, err := os.Stat(sub.Path); err != nil || info.ModTime().UnixMilli() < row.CreatedAt {
@@ -326,7 +326,7 @@ func (v *viewSource) featureData(ctx context.Context, row sqlite.FeatureRow) (fe
 			if at.empty() || at.firstTs < row.CreatedAt || (until != 0 && at.firstTs > until) {
 				continue
 			}
-			role := strings.TrimPrefix(agentType, "nxy:")
+			role := claudecode.RoleOf(agentType)
 			batch := 0
 			if role == "implementer" {
 				switch f.State.Phase {

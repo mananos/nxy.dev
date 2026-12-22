@@ -83,6 +83,7 @@ func TestPreToolEdit(t *testing.T) {
 
 func withType(ev HookEvent, agentType string) HookEvent {
 	ev.AgentType = agentType
+	ev.AgentRole = testRole(agentType)
 	return ev
 }
 
@@ -94,7 +95,7 @@ func TestForeignSubagentWriteDenied(t *testing.T) {
 			h, st := flowHooks(false)
 			seed(t, h, st, root, approvalState, approvalNext)
 			ev := HookEvent{Name: "PreToolUse", Tool: tool, FilePath: filepath.Join(root, "a.go"), AgentID: "agent-1",
-				AgentType: agentType, ProjectDir: root, Cwd: root}
+				AgentType: agentType, AgentRole: testRole(agentType), ProjectDir: root, Cwd: root}
 			r := h.Handle(context.Background(), ev)
 			if r.Deny == "" || !strings.Contains(r.Deny, "Cambiar") || !strings.Contains(r.Deny, "do not write code") {
 				t.Errorf("%s %q inside: deny = %q", tool, agentType, r.Deny)
@@ -108,7 +109,7 @@ func TestForeignSubagentWriteDenied(t *testing.T) {
 
 	shell := func(cmd, agentType string) HookEvent {
 		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, AgentID: "agent-1",
-			AgentType: agentType, ProjectDir: root, Cwd: root}
+			AgentType: agentType, AgentRole: testRole(agentType), ProjectDir: root, Cwd: root}
 	}
 	t.Run("shell write denied with a feature", func(t *testing.T) {
 		h, st := flowHooks(false)
@@ -137,7 +138,7 @@ func TestForeignSubagentWriteDenied(t *testing.T) {
 	t.Run("task launch allowed", func(t *testing.T) {
 		h, st := flowHooks(false)
 		seed(t, h, st, root, approvalState, approvalNext)
-		ev := HookEvent{Name: "PreToolUse", Tool: "Task", Subagent: "general-purpose", ProjectDir: root, Cwd: root}
+		ev := HookEvent{Name: "PreToolUse", Tool: "Task", Subagent: "", ProjectDir: root, Cwd: root}
 		if r := h.Handle(context.Background(), ev); r.Deny != "" {
 			t.Errorf("deny = %q", r.Deny)
 		}
@@ -188,7 +189,7 @@ func TestPreToolEditImplementerAllow(t *testing.T) {
 		if agentType == "" {
 			id = ""
 		}
-		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentID: id, AgentType: agentType, ProjectDir: root, Cwd: root}
+		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentID: id, AgentType: agentType, AgentRole: testRole(agentType), ProjectDir: root, Cwd: root}
 	}
 	edits := func(h Hooks, st *memStore) int {
 		f, _, _ := st.ActiveFeature(context.Background(), h.Repos.Key(root))
@@ -234,7 +235,7 @@ func TestPreToolEditImplementerAllow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{`c:\repo\proj\CALC.go`, `C:/Repo/Proj/calc.go`, `C:\Repo\Proj\sub\b.go`} {
-		e := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: p, AgentID: "a", AgentType: roleImplementer, ProjectDir: wroot, Cwd: wroot}
+		e := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: p, AgentID: "a", AgentType: roleImplementer, AgentRole: roleImplementer, ProjectDir: wroot, Cwd: wroot}
 		if r := h.Handle(context.Background(), e); r.AllowReason == "" {
 			t.Errorf("%s: not allowed", p)
 		}
@@ -379,7 +380,7 @@ func TestPreToolEditMultiRepoWorktrees(t *testing.T) {
 	root, wtAPI, wtWeb := t.TempDir(), t.TempDir(), t.TempDir()
 	h, _, _ := multiRepoFeature(t, root, wtAPI, wtWeb)
 	ev := func(file string) HookEvent {
-		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentID: "a", AgentType: roleImplementer, ProjectDir: wtAPI, Cwd: wtAPI}
+		return HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: file, AgentID: "a", AgentType: roleImplementer, AgentRole: roleImplementer, ProjectDir: wtAPI, Cwd: wtAPI}
 	}
 	if r := h.Handle(context.Background(), ev(filepath.Join(wtAPI, "src", "a.go"))); r.AllowReason == "" {
 		t.Errorf("worktree file named by batch 1: %+v", r)
@@ -397,7 +398,7 @@ func TestUndeclaredRepoEditAddsRepoOnce(t *testing.T) {
 	root, wtAPI, wtWeb := t.TempDir(), t.TempDir(), t.TempDir()
 	h, st, id := multiRepoFeature(t, root, wtAPI, wtWeb)
 	other := t.TempDir()
-	ev := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: filepath.Join(other, "x.go"), AgentID: "a", AgentType: roleImplementer, ProjectDir: root, Cwd: root}
+	ev := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: filepath.Join(other, "x.go"), AgentID: "a", AgentType: roleImplementer, AgentRole: roleImplementer, ProjectDir: root, Cwd: root}
 	r := h.Handle(context.Background(), ev)
 	if !strings.Contains(r.AllowReason, "outside the plan") {
 		t.Fatalf("first edit: %+v", r)
@@ -426,7 +427,7 @@ func TestUndeclaredRepoDoesNotMakeWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := t.TempDir()
-	ev := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: filepath.Join(other, "x.go"), AgentID: "a", AgentType: roleImplementer, ProjectDir: root, Cwd: root}
+	ev := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: filepath.Join(other, "x.go"), AgentID: "a", AgentType: roleImplementer, AgentRole: roleImplementer, ProjectDir: root, Cwd: root}
 	if r := h.Handle(context.Background(), ev); !strings.Contains(r.AllowReason, "outside the plan") {
 		t.Fatalf("edit: %+v", r)
 	}

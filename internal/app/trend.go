@@ -3,7 +3,6 @@ package app
 import (
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
@@ -133,14 +132,14 @@ func (u Usage) readTrend(d *report.TrendData, cwd string, since *int64) int {
 	for _, ref := range refs {
 		var us report.SessionUsage
 		if u.SessionCache == nil {
-			us = sessionUsageOf(ref, u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold}))
+			us = sessionUsageOf(u.Names, ref, u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold}))
 		} else {
 			stamp, newest := u.Transcripts.Stamp(ref)
 			stamp += "|t=" + strconv.FormatFloat(threshold, 'g', -1, 64) + "|v=" + version.Version
 			if row, ok := stored[ref.Path]; ok && row.Stamp == stamp {
 				us = row.Usage
 			} else {
-				us = sessionUsageOf(ref, u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold}))
+				us = sessionUsageOf(u.Names, ref, u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold}))
 				if float64(nowMs)-newest >= quietMs {
 					toSave = append(toSave, SessionUsageRow{Path: ref.Path, SessionID: ref.SessionID, Stamp: stamp, MtimeMs: int64(newest), Usage: us})
 				}
@@ -222,7 +221,7 @@ func (u Usage) readTrend(d *report.TrendData, cwd string, since *int64) int {
 const quietMs = 10 * 60_000
 
 // sessionUsageOf is what is kept of a parsed session.
-func sessionUsageOf(ref sessionlog.SessionRef, s sessionlog.Session) report.SessionUsage {
+func sessionUsageOf(names HostNames, ref sessionlog.SessionRef, s sessionlog.Session) report.SessionUsage {
 	ts := ref.MtimeMs
 	var firstTs, lastTs float64
 	if s.FirstTs != nil {
@@ -238,7 +237,7 @@ func sessionUsageOf(ref sessionlog.SessionRef, s sessionlog.Session) report.Sess
 	}
 	nxySkill := false
 	for _, k := range s.BySkill.Keys {
-		if strings.HasPrefix(k, "nxy:") {
+		if names.OwnSkill(k) {
 			nxySkill = true
 		}
 	}

@@ -11,7 +11,7 @@ import (
 // changeNote handles UserPromptSubmit while the feature waits for the change note: the prompt,
 // verbatim, is the note. It reports whether the prompt was consumed.
 func (h Hooks) changeNote(ctx context.Context, ev HookEvent) (HookResponse, bool) {
-	if _, isCmd := featureRequest(ev.Prompt); isCmd || strings.HasPrefix(ev.Prompt, "/") || h.Store == nil || h.Repos == nil {
+	if _, isCmd := h.featureRequest(ev.Prompt); isCmd || strings.HasPrefix(ev.Prompt, "/") || h.Store == nil || h.Repos == nil {
 		return HookResponse{}, false
 	}
 	f, ok := h.activeFeature(ctx, ev)

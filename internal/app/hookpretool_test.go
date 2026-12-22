@@ -33,6 +33,7 @@ func run(s filter.Settings, res filter.RewriteResult, rules filter.Rules, tool, 
 
 func runMode(s filter.Settings, res filter.RewriteResult, rules filter.Rules, tool, cmd string, has bool, mode, rtkPath string) HookResponse {
 	h := Hooks{
+		Names:       testNames,
 		Config:      fakeConfig{s},
 		Engine:      fakeEngine{filter.EngineInfo{Engine: "rtk", RtkPath: rtkPath}, res},
 		Permissions: fakeRules{rules},
@@ -163,7 +164,7 @@ func TestPreToolBashShellWrites(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	bash := func(cmd, agent, agentType string) HookEvent {
-		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, ProjectDir: root, Cwd: root, AgentID: agent, AgentType: agentType}
+		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: cmd, HasCommand: true, ProjectDir: root, Cwd: root, AgentID: agent, AgentType: agentType, AgentRole: testRole(agentType)}
 	}
 	withFeature := func() (Hooks, *memStore, string) {
 		h, st := flowHooks(false)
@@ -210,13 +211,13 @@ func TestPreToolBashShellWrites(t *testing.T) {
 	})
 	t.Run("other subagent is not counted", func(t *testing.T) {
 		h, st, id := withFeature()
-		h.Handle(context.Background(), bash("echo x > f", "a1", "nxy:planner"))
+		h.Handle(context.Background(), bash("echo x > f", "a1", "planner"))
 		if g := st.feats[id]; g.Proof != nil || len(g.Proofs) > 0 {
 			t.Errorf("proof = %+v %+v", g.Proof, g.Proofs)
 		}
 	})
 	t.Run("plain commands do not touch the store", func(t *testing.T) {
-		h := Hooks{Store: noStore{}, Repos: fakeRepos{}, Config: fakeConfig{}}
+		h := Hooks{Names: testNames, Store: noStore{}, Repos: fakeRepos{}, Config: fakeConfig{}}
 		for _, c := range []string{"ls -la", "git status 2>&1", "echo x > /dev/null", "echo x > " + filepath.ToSlash(filepath.Join(outside, "f"))} {
 			h.Handle(context.Background(), bash(c, "", ""))
 		}
@@ -224,7 +225,7 @@ func TestPreToolBashShellWrites(t *testing.T) {
 }
 
 func TestOtherEventsSayNothing(t *testing.T) {
-	h := Hooks{Config: fakeConfig{on}, Engine: fakeEngine{}, Permissions: fakeRules{}}
+	h := Hooks{Names: testNames, Config: fakeConfig{on}, Engine: fakeEngine{}, Permissions: fakeRules{}}
 	r := h.Handle(context.Background(), HookEvent{Name: "PostToolUse", Tool: "Bash", Command: "git status", HasCommand: true})
 	if r.Rewrite != nil {
 		t.Error("PostToolUse: want nothing")

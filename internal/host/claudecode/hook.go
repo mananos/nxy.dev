@@ -86,6 +86,7 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		ToolInput:      in.ToolInput,
 		AgentID:        in.AgentID,
 		AgentType:      in.AgentType,
+		AgentRole:      RoleOf(in.AgentType),
 		Prompt:         in.Prompt,
 		Source:         in.Source,
 		Reason:         in.Reason,
@@ -117,9 +118,9 @@ func Decode(r io.Reader) (app.HookEvent, error) {
 		if string(ti.Command) != "null" && json.Unmarshal(ti.Command, &s) == nil {
 			ev.Command, ev.HasCommand = s, true
 		}
-		ev.Subagent, ev.AgentPrompt = ti.SubagentType, ti.Prompt
+		ev.Subagent, ev.AgentPrompt = RoleOf(ti.SubagentType), ti.Prompt
 		ev.AgentModel, ev.AgentEffort = ti.Model, ti.Effort
-		ev.Skill, ev.SkillArgs = ti.Skill, ti.Args
+		ev.Skill, ev.SkillArgs = RoleOf(ti.Skill), ti.Args
 		ev.FilePath = ti.FilePath
 		if ev.FilePath == "" {
 			ev.FilePath = ti.NotebookPath
@@ -223,7 +224,7 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 			if resp.Effort != "" {
 				set = append(set, "effort")
 			}
-			reason = "nxy: roles." + strings.TrimPrefix(ev.Subagent, "nxy:") + "." + strings.Join(set, "/")
+			reason = "nxy: roles." + ev.Subagent + "." + strings.Join(set, "/")
 		}
 		out = map[string]any{"hookSpecificOutput": map[string]any{
 			"hookEventName":            "PreToolUse",
@@ -234,7 +235,7 @@ func Encode(w io.Writer, ev app.HookEvent, resp app.HookResponse) error {
 		if resp.Notice != "" {
 			out["systemMessage"] = resp.Notice
 		}
-	case ev.Name == "PreToolUse" && resp.Notice != "" && strings.HasPrefix(ev.Subagent, "nxy:"):
+	case ev.Name == "PreToolUse" && resp.Notice != "" && ev.Subagent != "":
 		// A notice alone decides nothing: only the message, no permissionDecision.
 		out = map[string]any{"systemMessage": resp.Notice}
 	case ev.Name == "Stop" && resp.Block != "":

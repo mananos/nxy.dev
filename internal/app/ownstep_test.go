@@ -116,7 +116,7 @@ func TestOwnStepAllow(t *testing.T) {
 			agentID = "agent-1"
 		}
 		r := h.Handle(context.Background(), HookEvent{Name: "PreToolUse", Tool: c.tool, Command: cmd, HasCommand: true,
-			AgentID: agentID, AgentType: c.agent, ProjectDir: dir, Cwd: dir})
+			AgentID: agentID, AgentType: c.agent, AgentRole: testRole(c.agent), ProjectDir: dir, Cwd: dir})
 		if got := r.AllowReason != ""; got != c.want {
 			t.Errorf("%s: allow = %v (%q), want %v", c.name, got, r.AllowReason, c.want)
 		}

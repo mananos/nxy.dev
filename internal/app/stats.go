@@ -14,6 +14,8 @@ import (
 // Usage runs the usage reports (`nxy stats`, `nxy trend`). The only thing it writes is
 // session_usage, through SessionCache.
 type Usage struct {
+	// Names are the host's prefixes of commands and skills.
+	Names       HostNames
 	Transcripts Transcripts
 	Ledger      Ledger
 	// FilterGroups is the filter summary of a session of the project at dir (empty when none).
@@ -103,7 +105,7 @@ func (u Usage) statsData(args []string) (report.StatsData, *sessionlog.SessionRe
 	if ref == nil {
 		if wantsCurrent || (currentID != "" && selector == currentID) {
 			// Brand-new session: Claude Code creates the transcript with the first API response.
-			return exit(report.Output{Stdout: "nxy stats: esta sesión todavía no tiene llamadas a la API — la primera es la respuesta a este comando. Corré /nxy:stats de nuevo en el próximo turno, o `/nxy:stats last` para la sesión anterior.\n"})
+			return exit(report.Output{Stdout: "nxy stats: esta sesión todavía no tiene llamadas a la API — la primera es la respuesta a este comando. Corré " + u.Names.Cmd("stats") + " de nuevo en el próximo turno, o `" + u.Names.Cmd("stats") + " last` para la sesión anterior.\n"})
 		}
 		return exit(report.Output{Stderr: "nxy: no encontré la sesión (" + selector + ") para " + cwd + ". Probá con --all o --session <id>.\n", Code: 1})
 	}

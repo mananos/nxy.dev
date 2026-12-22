@@ -35,7 +35,7 @@ func TestExtensionPlanKeepsDoneBatches(t *testing.T) {
 	}
 
 	// the planner is told which batches are done and what the note asks
-	r := h.Handle(ctx, agentEv("PreToolUse", "nxy:planner"))
+	r := h.Handle(ctx, agentEv("PreToolUse", "planner"))
 	if !strings.Contains(r.Prompt, "already done") || !strings.Contains(r.Prompt, "agregá un segundo flag") {
 		t.Errorf("planner prompt lacks the done batches or the note: %q", r.Prompt)
 	}

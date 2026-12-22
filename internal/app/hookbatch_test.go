@@ -43,11 +43,11 @@ var (
 )
 
 func implStop() HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: roleImplementer, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: "SubagentStop", AgentType: roleImplementer, AgentRole: roleImplementer, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
 }
 
 func implWrite() HookEvent {
-	return HookEvent{Name: "PreToolUse", Tool: "Write", FilePath: "/p/x.go", AgentID: "a1", AgentType: roleImplementer, ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: "PreToolUse", Tool: "Write", FilePath: "/p/x.go", AgentID: "a1", AgentType: roleImplementer, AgentRole: roleImplementer, ProjectDir: "/p", Cwd: "/p"}
 }
 
 func TestImplementerReturnTDDGoesToNextBatch(t *testing.T) {
@@ -126,7 +126,8 @@ func TestWriteCountingScope(t *testing.T) {
 	outside := implWrite()
 	outside.FilePath = "/elsewhere/x.go"
 	other := implWrite()
-	other.AgentType = "nxy:planner"
+	other.AgentType = "planner"
+	other.AgentRole = "planner"
 	h.Handle(ctx, outside)
 	h.Handle(ctx, other)
 	if g := st.feats[id]; g.Proof != nil || len(g.Proofs) > 0 {

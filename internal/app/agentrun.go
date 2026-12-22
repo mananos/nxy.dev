@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
@@ -22,8 +21,11 @@ func (h Hooks) recordAgentRun(ctx context.Context, ev HookEvent) {
 		return
 	}
 	batch := 0
-	role := strings.TrimPrefix(ev.AgentType, "nxy:")
-	if ev.AgentType == roleImplementer {
+	role := ev.AgentRole
+	if role == "" {
+		role = ev.AgentType // a foreign agent is recorded by its own type
+	}
+	if ev.AgentRole == roleImplementer {
 		switch f.State.Phase {
 		case domain.PhaseRunningBatch:
 			if n, found := laneFor(f, ev); found {

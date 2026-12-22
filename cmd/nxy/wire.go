@@ -910,6 +910,7 @@ func exePath() string {
 func newHooksStore() (app.Hooks, *lazyStore) {
 	st := &lazyStore{}
 	return app.Hooks{
+		Names:  claudecode.Names(),
 		Config: filterConfig{}, Engine: filterEngine{}, Permissions: permissionRules{}, Roles: roleConfig{}, Pause: batchPause{}, Propose: branchPropose{}, RiskPaths: riskPaths{},
 		Store: st, Repos: repoKeys{}, Legacy: legacyPlugin{}, Viewer: planViewer{}, Shell: shellRunner{}, Format: gofmtCheck{}, Files: fileProbe{}, Ignored: gitIgnores{}, Exe: exePath(),
 		Changes: gitChanges{}, Graph: &codegraphGraph{}, Runners: runnerRows{}, Trees: fileTrees{},

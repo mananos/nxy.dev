@@ -24,7 +24,7 @@ func TestDecodeNewFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ev.AgentID != "a1" || ev.AgentType != "nxy:planner" || ev.Prompt != "/nxy:feature hola" || ev.Source != "resume" ||
-		ev.ToolUseID != "tu1" || ev.Subagent != "nxy:planner" || ev.AgentPrompt != "feature f1" || ev.FilePath != "/repo/a.go" {
+		ev.ToolUseID != "tu1" || ev.Subagent != "planner" || ev.AgentPrompt != "feature f1" || ev.FilePath != "/repo/a.go" {
 		t.Fatalf("got %+v", ev)
 	}
 	ev, _ = Decode(strings.NewReader(`{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/repo/n.ipynb"}}`))
@@ -139,7 +139,7 @@ func encode(t *testing.T, ev app.HookEvent, resp app.HookResponse) map[string]an
 }
 
 func TestEncodeNoticeAloneIsOnlyASystemMessage(t *testing.T) {
-	ev := app.HookEvent{Name: "PreToolUse", Subagent: "nxy:planner", ToolInput: json.RawMessage(`{"prompt":"x"}`)}
+	ev := app.HookEvent{Name: "PreToolUse", Subagent: "planner", ToolInput: json.RawMessage(`{"prompt":"x"}`)}
 	m := encode(t, ev, app.HookResponse{Notice: "nxy: aviso"})
 	if m["systemMessage"] != "nxy: aviso" || len(m) != 1 {
 		t.Fatalf("output = %v: a notice alone must not decide anything", m)

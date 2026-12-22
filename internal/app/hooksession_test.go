@@ -29,19 +29,19 @@ func TestSessionStartLeavesAnotherLiveSessionsBatches(t *testing.T) {
 
 func TestSessionStartForwardedNotice(t *testing.T) {
 	ev := HookEvent{Name: "SessionStart", Source: "startup"}
-	h := Hooks{ForwardedFrom: "2.2.2"}
+	h := Hooks{Names: testNames, ForwardedFrom: "2.2.2"}
 	n := h.Handle(context.Background(), ev).Notice
 	if !strings.Contains(n, "2.2.2") || !strings.Contains(n, "reiniciá Claude Code") {
 		t.Errorf("notice = %q", n)
 	}
-	if n := (Hooks{}).Handle(context.Background(), ev).Notice; strings.Contains(n, "reiniciá") {
+	if n := (Hooks{Names: testNames}).Handle(context.Background(), ev).Notice; strings.Contains(n, "reiniciá") {
 		t.Errorf("sin reenvío: %q", n)
 	}
 }
 
 func TestSessionStartAutoModeRtk(t *testing.T) {
 	start := func(s filter.Settings, info filter.EngineInfo, mode string) string {
-		h := Hooks{Config: fakeConfig{s}, Engine: fakeEngine{info: info}}
+		h := Hooks{Names: testNames, Config: fakeConfig{s}, Engine: fakeEngine{info: info}}
 		return h.Handle(context.Background(), HookEvent{Name: "SessionStart", Source: "startup", PermissionMode: mode}).Context
 	}
 	rtk := filter.EngineInfo{Engine: "rtk", RtkPath: "rtk"}

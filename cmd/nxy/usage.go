@@ -154,6 +154,7 @@ func newUsage(getenv func(string) string, getwd func() string, clock func() time
 		return out
 	}
 	return app.Usage{
+		Names:            claudecode.Names(),
 		Transcripts:      claudeTranscripts{},
 		Ledger:           rtkLedger{path: tools.RtkHistoryDBPath(runtime.GOOS, getenv)},
 		FilterGroups:     filterGroups,

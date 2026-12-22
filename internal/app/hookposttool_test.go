@@ -13,6 +13,7 @@ import (
 func postHooks(s filter.Settings) (Hooks, *fakeLegacyStore) {
 	st := newFakeLegacyStore()
 	h := Hooks{
+		Names:       testNames,
 		Config:      fakeConfig{s},
 		Engine:      fakeEngine{info: filter.EngineInfo{Engine: "rtk", RtkPath: "rtk"}},
 		LegacyData:  &fakeLegacyData{},

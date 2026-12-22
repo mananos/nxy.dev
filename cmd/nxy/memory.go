@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/app"
+	"github.com/mananos/nxy.dev/v2/internal/host/claudecode"
 	"github.com/mananos/nxy.dev/v2/internal/memory"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/store/sqlite"
@@ -398,7 +399,7 @@ func runMemBootstrap(ctx context.Context, st *sqlite.Store, cwd string, pos []st
 		if err := st.SaveBootstrap(ctx, cur); err != nil {
 			return memFail(stderr, err)
 		}
-		fmt.Fprintln(stdout, app.BootstrapDispatch())
+		fmt.Fprintln(stdout, app.BootstrapDispatch(claudecode.Names()))
 	case len(pos) == 1 && pos[0] == "save":
 		if cur.Status != "scouting" {
 			return memFail(stderr, errors.New("bootstrap is not scouting; run `nxy mem bootstrap` first"))

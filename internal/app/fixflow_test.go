@@ -110,7 +110,7 @@ func TestRefuterBackgroundWithoutSavingIsInconclusive(t *testing.T) {
 	if r := h.Handle(ctx, post); r.Next != nil || !strings.Contains(r.Context, "background") {
 		t.Fatalf("launch = %+v", r)
 	}
-	h.Handle(ctx, HookEvent{Name: "SubagentStop", AgentType: roleRefuter, AgentID: "r1", ProjectDir: "/p", Cwd: "/p"})
+	h.Handle(ctx, HookEvent{Name: "SubagentStop", AgentType: roleRefuter, AgentRole: roleRefuter, AgentID: "r1", ProjectDir: "/p", Cwd: "/p"})
 	got := st.feats[id]
 	if got.State.Phase != domain.PhaseChoosingFindings || got.Review.Findings[0].Verdict != domain.VerdictInconclusive {
 		t.Fatalf("stored = %+v", got)
@@ -155,7 +155,7 @@ func TestChooseTwoFindingsOneImplementerThenGreen(t *testing.T) {
 	if p := h.Handle(ctx, pre); p.Deny != "" || !strings.Contains(p.Prompt, "H1") || !strings.Contains(p.Prompt, "H3") || strings.Contains(p.Prompt, "H2 ") {
 		t.Fatalf("fix prompt = %+v", p)
 	}
-	edit := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: "/p/pkg/a.go", AgentID: "i1", AgentType: roleImplementer, ProjectDir: "/p", Cwd: "/p"}
+	edit := HookEvent{Name: "PreToolUse", Tool: "Edit", FilePath: "/p/pkg/a.go", AgentID: "i1", AgentType: roleImplementer, AgentRole: roleImplementer, ProjectDir: "/p", Cwd: "/p"}
 	if e := h.Handle(ctx, edit); e.AllowReason == "" {
 		t.Errorf("edit of a chosen file = %+v", e)
 	}

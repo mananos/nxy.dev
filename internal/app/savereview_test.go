@@ -38,7 +38,7 @@ func finding(lens, sev, line string) string {
 }
 
 func reviewerStopEv(agent, id string) HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: agent, AgentID: id, ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: "SubagentStop", AgentType: agent, AgentRole: testRole(agent), AgentID: id, ProjectDir: "/p", Cwd: "/p"}
 }
 
 func TestReviewersInParallelAdvanceOnce(t *testing.T) {

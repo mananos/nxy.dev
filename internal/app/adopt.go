@@ -16,7 +16,7 @@ import (
 // sees the files, says yes, and only then nxy creates it, with HEAD as its base, and goes to the
 // affected tests and the review.
 const (
-	reviewCommand = "/nxy:review"
+	reviewCommand = "review"
 
 	// AdoptQuestion starts the question of the adoption; the file list follows it.
 	AdoptQuestion = "nxy: ¿reviso estos cambios sin commitear como una feature rápida?"
@@ -34,8 +34,8 @@ type adoptPending struct {
 }
 
 // reviewRunRequest is the text of `/nxy:review run <text>` and whether the prompt is that command.
-func reviewRunRequest(prompt string) (string, bool) {
-	rest, ok := commandRequest(prompt, reviewCommand)
+func (h Hooks) reviewRunRequest(prompt string) (string, bool) {
+	rest, ok := commandRequest(prompt, h.Names.Cmd(reviewCommand))
 	if !ok {
 		return "", false
 	}
@@ -58,18 +58,18 @@ func (h Hooks) adoptCommand(ctx context.Context, ev HookEvent) (HookResponse, bo
 	if ev.PromptFromAgent || ev.AgentID != "" || ev.HandBackAgent != "" {
 		return HookResponse{}, false
 	}
-	text, ok := reviewRunRequest(ev.Prompt)
+	text, ok := h.reviewRunRequest(ev.Prompt)
 	if !ok {
 		return HookResponse{}, false
 	}
 	if h.Store == nil || h.Repos == nil || h.Sessions == nil || h.Changes == nil || h.Diffs == nil || ev.SessionID == "" {
-		return HookResponse{Deny: "nxy: /nxy:review run no puede revisar cambios sueltos en este entorno"}, true
+		return HookResponse{Deny: "nxy: " + h.Names.Cmd(reviewCommand) + " run no puede revisar cambios sueltos en este entorno"}, true
 	}
 	if text == "" {
-		return HookResponse{Deny: "uso: " + reviewCommand + ` run "<qué buscabas con estos cambios>"`}, true
+		return HookResponse{Deny: "uso: " + h.Names.Cmd(reviewCommand) + ` run "<qué buscabas con estos cambios>"`}, true
 	}
 	if f, ok := h.featureFor(ctx, ev); ok {
-		return HookResponse{Deny: "nxy: la feature " + f.ID + " está en curso (" + string(f.State.Phase.Public()) + "); " + reviewCommand +
+		return HookResponse{Deny: "nxy: la feature " + f.ID + " está en curso (" + string(f.State.Phase.Public()) + "); " + h.Names.Cmd(reviewCommand) +
 			" run adopta cambios sueltos y no se mezcla con otra feature. Terminala, o frenala con `nxy feature stop`, y volvé a probar."}, true
 	}
 	dir := ev.ProjectDir
@@ -77,7 +77,7 @@ func (h Hooks) adoptCommand(ctx context.Context, ev HookEvent) (HookResponse, bo
 		dir = ev.Cwd
 	}
 	if _, isRepo := h.Repos.Root(dir); !isRepo {
-		return HookResponse{Deny: "nxy: esta carpeta no es un repo git; " + reviewCommand + " run revisa lo no commiteado de un repo."}, true
+		return HookResponse{Deny: "nxy: esta carpeta no es un repo git; " + h.Names.Cmd(reviewCommand) + " run revisa lo no commiteado de un repo."}, true
 	}
 	head := h.Changes.Head(dir)
 	if head == "" {
@@ -176,7 +176,7 @@ func (h Hooks) answerAdopt(ctx context.Context, ev HookEvent) (HookResponse, boo
 	s, ok, err := h.Sessions.Session(ctx, ev.SessionID)
 	var pending adoptPending
 	if err != nil || !ok || s.Adopt == "" || json.Unmarshal([]byte(s.Adopt), &pending) != nil {
-		return HookResponse{Context: "nxy: no había nada pendiente de adoptar (vence con el próximo mensaje del usuario); no se creó nada. Si quiere revisar los cambios sueltos, que escriba /nxy:review run otra vez."}, true
+		return HookResponse{Context: "nxy: no había nada pendiente de adoptar (vence con el próximo mensaje del usuario); no se creó nada. Si quiere revisar los cambios sueltos, que escriba " + h.Names.Cmd(reviewCommand) + " run otra vez."}, true
 	}
 	_ = h.keepAdopt(ctx, ev, adoptPending{})
 	if answer != AdoptYes {
@@ -216,11 +216,11 @@ func (h Hooks) createAdopted(ctx context.Context, ev HookEvent, dir, head, reque
 	f := domain.Feature{
 		Repo: h.Repos.Key(dir), ProjectDir: dir, Home: home, Holds: []string{home}, Request: request,
 		State: s, Next: mainThreadAction(as), Route: domain.RouteSmall,
-		RouteWhy: "cambios sin commitear adoptados con /nxy:review run", Plan: minimalPlan(request), Base: head,
+		RouteWhy: "cambios sin commitear adoptados con " + h.Names.Cmd(reviewCommand) + " run", Plan: minimalPlan(request), Base: head,
 	}
 	id, err := h.Store.CreateFeature(ctx, f)
 	if errors.Is(err, ErrActiveFeature) {
-		return HookResponse{Context: "nxy: otra feature tomó esta carpeta mientras tanto; no se creó nada (nxy no abre un worktree para esto). Que el usuario termine esa feature y escriba /nxy:review run otra vez."}
+		return HookResponse{Context: "nxy: otra feature tomó esta carpeta mientras tanto; no se creó nada (nxy no abre un worktree para esto). Que el usuario termine esa feature y escriba " + h.Names.Cmd(reviewCommand) + " run otra vez."}
 	}
 	if err != nil {
 		return HookResponse{Context: "nxy: no pude crear la feature (" + err.Error() + "); no se creó nada."}

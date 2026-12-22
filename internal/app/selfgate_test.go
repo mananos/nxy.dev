@@ -56,7 +56,7 @@ func TestModelCannotOpenTheGateItself(t *testing.T) {
 	if r := h.Handle(ctx, sub); r.Deny == "" {
 		t.Errorf("subagent not stopped")
 	}
-	skill := HookEvent{Name: "PreToolUse", Tool: "Skill", Skill: "nxy:gate", SkillArgs: "reads off", SessionID: "s1", ProjectDir: root}
+	skill := HookEvent{Name: "PreToolUse", Tool: "Skill", Skill: "gate", SkillArgs: "reads off", SessionID: "s1", ProjectDir: root}
 	if r := h.Handle(ctx, skill); r.Deny == "" {
 		t.Errorf("Skill nxy:gate reads off not stopped")
 	}

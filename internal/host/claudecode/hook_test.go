@@ -92,7 +92,7 @@ func TestDecodeCommand(t *testing.T) {
 
 func TestDecodeSkill(t *testing.T) {
 	ev, err := Decode(strings.NewReader(`{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"nxy:feature","args":"x"}}`))
-	if err != nil || ev.Skill != "nxy:feature" {
+	if err != nil || ev.Skill != "feature" {
 		t.Fatalf("got %+v, %v", ev, err)
 	}
 	var b bytes.Buffer
@@ -170,7 +170,7 @@ func TestDecodeProjectDir(t *testing.T) {
 }
 
 func TestEncodeAgentForeground(t *testing.T) {
-	ev := app.HookEvent{Name: "PreToolUse", Subagent: "nxy:scout", ToolInput: []byte(`{"subagent_type":"nxy:scout","prompt":"nxy bootstrap","run_in_background":true}`)}
+	ev := app.HookEvent{Name: "PreToolUse", Subagent: "scout", ToolInput: []byte(`{"subagent_type":"nxy:scout","prompt":"nxy bootstrap","run_in_background":true}`)}
 	var b bytes.Buffer
 	if err := Encode(&b, ev, app.HookResponse{Prompt: "new prompt", Foreground: true}); err != nil {
 		t.Fatal(err)

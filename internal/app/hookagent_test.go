@@ -16,7 +16,7 @@ func asyncLaunch() HookEvent {
 }
 
 func plannerStop() HookEvent {
-	return HookEvent{Name: "SubagentStop", AgentType: rolePlanner, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
+	return HookEvent{Name: "SubagentStop", AgentType: rolePlanner, AgentRole: rolePlanner, AgentID: "a1", ProjectDir: "/p", Cwd: "/p"}
 }
 
 func mainEv(name string) HookEvent {
@@ -137,6 +137,7 @@ func TestSubagentStopOfOtherTypeIgnored(t *testing.T) {
 	v := st.version[f.ID]
 	ev := plannerStop()
 	ev.AgentType = roleImplementer
+	ev.AgentRole = roleImplementer
 	if r := h.Handle(ctx, ev); r != (HookResponse{}) {
 		t.Fatalf("response = %+v", r)
 	}

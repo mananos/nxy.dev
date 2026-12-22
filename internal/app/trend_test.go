@@ -79,6 +79,7 @@ func (noLedger) DBPath() string                                      { return ""
 func TestTrendSessionsUntil(t *testing.T) {
 	t.Setenv("NXY_HOME", t.TempDir())
 	u := Usage{
+		Names:        testNames,
 		Transcripts:  trendFake{ts: map[string]int64{"early": 1000, "late": 5000}},
 		Ledger:       noLedger{},
 		FilterGroups: func(string, string) []report.FilterGroup { return nil },
@@ -118,6 +119,7 @@ func TestTrendSessionsCached(t *testing.T) {
 	}
 	mk := func(c SessionUsageCache) Usage {
 		return Usage{
+			Names:            testNames,
 			Transcripts:      fake,
 			Ledger:           noLedger{},
 			FilterGroups:     func(string, string) []report.FilterGroup { return []report.FilterGroup{{Engine: "rtk", Rows: 3}} },

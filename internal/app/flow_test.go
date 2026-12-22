@@ -130,9 +130,21 @@ func (textTree) Read(string) ([]byte, bool) { return []byte("package x\n"), true
 
 func (textTrees) Tree(string) affected.Tree { return textTree{} }
 
+// testNames are the prefixes of the host the texts under test are written for.
+var testNames = HostNames{CommandPrefix: "/nxy:", AgentPrefix: "nxy:"}
+
+// testRole is the role a host would decode from agentType: empty for an agent that is not nxy's.
+func testRole(agentType string) string {
+	switch agentType {
+	case rolePlanner, roleImplementer, roleReviewer, roleReviewerQuick, roleRefuter, roleScout, roleDocumenter:
+		return agentType
+	}
+	return ""
+}
+
 func flowHooks(legacy bool) (Hooks, *memStore) {
 	st := newMemStore()
-	return Hooks{Store: st, Repos: fakeRepos{}, Legacy: fakeLegacy(legacy), Trees: textTrees{}}, st
+	return Hooks{Names: testNames, Store: st, Repos: fakeRepos{}, Legacy: fakeLegacy(legacy), Trees: textTrees{}}, st
 }
 
 func prompt(p string) HookEvent {
@@ -383,7 +395,7 @@ func TestMutateFalseStoresNothing(t *testing.T) {
 }
 
 func TestNilStoreSaysNothing(t *testing.T) {
-	h := Hooks{}
+	h := Hooks{Names: testNames}
 	for _, ev := range []HookEvent{prompt("/nxy:feature x"), {Name: "SessionStart", ProjectDir: "/p"}} {
 		if r := h.Handle(context.Background(), ev); r != (HookResponse{}) {
 			t.Errorf("%s: %+v", ev.Name, r)

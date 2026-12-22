@@ -31,6 +31,8 @@ type HookEvent struct {
 	// AgentID and AgentType are set only when the hook runs inside a subagent.
 	AgentID   string
 	AgentType string
+	// AgentRole is AgentType as an nxy role; empty when the agent is not nxy's.
+	AgentRole string
 	// AgentResult is the last message of the subagent that stopped (SubagentStop).
 	AgentResult string
 	// AgentTranscript is the subagent's own transcript file (SubagentStop).
@@ -43,13 +45,14 @@ type HookEvent struct {
 	HandBackAgent string
 	Source        string
 	ToolUseID     string
-	// Subagent and AgentPrompt are tool_input.subagent_type / prompt of Agent/Task.
+	// Subagent is the nxy role of tool_input.subagent_type (empty when not nxy's) and AgentPrompt is
+	// tool_input.prompt of Agent/Task.
 	Subagent    string
 	AgentPrompt string
 	// AgentModel and AgentEffort are tool_input.model / effort of the dispatch, when it carries them.
 	AgentModel  string
 	AgentEffort string
-	// Skill is tool_input.skill of the Skill tool.
+	// Skill is the nxy skill of tool_input.skill of the Skill tool; empty when not nxy's.
 	Skill string
 	// SkillArgs is tool_input.args of the Skill tool.
 	SkillArgs string
@@ -167,6 +170,8 @@ func (w HandBackWait) max() time.Duration {
 
 // Hooks answers hook events with the ports it was given.
 type Hooks struct {
+	// Names are the host's prefixes for the texts that name commands and agents.
+	Names       HostNames
 	Config      FilterConfig
 	Engine      FilterEngine
 	Permissions PermissionRules

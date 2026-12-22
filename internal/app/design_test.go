@@ -300,7 +300,7 @@ func TestOwnStepDesign(t *testing.T) {
 		if agent != "" {
 			aid = "a1"
 		}
-		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: c, HasCommand: true, AgentID: aid, AgentType: agent, ProjectDir: "/p", Cwd: "/p"}
+		return HookEvent{Name: "PreToolUse", Tool: "Bash", Command: c, HasCommand: true, AgentID: aid, AgentType: agent, AgentRole: testRole(agent), ProjectDir: "/p", Cwd: "/p"}
 	}
 	for _, sub := range []string{"agenda", "fork", "today", "propose", "close"} {
 		if _, ok := h.ownStep(context.Background(), ev(cmd(sub, id), "")); !ok {

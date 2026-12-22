@@ -272,7 +272,7 @@ func (h Hooks) affectedOfRepo(ctx context.Context, f domain.Feature, r domain.Fe
 	default:
 		out.source = "nombres"
 		tests = byName()
-		*notes = append(*notes, graphNote(g.Status))
+		*notes = append(*notes, graphNote(h.Names, g.Status))
 	}
 	out.tests = tests
 
@@ -361,7 +361,7 @@ func approvedRows(rows []affected.Runner, approved []domain.RepoRunner) ([]affec
 }
 
 // graphNote is the Spanish reason the tests were picked by name.
-func graphNote(s GraphStatus) string {
+func graphNote(names HostNames, s GraphStatus) string {
 	switch s {
 	case GraphInitFailed:
 		return "afectados por nombre: sin índice de codegraph (no se pudo crear; se reintenta en la próxima feature)"
@@ -372,7 +372,7 @@ func graphNote(s GraphStatus) string {
 	case GraphSyncFailed, GraphQueryFailed:
 		return "afectados por nombre: codegraph no respondió (sync o consulta fallida)"
 	}
-	return "afectados por nombre: codegraph no está instalado — instalalo con /nxy:setup"
+	return "afectados por nombre: codegraph no está instalado — instalalo con " + names.Cmd("setup")
 }
 
 // planChangePaths are the files the plan says it changes, in order, without repeats.

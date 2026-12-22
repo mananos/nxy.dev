@@ -163,9 +163,9 @@ func (h Hooks) firstPromptNotes(ctx context.Context, ev HookEvent) (HookResponse
 	if err != nil || !found || !s.NotesPending {
 		return HookResponse{}, false
 	}
-	_, isFeature := featureRequest(ev.Prompt)
+	_, isFeature := h.featureRequest(ev.Prompt)
 	if !isFeature {
-		_, isFeature = commandRequest(ev.Prompt, engineerCommand)
+		_, isFeature = commandRequest(ev.Prompt, h.Names.Cmd(engineerCommand))
 	}
 	if !isFeature && strings.HasPrefix(strings.TrimSpace(ev.Prompt), "/") {
 		return HookResponse{}, false

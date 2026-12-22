@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -52,5 +53,32 @@ func TestProjectDirEnvOneReader(t *testing.T) {
 	}
 	if len(files) != 1 {
 		t.Errorf("the literal CLAUDE_PROJECT_DIR must be in exactly one non-test .go file, found in %d: %v", len(files), files)
+	}
+}
+
+// The slash command and agent prefixes belong to the host: internal/app gets them from HostNames.
+func TestAppHasNoHostLiterals(t *testing.T) {
+	prefixed := regexp.MustCompile(`nxy:[A-Za-z]|^/?nxy:$`)
+	files, err := filepath.Glob(filepath.Join("..", "app", "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no files in internal/app: %v", err)
+	}
+	fset := token.NewFileSet()
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if s, err := strconv.Unquote(lit.Value); err == nil && prefixed.MatchString(s) {
+					t.Errorf("%s: host literal %s", fset.Position(lit.Pos()), lit.Value)
+				}
+			}
+			return true
+		})
 	}
 }

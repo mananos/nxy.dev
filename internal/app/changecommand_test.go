@@ -72,7 +72,7 @@ func TestChangeCommand(t *testing.T) {
 	}
 
 	// as a Skill: denied
-	sk := HookEvent{Name: "PreToolUse", Tool: "Skill", Skill: "nxy:change"}
+	sk := HookEvent{Name: "PreToolUse", Tool: "Skill", Skill: "change"}
 	if r := h.Handle(context.Background(), sk); !strings.Contains(r.Deny, "/nxy:change <qué cambiar>") {
 		t.Errorf("skill: deny = %q", r.Deny)
 	}

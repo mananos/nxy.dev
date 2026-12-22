@@ -18,13 +18,13 @@ import (
 )
 
 const (
-	rolePlanner       = "nxy:planner"
-	roleImplementer   = "nxy:implementer"
-	roleReviewer      = "nxy:reviewer"
-	roleReviewerQuick = "nxy:reviewer-quick"
-	roleRefuter       = "nxy:refuter"
-	roleScout         = "nxy:scout"
-	roleDocumenter    = "nxy:documenter"
+	rolePlanner       = "planner"
+	roleImplementer   = "implementer"
+	roleReviewer      = "reviewer"
+	roleReviewerQuick = "reviewer-quick"
+	roleRefuter       = "refuter"
+	roleScout         = "scout"
+	roleDocumenter    = "documenter"
 	// roleMain is the engineer-mode main thread, which is not an agent.
 	roleMain = "main"
 )
@@ -163,12 +163,12 @@ const backgroundEnded = "ended"
 
 // backgroundWait is the line telling the main thread a background subagent is still running.
 func backgroundWait(id, role string) string {
-	return "nxy: feature " + id + " — the " + strings.TrimPrefix(role, "nxy:") + " is running in the background; wait for it and do not dispatch it again: nxy brings its result when it ends."
+	return "nxy: feature " + id + " — the " + role + " is running in the background; wait for it and do not dispatch it again: nxy brings its result when it ends."
 }
 
 // foreignAgent is true for a subagent that is not one of nxy's (general-purpose, Plan, …).
 func foreignAgent(ev HookEvent) bool {
-	return ev.AgentID != "" && !strings.HasPrefix(ev.AgentType, "nxy:")
+	return ev.AgentID != "" && ev.AgentRole == ""
 }
 
 func isAgentTool(tool string) bool { return tool == "Agent" || tool == "Task" }
@@ -232,7 +232,7 @@ func (h Hooks) adoptFeature(ctx context.Context, f domain.Feature, checkout stri
 // prompt and refuses nxy roles that are not the next step.
 func (h Hooks) preToolAgent(ctx context.Context, ev HookEvent) HookResponse {
 	resp := h.preToolAgentFlow(ctx, ev)
-	if resp.Deny != "" || ev.AgentID != "" || !strings.HasPrefix(ev.Subagent, "nxy:") {
+	if resp.Deny != "" || ev.AgentID != "" || ev.Subagent == "" {
 		return resp
 	}
 	if ev.Subagent == roleScout && resp.Prompt == "" {
@@ -250,7 +250,7 @@ func (h Hooks) preToolAgent(ctx context.Context, ev HookEvent) HookResponse {
 	if dir == "" {
 		dir = ev.Cwd
 	}
-	model, effort, warn := h.Roles.Role(dir, strings.TrimPrefix(ev.Subagent, "nxy:"))
+	model, effort, warn := h.Roles.Role(dir, ev.Subagent)
 	if warn != "" {
 		resp.Notice = "nxy: " + warn
 	}
@@ -298,7 +298,7 @@ func scoutPrompt(prompt, exe string) string {
 
 // preToolAgentFlow is the part of preToolAgent that belongs to the feature flow.
 func (h Hooks) preToolAgentFlow(ctx context.Context, ev HookEvent) HookResponse {
-	if ev.AgentID != "" || !strings.HasPrefix(ev.Subagent, "nxy:") || ev.Subagent == roleScout {
+	if ev.AgentID != "" || ev.Subagent == "" || ev.Subagent == roleScout {
 		return HookResponse{}
 	}
 	f, ok := h.activeFeature(ctx, ev)
