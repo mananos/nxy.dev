@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // fakeRoot stands for the temp dir the JS golden wrote the texts under; every label is
@@ -52,7 +53,7 @@ func TestGoldenFiles(t *testing.T) {
 			if share {
 				opts.Seen = NewUUIDSet()
 			}
-			results := make([]FileResult, 0, len(files))
+			results := make([]sessionlog.FileResult, 0, len(files))
 			order := make([][]string, 0, len(files))
 			for _, rel := range files {
 				text, ok := texts[rel]

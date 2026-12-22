@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 func reviewStats(runs []ReviewRun, asJSON bool) Output {
-	s := transcript.Session{SessionID: "abcdef1234567890", Project: "p"}
+	s := sessionlog.Session{SessionID: "abcdef1234567890", Project: "p"}
 	s.Usage.Calls = 1
 	return Stats(StatsData{Session: s, JSON: asJSON, Loc: time.UTC, ReviewRuns: runs})
 }

@@ -5,14 +5,14 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 func trendSession(at time.Time, usd float64, model string) report.TrendSession {
 	s := report.TrendSession{Ts: float64(at.UnixMilli()), Turns: 3, TotalTokens: 1000, USD: usd, Input: 100, CacheR: 900}
-	s.ByModel = transcript.OrderedMap[metrics.Finished]{Keys: []string{model}, Values: map[string]metrics.Finished{model: {Calls: 2, USD: usd}}}
+	s.ByModel = sessionlog.OrderedMap[metrics.Finished]{Keys: []string{model}, Values: map[string]metrics.Finished{model: {Calls: 2, USD: usd}}}
 	return s
 }
 

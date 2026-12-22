@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // TrendSession is one parsed session as `nxy trend` sees it (the `sessions` of the JSON, in the
@@ -43,7 +43,7 @@ type TrendSession struct {
 	WallMs          int64                                   `json:"wallMs"`
 	Nxy             bool                                    `json:"nxy"`
 	FirstPrompt     string                                  `json:"firstPrompt"`
-	ByModel         transcript.OrderedMap[metrics.Finished] `json:"byModel"`
+	ByModel         sessionlog.OrderedMap[metrics.Finished] `json:"byModel"`
 	CacheBreaks     []metrics.Break                         `json:"cacheBreaks"`
 	TTLWhatIf       metrics.TTLWhatIf                       `json:"ttlWhatIf"`
 }
@@ -76,7 +76,7 @@ type SessionUsage struct {
 	BashCalls       int                                     `json:"bashCalls"`
 	WallMs          int64                                   `json:"wallMs"`
 	FirstPrompt     string                                  `json:"firstPrompt"`
-	ByModel         transcript.OrderedMap[metrics.Finished] `json:"byModel"`
+	ByModel         sessionlog.OrderedMap[metrics.Finished] `json:"byModel"`
 	CacheBreaks     []metrics.Break                         `json:"cacheBreaks"`
 	TTLWhatIf       metrics.TTLWhatIf                       `json:"ttlWhatIf"`
 	Cwd             string                                  `json:"cwd"`

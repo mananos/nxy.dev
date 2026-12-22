@@ -30,10 +30,10 @@ func (v Violation) String() string {
 
 // Rules as data: paths are relative to the module.
 var (
-	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/host/claudecode/transcript")
+	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/sessionlog")
 	// agnostic packages: pure and also free of any host package.
 	agnostic = set("internal/memory")
-	adapters = set("internal/store/sqlite", "internal/host/claudecode", "internal/runner", "internal/tools", "internal/update")
+	adapters = set("internal/store/sqlite", "internal/host/claudecode", "internal/host/claudecode/transcript", "internal/runner", "internal/tools", "internal/update")
 	// support packages: may not import adapters, may only be imported by adapters and cmd.
 	support = set("internal/platform", "internal/views")
 	// forbidden for pure packages and app, anywhere in their dependency tree.
@@ -151,7 +151,8 @@ func checkAdapter(p Pkg, self string) []Violation {
 	var out []Violation
 	for _, d := range p.Imports {
 		dr, in := rel(d)
-		if in && adapters[dr] && dr != self {
+		// an adapter may use the adapters nested under its own path
+		if in && adapters[dr] && dr != self && !strings.HasPrefix(dr, self+"/") {
 			out = append(out, Violation{p.ImportPath, d, "only cmd/nxy may wire adapters"})
 		}
 	}

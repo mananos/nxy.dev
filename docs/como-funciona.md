@@ -64,6 +64,7 @@ internal/
   metrics/ pricing/ report/ promptcache/ format/  # costos y reportes de stats, trend y statusline
   scout/ repomap/ searchscope/ setup/ configedit/ worktree/ repos/ ask/  # búsqueda, instalación, config, worktrees
   app/                   # los casos de uso: hooks, stats, trend, memoria, review...
+  sessionlog/            # los datos de una sesión (llamadas, subagentes, caché del statusline), sin host
   host/claudecode/       # lo específico de Claude Code: transcripts, settings, formato de los hooks
   store/sqlite/          # la base ~/.nxy/nxy.db y sus migraciones
   platform/              # archivos, git, config, rutas, shell
@@ -81,7 +82,7 @@ internal/
 - Los paquetes «puros» (el modelo, `flow`, `plan`, `review`, `gate`, `filter`, `memory`, `affected`, `metrics`, `report`...) sólo pueden depender de otros puros y de la biblioteca estándar, y nunca de `os/exec`, `net`, `net/http` ni `database/sql`: no hacen entrada/salida.
 - `internal/memory` además no puede depender de ningún host: no sabe qué es Claude Code.
 - `internal/app` (los casos de uso) sólo importa paquetes puros y la biblioteca estándar: habla con el mundo a través de interfaces que declara en `ports.go`.
-- Los adaptadores (`store/sqlite`, `host/claudecode`, `tools`...) y los de apoyo (`platform`, `views`) no se importan entre sí: sólo `cmd/nxy` los conecta.
+- Los adaptadores (`store/sqlite`, `host/claudecode`, `tools`...) y los de apoyo (`platform`, `views`) no se importan entre sí: sólo `cmd/nxy` los conecta. La excepción es un adaptador anidado en la ruta de otro: `host/claudecode/transcript` (el parser del transcript) es un adaptador que sólo usan `host/claudecode` y `cmd/nxy`; los demás consumen sus datos como tipos de `sessionlog`.
 
 Consecuencia práctica: una regla de negocio nueva va en un paquete puro y se prueba sin tocar disco; la parte que toca archivos, git o la base va en un adaptador y se cablea en `cmd/nxy`. Soportar otro agente de código es escribir otro adaptador en `internal/host/`, sin tocar los casos de uso.
 

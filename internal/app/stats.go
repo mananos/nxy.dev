@@ -6,9 +6,9 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
 	"github.com/mananos/nxy.dev/v2/internal/gate"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // Usage runs the usage reports (`nxy stats`, `nxy trend`). The only thing it writes is
@@ -63,13 +63,13 @@ func (u Usage) Stats(args []string) report.Output {
 
 // StatsData is the data of `nxy stats` for the session the args select: the numbers, the session
 // and, when there is nothing to show (no session, no calls), the output that says so instead.
-func (u Usage) StatsData(args []string) (report.StatsData, *transcript.SessionRef, *report.Output) {
+func (u Usage) StatsData(args []string) (report.StatsData, *sessionlog.SessionRef, *report.Output) {
 	d, ref, _, early := u.statsData(args)
 	return d, ref, early
 }
 
-func (u Usage) statsData(args []string) (report.StatsData, *transcript.SessionRef, string, *report.Output) {
-	exit := func(o report.Output) (report.StatsData, *transcript.SessionRef, string, *report.Output) {
+func (u Usage) statsData(args []string) (report.StatsData, *sessionlog.SessionRef, string, *report.Output) {
+	exit := func(o report.Output) (report.StatsData, *sessionlog.SessionRef, string, *report.Output) {
 		return report.StatsData{}, nil, "", &o
 	}
 	a := format.ParseArgs(args)
@@ -109,7 +109,7 @@ func (u Usage) statsData(args []string) (report.StatsData, *transcript.SessionRe
 	}
 	include := !a.Flag("no-agents")
 	threshold := settings.CacheBreakThreshold
-	s := u.Transcripts.ParseSession(*ref, transcript.SessionOpts{IncludeSubagents: &include, CacheBreakThreshold: &threshold, Timing: true})
+	s := u.Transcripts.ParseSession(*ref, sessionlog.SessionOpts{IncludeSubagents: &include, CacheBreakThreshold: &threshold, Timing: true})
 	asJSON := a.Flag("json")
 	if s.Usage.Calls == 0 && !asJSON {
 		return exit(report.StatsNoCalls(s))

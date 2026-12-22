@@ -2,13 +2,13 @@ package transcript
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/pricing"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 const idleGapMs = 5 * 60 * 1000 // gaps longer than this do not count as "active" time
@@ -46,99 +46,12 @@ type FileOpts struct {
 	Seen *UUIDSet
 }
 
-// AgentLink is a subagent run the thread waited for.
-type AgentLink struct {
-	AgentType   string `json:"agentType"`
-	Description any    `json:"description"`
-	Model       any    `json:"model"`
-	ToolUseID   string `json:"toolUseId"`
-}
-
-// AgentLinks is an agentId -> link map that keeps insertion order (a JS Map).
-type AgentLinks struct {
-	Keys  []string
-	Links map[string]AgentLink
-}
-
-func (a *AgentLinks) set(id string, l AgentLink) {
-	if _, ok := a.Links[id]; !ok {
-		a.Keys = append(a.Keys, id)
-	}
-	a.Links[id] = l
-}
-
-// MarshalJSON writes an object in insertion order.
-func (a AgentLinks) MarshalJSON() ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteByte('{')
-	for i, k := range a.Keys {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		kj, _ := json.Marshal(k)
-		vj, err := json.Marshal(a.Links[k])
-		if err != nil {
-			return nil, err
-		}
-		b.Write(kj)
-		b.WriteByte(':')
-		b.Write(vj)
-	}
-	b.WriteByte('}')
-	return b.Bytes(), nil
-}
-
-// Bash is what the Bash tool results of a file add up to.
-type Bash struct {
-	Calls       int `json:"calls"`
-	ResultLines int `json:"resultLines"`
-	ResultChars int `json:"resultChars"`
-	Interrupted int `json:"interrupted"`
-}
-
-// Tools is the tool activity of a file.
-type Tools struct {
-	Calls       OrderedMap[int] `json:"calls"` // tool name -> uses, in first-use order
-	FilesRead   []string        `json:"filesRead"`
-	FilesEdited []string        `json:"filesEdited"`
-	Bash        Bash            `json:"bash"`
-}
-
-// Prompt is one human prompt of the main thread.
-type Prompt struct {
-	Key     string  `json:"key"`
-	Ts      *int64  `json:"ts"`
-	Text    string  `json:"text"`
-	Command *string `json:"command"`
-}
-
-// Meta is what the first lines say about where the session ran.
-type Meta struct {
-	Cwd       any `json:"cwd"`
-	Version   any `json:"version"`
-	GitBranch any `json:"gitBranch"`
-	Model     any `json:"model"`
-}
-
-// FileResult is what one transcript file holds.
-type FileResult struct {
-	Calls      []metrics.Call `json:"calls"`
-	AgentLinks AgentLinks     `json:"agentLinks"`
-	Tools      Tools          `json:"tools"`
-	Prompts    []Prompt       `json:"prompts"`
-	FirstTs    *int64         `json:"firstTs"`
-	LastTs     *int64         `json:"lastTs"`
-	ActiveMs   int64          `json:"activeMs"`
-	Turns      int            `json:"turns"`
-	Meta       Meta           `json:"meta"`
-}
-
-func emptyResult() FileResult {
-	return FileResult{
+func emptyResult() sessionlog.FileResult {
+	return sessionlog.FileResult{
 		Calls:      []metrics.Call{},
-		AgentLinks: AgentLinks{Links: map[string]AgentLink{}},
-		Tools:      Tools{FilesRead: []string{}, FilesEdited: []string{}},
-		Prompts:    []Prompt{},
+		AgentLinks: sessionlog.AgentLinks{Links: map[string]sessionlog.AgentLink{}},
+		Tools:      sessionlog.Tools{FilesRead: []string{}, FilesEdited: []string{}},
+		Prompts:    []sessionlog.Prompt{},
 	}
 }
 
@@ -170,7 +83,7 @@ func copyPtr(p *string) *string {
 // ParseFile parses one transcript file. Streaming duplicates (same requestId, growing output) are
 // collapsed keeping the largest output count and the context of the first chunk. path only labels
 // the fallback call keys; ok=false means the file could not be read (empty result).
-func ParseFile(path string, data []byte, ok bool, opts FileOpts) FileResult {
+func ParseFile(path string, data []byte, ok bool, opts FileOpts) sessionlog.FileResult {
 	res := emptyResult()
 	if !ok {
 		return res
@@ -265,7 +178,7 @@ func ParseFile(path string, data []byte, ok bool, opts FileOpts) FileResult {
 					if has {
 						linkDesc = link.description
 					}
-					res.AgentLinks.set(jscompat.String(agentID), AgentLink{
+					res.AgentLinks.Set(jscompat.String(agentID), sessionlog.AgentLink{
 						AgentType:   agentType,
 						Description: jscompat.Or(jscompat.Get(tur, "description"), linkDesc, ""),
 						Model:       jscompat.Or(jscompat.Get(tur, "resolvedModel"), nil),
@@ -309,7 +222,7 @@ func ParseFile(path string, data []byte, ok bool, opts FileOpts) FileResult {
 				if hasCmd && cmd != "" {
 					text = "/" + cmd
 				}
-				p := Prompt{Key: key, Text: text}
+				p := sessionlog.Prompt{Key: key, Text: text}
 				if res.LastTs != nil {
 					v := *res.LastTs
 					p.Ts = &v

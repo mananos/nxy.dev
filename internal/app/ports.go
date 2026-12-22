@@ -9,7 +9,6 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/domain"
 	"github.com/mananos/nxy.dev/v2/internal/filter"
 	"github.com/mananos/nxy.dev/v2/internal/gate"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/legacy"
 	"github.com/mananos/nxy.dev/v2/internal/memory"
 	"github.com/mananos/nxy.dev/v2/internal/pricing"
@@ -17,6 +16,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/report"
 	"github.com/mananos/nxy.dev/v2/internal/review"
 	"github.com/mananos/nxy.dev/v2/internal/scout"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // RepoIndex is the repo map of a project: structure, built by a script and queried by a script.
@@ -56,14 +56,14 @@ type SessionLookup struct {
 // Transcripts reads the host's session transcripts.
 type Transcripts interface {
 	// ResolveSession finds "last", an id or a unique id prefix; nil when there is none.
-	ResolveSession(selector string, opts SessionLookup) *transcript.SessionRef
-	ListSessions(opts SessionLookup) []transcript.SessionRef
-	ParseSession(ref transcript.SessionRef, opts transcript.SessionOpts) transcript.Session
+	ResolveSession(selector string, opts SessionLookup) *sessionlog.SessionRef
+	ListSessions(opts SessionLookup) []sessionlog.SessionRef
+	ParseSession(ref sessionlog.SessionRef, opts sessionlog.SessionOpts) sessionlog.Session
 	// LastCacheTTL is the TTL the main thread last wrote its cache with ("5m" or "1h").
 	LastCacheTTL(path string) (string, bool)
 	// Stamp is the signature of the files of a session (size and mtime of the main transcript and
 	// of the subagents) and the newest mtime among them, in epoch ms. It reads no transcript.
-	Stamp(ref transcript.SessionRef) (stamp string, newestMs float64)
+	Stamp(ref sessionlog.SessionRef) (stamp string, newestMs float64)
 }
 
 // SessionUsageRow is the stored summary of one session transcript and the signature it was read at.
@@ -404,7 +404,7 @@ type FilterEngine interface {
 
 // AgentFiles reads a subagent's transcript; ok is false when it could not be read.
 type AgentFiles interface {
-	Read(path, agentID string) (transcript.FileResult, bool)
+	Read(path, agentID string) (sessionlog.FileResult, bool)
 }
 
 // AgentRuns keeps one row per subagent run.

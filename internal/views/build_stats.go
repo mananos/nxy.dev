@@ -3,9 +3,9 @@ package views
 import (
 	"sort"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // BuildStats maps the numbers of `nxy stats --json` to the screen. others are the other
@@ -62,7 +62,7 @@ func pctOf(p *float64) float64 {
 }
 
 // modelRows lists the buckets by USD, the biggest first (ties: more calls, then name).
-func modelRows(m transcript.OrderedMap[metrics.Finished]) []ModelRow {
+func modelRows(m sessionlog.OrderedMap[metrics.Finished]) []ModelRow {
 	rows := make([]ModelRow, 0, len(m.Keys))
 	for _, k := range m.Keys {
 		f := m.Values[k]

@@ -13,10 +13,10 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/app"
 	"github.com/mananos/nxy.dev/v2/internal/host/claudecode"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 	"github.com/mananos/nxy.dev/v2/internal/store/sqlite"
 	"github.com/mananos/nxy.dev/v2/internal/tools"
 )
@@ -28,15 +28,15 @@ func listOpts(o app.SessionLookup) claudecode.ListOpts {
 	return claudecode.ListOpts{Cwd: o.Cwd, All: o.All, ProjectsDir: o.ProjectsDir, Since: o.Since}
 }
 
-func (claudeTranscripts) ResolveSession(selector string, o app.SessionLookup) *transcript.SessionRef {
+func (claudeTranscripts) ResolveSession(selector string, o app.SessionLookup) *sessionlog.SessionRef {
 	return claudecode.ResolveSession(selector, listOpts(o))
 }
 
-func (claudeTranscripts) ListSessions(o app.SessionLookup) []transcript.SessionRef {
+func (claudeTranscripts) ListSessions(o app.SessionLookup) []sessionlog.SessionRef {
 	return claudecode.ListSessions(listOpts(o))
 }
 
-func (claudeTranscripts) ParseSession(ref transcript.SessionRef, o transcript.SessionOpts) transcript.Session {
+func (claudeTranscripts) ParseSession(ref sessionlog.SessionRef, o sessionlog.SessionOpts) sessionlog.Session {
 	return claudecode.ParseSession(ref, o)
 }
 
@@ -44,7 +44,7 @@ func (claudeTranscripts) LastCacheTTL(path string) (string, bool) {
 	return claudecode.LastCacheTTL(path, 0)
 }
 
-func (claudeTranscripts) Stamp(ref transcript.SessionRef) (string, float64) {
+func (claudeTranscripts) Stamp(ref sessionlog.SessionRef) (string, float64) {
 	return claudecode.SessionStamp(ref)
 }
 
@@ -247,18 +247,18 @@ func stateFileName(session string) string {
 
 func (s statusState) sessionDir() string { return filepath.Join(s.dir, "statusline-v2") }
 
-func (s statusState) Load(session string) transcript.SessionCache {
+func (s statusState) Load(session string) sessionlog.SessionCache {
 	if s.dir == "" {
-		return transcript.NewSessionCache()
+		return sessionlog.NewSessionCache()
 	}
 	data, err := os.ReadFile(filepath.Join(s.sessionDir(), stateFileName(session)))
 	if err != nil {
-		return transcript.NewSessionCache()
+		return sessionlog.NewSessionCache()
 	}
-	return transcript.ParseSessionCache(data)
+	return sessionlog.ParseSessionCache(data)
 }
 
-func (s statusState) Save(session string, c transcript.SessionCache) error {
+func (s statusState) Save(session string, c sessionlog.SessionCache) error {
 	if s.dir == "" {
 		return nil
 	}

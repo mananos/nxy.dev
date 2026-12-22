@@ -31,6 +31,12 @@ func TestCheck(t *testing.T) {
 		{"platform imports runner", Pkg{ImportPath: m("internal/platform"), Imports: []string{m("internal/runner")}}, true},
 		{"views imports ask", Pkg{ImportPath: m("internal/views"), Imports: []string{m("internal/ask")}}, false},
 		{"ask imports an adapter", Pkg{ImportPath: m("internal/ask"), Deps: []string{m("internal/store/sqlite")}}, true},
+		{"report imports transcript", Pkg{ImportPath: m("internal/report"), Imports: []string{m("internal/host/claudecode/transcript")}, Deps: []string{m("internal/host/claudecode/transcript")}}, true},
+		{"views imports transcript", Pkg{ImportPath: m("internal/views"), Imports: []string{m("internal/host/claudecode/transcript")}}, true},
+		{"app imports transcript", Pkg{ImportPath: m("internal/app"), Imports: []string{m("internal/host/claudecode/transcript")}}, true},
+		{"host imports its nested transcript", Pkg{ImportPath: m("internal/host/claudecode"), Imports: []string{m("internal/host/claudecode/transcript")}}, false},
+		{"sqlite imports transcript", Pkg{ImportPath: m("internal/store/sqlite"), Imports: []string{m("internal/host/claudecode/transcript")}}, true},
+		{"report imports sessionlog", Pkg{ImportPath: m("internal/report"), Imports: []string{m("internal/sessionlog")}, Deps: []string{m("internal/sessionlog")}}, false},
 		{"cmd/nxy imports everything", Pkg{ImportPath: m("cmd/nxy"), Imports: []string{
 			m("internal/store/sqlite"), m("internal/host/claudecode"), m("internal/runner"),
 			m("internal/tools"), m("internal/update"), m("internal/app"), m("internal/platform"),

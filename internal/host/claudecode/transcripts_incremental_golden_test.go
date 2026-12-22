@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 type incStep struct {
@@ -29,7 +29,7 @@ func TestGoldenIncremental(t *testing.T) {
 			var steps []incStep
 			c.In(t, "steps", &steps)
 			path := filepath.Join(t.TempDir(), "t.jsonl")
-			st := transcript.NewIncrementalState()
+			st := sessionlog.NewIncrementalState()
 			out := []any{}
 			for _, s := range steps {
 				switch {
@@ -54,7 +54,7 @@ func TestGoldenIncremental(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					st = &transcript.IncrementalState{}
+					st = &sessionlog.IncrementalState{}
 					if err := json.Unmarshal(raw, st); err != nil {
 						t.Fatal(err)
 					}

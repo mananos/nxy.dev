@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 	"github.com/mananos/nxy.dev/v2/internal/version"
 )
 
@@ -97,7 +97,7 @@ func (u Usage) readTrend(d *report.TrendData, cwd string, since *int64) int {
 	threshold := settings.CacheBreakThreshold
 	if by == "agent" {
 		for _, ref := range refs {
-			s := u.Transcripts.ParseSession(ref, transcript.SessionOpts{CacheBreakThreshold: &threshold, Timing: true})
+			s := u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold, Timing: true})
 			if s.Usage.Calls == 0 {
 				continue
 			}
@@ -113,7 +113,7 @@ func (u Usage) readTrend(d *report.TrendData, cwd string, since *int64) int {
 
 	// 1st: the summary of each session, from its stored row when the signature is the same.
 	type read struct {
-		ref transcript.SessionRef
+		ref sessionlog.SessionRef
 		us  report.SessionUsage
 	}
 	var stored map[string]SessionUsageRow
@@ -133,14 +133,14 @@ func (u Usage) readTrend(d *report.TrendData, cwd string, since *int64) int {
 	for _, ref := range refs {
 		var us report.SessionUsage
 		if u.SessionCache == nil {
-			us = sessionUsageOf(ref, u.Transcripts.ParseSession(ref, transcript.SessionOpts{CacheBreakThreshold: &threshold}))
+			us = sessionUsageOf(ref, u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold}))
 		} else {
 			stamp, newest := u.Transcripts.Stamp(ref)
 			stamp += "|t=" + strconv.FormatFloat(threshold, 'g', -1, 64) + "|v=" + version.Version
 			if row, ok := stored[ref.Path]; ok && row.Stamp == stamp {
 				us = row.Usage
 			} else {
-				us = sessionUsageOf(ref, u.Transcripts.ParseSession(ref, transcript.SessionOpts{CacheBreakThreshold: &threshold}))
+				us = sessionUsageOf(ref, u.Transcripts.ParseSession(ref, sessionlog.SessionOpts{CacheBreakThreshold: &threshold}))
 				if float64(nowMs)-newest >= quietMs {
 					toSave = append(toSave, SessionUsageRow{Path: ref.Path, SessionID: ref.SessionID, Stamp: stamp, MtimeMs: int64(newest), Usage: us})
 				}
@@ -222,7 +222,7 @@ func (u Usage) readTrend(d *report.TrendData, cwd string, since *int64) int {
 const quietMs = 10 * 60_000
 
 // sessionUsageOf is what is kept of a parsed session.
-func sessionUsageOf(ref transcript.SessionRef, s transcript.Session) report.SessionUsage {
+func sessionUsageOf(ref sessionlog.SessionRef, s sessionlog.Session) report.SessionUsage {
 	ts := ref.MtimeMs
 	var firstTs, lastTs float64
 	if s.FirstTs != nil {

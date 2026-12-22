@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // StatusState keeps what the statusline caches between renders. It is the only thing the
 // statusline writes.
 type StatusState interface {
 	// Load is the saved cache of a session (a fresh one when there is none or it is unreadable).
-	Load(session string) transcript.SessionCache
-	Save(session string, c transcript.SessionCache) error
+	Load(session string) sessionlog.SessionCache
+	Save(session string, c sessionlog.SessionCache) error
 	// SaveInput keeps the last payload Claude Code sent, already formatted.
 	SaveInput(data []byte) error
 }
@@ -28,7 +28,7 @@ type Statusline struct {
 	Getwd  func() string
 	State  StatusState
 	// Fold adds the transcript bytes written since the last render and returns the subagent count.
-	Fold func(transcriptPath string, c *transcript.SessionCache) int
+	Fold func(transcriptPath string, c *sessionlog.SessionCache) int
 	// GitBranch is the branch of the checkout of dir; false when unknown.
 	GitBranch func(dir string) (string, bool)
 	// NativePath turns a Git Bash path into the native one.

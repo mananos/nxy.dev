@@ -6,17 +6,17 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/domain"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/pricing"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 type fakeAgentFiles struct {
-	res transcript.FileResult
+	res sessionlog.FileResult
 	ok  bool
 }
 
-func (f fakeAgentFiles) Read(string, string) (transcript.FileResult, bool) { return f.res, f.ok }
+func (f fakeAgentFiles) Read(string, string) (sessionlog.FileResult, bool) { return f.res, f.ok }
 
 type fakeRuns struct{ rows map[string]domain.AgentRun }
 
@@ -33,7 +33,7 @@ func runCall(model string, effort *string, in, out float64) metrics.Call {
 	return metrics.Call{Key: "k", Model: model, Usage: u, Effort: effort}
 }
 
-func runHooks(res transcript.FileResult) (Hooks, *memStore, *fakeRuns) {
+func runHooks(res sessionlog.FileResult) (Hooks, *memStore, *fakeRuns) {
 	h, st := flowHooks(false)
 	runs := &fakeRuns{rows: map[string]domain.AgentRun{}}
 	h.AgentFiles, h.Runs = fakeAgentFiles{res: res, ok: true}, runs
@@ -44,7 +44,7 @@ func runHooks(res transcript.FileResult) (Hooks, *memStore, *fakeRuns) {
 
 func TestRecordAgentRunImplementerByLane(t *testing.T) {
 	eff := "xhigh"
-	res := transcript.FileResult{
+	res := sessionlog.FileResult{
 		Calls:   []metrics.Call{runCall("mystery-model", nil, 10, 5), runCall("mystery-model", &eff, 20, 6)},
 		FirstTs: i64(1000), LastTs: i64(2000),
 	}
@@ -85,7 +85,7 @@ func TestRecordAgentRunCost(t *testing.T) {
 		model     string
 		estimated bool
 	}{{"claude-sonnet-4-6", false}, {"claude-sonnet-4-9", true}} {
-		res := transcript.FileResult{Calls: []metrics.Call{runCall(c.model, nil, 10, 5)}}
+		res := sessionlog.FileResult{Calls: []metrics.Call{runCall(c.model, nil, 10, 5)}}
 		h, _, runs := runHooks(res)
 		id := runningFeature(t, h, 1)
 		h.recordAgentRun(context.Background(), implStop())
@@ -104,7 +104,7 @@ func TestRecordAgentRunCost(t *testing.T) {
 }
 
 func TestRecordAgentRunImplementerByPrompt(t *testing.T) {
-	h, st, runs := runHooks(transcript.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
+	h, st, runs := runHooks(sessionlog.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
 	id := runningFeature(t, h, 2)
 	f := st.feats[id]
 	f.State.Steps = []domain.Step{
@@ -127,11 +127,11 @@ func TestRecordAgentRunImplementerByPrompt(t *testing.T) {
 
 func TestRecordAgentRunSkipsEmpty(t *testing.T) {
 	// No calls in the transcript: no row.
-	h, _, runs := runHooks(transcript.FileResult{})
+	h, _, runs := runHooks(sessionlog.FileResult{})
 	runningFeature(t, h, 1)
 	h.recordAgentRun(context.Background(), implStop())
 	// No agent_type: no row, even with calls.
-	h2, _, runs2 := runHooks(transcript.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
+	h2, _, runs2 := runHooks(sessionlog.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
 	runningFeature(t, h2, 1)
 	ev := implStop()
 	ev.AgentType = ""
@@ -142,7 +142,7 @@ func TestRecordAgentRunSkipsEmpty(t *testing.T) {
 }
 
 func TestRecordAgentRunFixerReviewerScout(t *testing.T) {
-	h, st, runs := runHooks(transcript.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
+	h, st, runs := runHooks(sessionlog.FileResult{Calls: []metrics.Call{runCall("mystery-model", nil, 1, 1)}})
 	id := runningFeature(t, h, 1)
 	f := st.feats[id]
 	f.State.Phase = domain.PhaseFixing
@@ -162,9 +162,9 @@ func TestRecordAgentRunFixerReviewerScout(t *testing.T) {
 }
 
 func TestRecordAgentRunNothingToRecord(t *testing.T) {
-	h, _, runs := runHooks(transcript.FileResult{})
+	h, _, runs := runHooks(sessionlog.FileResult{})
 	h.recordAgentRun(context.Background(), implStop()) // no feature
-	h2, _, runs2 := runHooks(transcript.FileResult{})
+	h2, _, runs2 := runHooks(sessionlog.FileResult{})
 	runningFeature(t, h2, 1)
 	noID := implStop()
 	noID.AgentID = ""

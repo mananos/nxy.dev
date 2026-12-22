@@ -11,6 +11,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/pricing"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 	"github.com/mananos/nxy.dev/v2/internal/views"
 )
 
@@ -77,11 +78,11 @@ type tails struct {
 	files map[string]*tail
 	seen  map[string]*transcript.UUIDSet
 	// parsed caches whole-session parses by path, size and mtime (stats and trend).
-	parsed map[string]transcript.Session
+	parsed map[string]sessionlog.Session
 }
 
 func newTails() *tails {
-	return &tails{files: map[string]*tail{}, seen: map[string]*transcript.UUIDSet{}, parsed: map[string]transcript.Session{}}
+	return &tails{files: map[string]*tail{}, seen: map[string]*transcript.UUIDSet{}, parsed: map[string]sessionlog.Session{}}
 }
 
 // seenOf is the uuid set of a session as one feature reads it up to a cut.
@@ -177,7 +178,7 @@ type cachedTranscripts struct {
 	ts *tails
 }
 
-func (c cachedTranscripts) ParseSession(ref transcript.SessionRef, o transcript.SessionOpts) transcript.Session {
+func (c cachedTranscripts) ParseSession(ref sessionlog.SessionRef, o sessionlog.SessionOpts) sessionlog.Session {
 	inc, thr := true, 0.0
 	if o.IncludeSubagents != nil {
 		inc = *o.IncludeSubagents

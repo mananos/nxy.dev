@@ -3,22 +3,22 @@ package views
 import (
 	"testing"
 
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
 	"github.com/mananos/nxy.dev/v2/internal/report"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 func TestBuildStats(t *testing.T) {
 	hit := 90.0
 	thr := 120000.0
 	ttl := "5m"
-	var s transcript.Session
+	var s sessionlog.Session
 	s.SessionID, s.Project, s.Turns = "abc", "/srv/dev/x", 4
 	s.Usage = metrics.Finished{Calls: 20, USD: 3, CacheHitPct: &hit, TotalInput: 900}
 	s.Usage.Usage.Output = 100
 	s.Main = metrics.Finished{Calls: 8, TotalInput: 400}
 	s.Subagents = metrics.Finished{TotalInput: 500}
-	s.ByModel = transcript.OrderedMap[metrics.Finished]{Keys: []string{"cheap", "dear"}, Values: map[string]metrics.Finished{
+	s.ByModel = sessionlog.OrderedMap[metrics.Finished]{Keys: []string{"cheap", "dear"}, Values: map[string]metrics.Finished{
 		"cheap": {Calls: 15, USD: 1}, "dear": {Calls: 5, USD: 2},
 	}}
 	d := report.StatsData{Session: s, CacheTTL: &ttl, Broad: report.BroadSummary{Count: 2, ContextTokens: 5000, Threshold: &thr}}

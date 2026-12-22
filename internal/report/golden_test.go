@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/metrics"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // platforms maps the process.platform the 1.x golden was generated with to GOOS.
@@ -165,7 +165,7 @@ func TestGoldenStatusline(t *testing.T) {
 			t.Fatalf("no base %q", name)
 		}
 		var input any
-		var cache transcript.SessionCache
+		var cache sessionlog.SessionCache
 		var ctx struct {
 			AgentCount int     `json:"agentCount"`
 			Branch     *string `json:"branch"`

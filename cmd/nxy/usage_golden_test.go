@@ -19,8 +19,8 @@ import (
 	_ "time/tzdata"
 
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // The usage-cli golden (this file and internal/goldentest document the case format): each case runs the
@@ -680,7 +680,7 @@ func TestStatuslineStateCleanup(t *testing.T) {
 	old := touch("old.json", 8*24*time.Hour)
 	recent := touch("recent.json", 6*24*time.Hour)
 
-	if err := s.Save("new", transcript.NewSessionCache()); err != nil {
+	if err := s.Save("new", sessionlog.NewSessionCache()); err != nil {
 		t.Fatal(err)
 	}
 	if exists(old) {
@@ -695,7 +695,7 @@ func TestStatuslineStateCleanup(t *testing.T) {
 
 	// a later render of the same session removes nothing
 	old2 := touch("old2.json", 9*24*time.Hour)
-	if err := s.Save("new", transcript.NewSessionCache()); err != nil {
+	if err := s.Save("new", sessionlog.NewSessionCache()); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(old2) {

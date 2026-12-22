@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/format"
-	"github.com/mananos/nxy.dev/v2/internal/host/claudecode/transcript"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
 	"github.com/mananos/nxy.dev/v2/internal/pricing"
+	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
 // Presets is a palette per role (PRESETS of hosts/claude-code/statusline.mjs). `label` and `value`
@@ -68,7 +68,7 @@ func numField(v any, keys ...string) (float64, bool) { return jscompat.Num(jscom
 
 // RenderStatusline is the pure renderer of statusline.mjs: everything that needs I/O is already in
 // input (Claude Code's JSON, decoded), the cache and ctx.
-func RenderStatusline(input any, c transcript.SessionCache, ctx StatusCtx, s Settings) string {
+func RenderStatusline(input any, c sessionlog.SessionCache, ctx StatusCtx, s Settings) string {
 	sl := s.Statusline
 	color := sl.Color
 	preset, ok := Presets[sl.Preset]
@@ -98,10 +98,10 @@ func RenderStatusline(input any, c transcript.SessionCache, ctx StatusCtx, s Set
 
 	main := c.Main
 	if main == nil {
-		main = transcript.NewIncrementalState()
+		main = sessionlog.NewIncrementalState()
 	}
-	states := []*transcript.IncrementalState{main}
-	c.Agents.Each(func(_ string, st *transcript.IncrementalState) { states = append(states, st) })
+	states := []*sessionlog.IncrementalState{main}
+	c.Agents.Each(func(_ string, st *sessionlog.IncrementalState) { states = append(states, st) })
 	var tokensIn, tokensOut, usdSum float64
 	usdPartial, usdEstimated, haveData := false, false, false
 	for _, st := range states {
