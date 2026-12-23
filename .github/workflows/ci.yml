@@ -36,6 +36,11 @@ jobs:
         env:
           NXY_PI_TREE: "1"
         run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions' -count=1 -v
+      - name: the shell holds a conversation with the real Pi
+        timeout-minutes: 10
+        env:
+          NXY_PI_TREE: "1"
+        run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
       - name: build the binary into the versioned folder
         shell: bash
         run: |
@@ -53,6 +58,10 @@ jobs:
             echo "### Hook startup time ($RUNNER_OS)"
             echo
             "$NXY_HOME/bin/$v/nxy$ext" bench hook -n 20 -shim bin/nxy.cmd
+            echo
+            echo "### Binary size ($RUNNER_OS)"
+            echo
+            echo "$(wc -c < "$NXY_HOME/bin/$v/nxy$ext") bytes"
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: shim smoke test (every hook event answers nothing)
         shell: bash

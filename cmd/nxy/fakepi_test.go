@@ -79,8 +79,12 @@ func copyExecutable(t *testing.T, from, to string) {
 	}
 }
 
+// installedPiSession is the session file the fake Pi says it goes on by.
+func installedPiSession() string { return os.Getenv("NXY_PI") + ".jsonl" }
+
 // fakeShellPi speaks the RPC of Pi. "largo" starts a turn that goes on until it
-// is stopped, "colgado" stops reading, and any other message is echoed.
+// is stopped, "colgado" stops reading, "pregunta" asks to choose a color,
+// "limite" is rejected by a usage limit, and any other message is echoed.
 func fakeShellPi() {
 	// two live at once while the shell changes of conversation
 	lock, err := platform.TryLock(os.Getenv(fakePiLockVar))
@@ -109,18 +113,27 @@ func fakeShellPi() {
 		say(map[string]any{"type": "message_start", "message": map[string]any{"role": "assistant", "content": []any{}, "stopReason": "pending"}})
 		say(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_delta", "contentIndex": 0, "delta": text}})
 	}
-	model := map[string]any{"provider": "falso", "id": "uno", "name": "Uno", "contextWindow": 1000}
+	models := []map[string]any{
+		{"provider": "falso", "id": "uno", "name": "Uno", "contextWindow": 1000},
+		{"provider": "otro", "id": "dos", "name": "Dos", "contextWindow": 1000},
+	}
+	model := models[0]
 	queued := []string{}
 	running := false
 	asked := 0
 	in := json.NewDecoder(os.Stdin)
 	for {
-		var c struct{ ID, Type, Message, Value string }
+		var c struct{ ID, Type, Message, Value, ModelID string }
 		if in.Decode(&c) != nil {
 			return
 		}
 		switch c.Type {
 		case "extension_ui_response":
+			if c.ID == "color" {
+				answer("elegido:" + c.Value)
+				say(map[string]any{"type": "agent_settled", "aborted": false})
+				continue
+			}
 			var verdict struct {
 				Allow  bool
 				Reason string
@@ -137,7 +150,14 @@ func fakeShellPi() {
 		case "get_state":
 			respond(c.ID, map[string]any{"model": model, "thinkingLevel": "off", "sessionFile": os.Args[1] + ".jsonl"})
 		case "get_available_models":
-			respond(c.ID, map[string]any{"models": []any{model}})
+			respond(c.ID, map[string]any{"models": models})
+		case "set_model":
+			for _, m := range models {
+				if m["id"] == c.ModelID {
+					model = m
+				}
+			}
+			respond(c.ID, nil)
 		case "clear_queue":
 			left := queued
 			queued = []string{}
@@ -153,6 +173,8 @@ func fakeShellPi() {
 				respond(c.ID, map[string]any{"disposition": "queued"})
 				queued = append(queued, c.Message)
 				queue(queued)
+			case c.Message == "limite":
+				say(map[string]any{"type": "response", "id": c.ID, "success": false, "error": "429 rate limit exceeded"})
 			case c.Message == "colgado":
 				respond(c.ID, map[string]any{"disposition": "started"})
 				say(map[string]any{"type": "agent_start"})
@@ -169,6 +191,11 @@ func fakeShellPi() {
 					call, _ := json.Marshal(map[string]any{"id": "t", "tool": "bash", "input": map[string]string{"command": command}})
 					say(map[string]any{"type": "extension_ui_request", "id": fmt.Sprintf("q%d", asked), "method": "input",
 						"title": "nxy:permiso", "placeholder": string(call)})
+					continue
+				}
+				if c.Message == "pregunta" {
+					say(map[string]any{"type": "extension_ui_request", "id": "color", "method": "select",
+						"title": "color", "options": []string{"rojo", "azul"}})
 					continue
 				}
 				if c.Message == "largo" {
