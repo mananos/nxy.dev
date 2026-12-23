@@ -109,7 +109,7 @@ func TestModels(t *testing.T) {
 	t.Run("a model Pi does not have gets no message", func(t *testing.T) {
 		c := open(t, Options{Model: "lejos/nada", Effort: "low"})
 		err := c.s.Ready()
-		if !errors.Is(err, ErrNoModel) || !strings.Contains(err.Error(), "lejos/nada") {
+		if !errors.Is(err, ErrNoModel) || !strings.Contains(err.Error(), "lejos/nada") || !strings.HasSuffix(err.Error(), ".\nElegí otro con /modelo.") {
 			t.Fatalf("Ready = %v", err)
 		}
 		for _, text := range []string{"hola", "caete"} {

@@ -135,7 +135,7 @@ func (s *Session) permission(r uiRequest) {
 		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
 		return
 	}
-	if read && s.stopping == nil && secret == "" && (reads(p.Tool) || s.grants.all || s.grants.covered(covers)) {
+	if read && s.stopping == nil && secret == "" && (reads(p.Tool) || s.grants.allows(covers)) {
 		s.count(p)
 		s.decide(r.ID, verdict{Allow: true})
 		return

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -50,7 +51,11 @@ func forTheChat(q chat.Ask) string {
 	case chat.CoversProject:
 		return lead + "todas las ediciones en esta carpeta"
 	case chat.CoversFile:
-		return lead + "sólo este archivo, " + visible(q.File)
+		file := visible(q.File)
+		if strings.ContainsAny(file, "\n\t") { // it would draw rows that look like options
+			file = strconv.Quote(q.File)
+		}
+		return lead + "sólo este archivo, " + file
 	case chat.CoversCommand:
 		return lead + "sólo este comando"
 	case chat.CoversCall:

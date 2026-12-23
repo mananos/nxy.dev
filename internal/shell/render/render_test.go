@@ -229,6 +229,11 @@ informar · gasto sin informar`
 		if got := draw(false, "casa/chico", started, said); strings.Contains(got, "sin informar") {
 			t.Errorf("while the first answer goes on:\n%s", got)
 		}
+		midTurn := draw(false, "casa/chico", started,
+			chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)})
+		if strings.Contains(midTurn, "contexto") || !strings.Contains(midTurn, "gasto sin informar") {
+			t.Errorf("with a tool, in the first turn:\n%s", midTurn)
+		}
 		mustContain(t, draw(false, "casa/chico", started, said, done),
 			"\ncasa · chico · effort sin informar · contexto sin informar · gasto sin informar")
 		mustContain(t, draw(false, "", started,
@@ -275,6 +280,15 @@ informar · gasto sin informar`
 						t.Errorf("%s, %s: %q is %d times in %q", trouble, where, want, n, got)
 					}
 				}
+			}
+		}
+	})
+
+	t.Run("one that brings its own instructions gets no other", func(t *testing.T) {
+		for where, c := range failed(chat.TroubleOther, "falta el modelo.\nElegí otro con /modelo.") {
+			got := (&Painter{}).Paint(View{Chat: c, Width: 200, Height: 100})
+			if strings.Count(got, "/modelo") != 1 || strings.Contains(got, "Mandá") {
+				t.Errorf("%s: %q", where, got)
 			}
 		}
 	})
@@ -481,6 +495,12 @@ func TestRenderAsk(t *testing.T) {
 	// nor does its name give the terminal orders or hide part of it
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversFile, File: "/a\x1b]oculto\a.go"}, AskView{})
 	mustContain(t, got, "oculto", ".go")
+	// nor does it draw a row that looks like one more option
+	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversFile, File: "/tmp/x\n  3. no\t"}, AskView{})
+	mustContain(t, got, `sólo este archivo, "/tmp/x\n  3. no\t"`)
+	if n := strings.Count(got, "\n  3. "); n != 1 {
+		t.Errorf("%d rows look like the third option:\n%s", n, got)
+	}
 
 	mustContain(t, permission("write", `{"path":"a.go","content":"uno\n\u001b[2Jdos\ntres"}`),
 		"Permiso para write", "a.go", "uno\n", "dos\n", "tres", "todas las ediciones", "> borrador")

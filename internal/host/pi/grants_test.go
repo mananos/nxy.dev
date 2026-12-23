@@ -43,6 +43,9 @@ func pathInput(path string) json.RawMessage {
 
 func grant(g *grants, tool string, input json.RawMessage) { g.add(g.reach(tool, input)) }
 
+// may asks of a call what Session.permission asks of its reach.
+func (g *grants) may(tool string, input json.RawMessage) bool { return g.allows(g.reach(tool, input)) }
+
 func TestGrants(t *testing.T) {
 	type call struct{ tool, input string }
 	edit := call{"edit", `{"path":"a.go","oldText":"a","newText":"b"}`}
@@ -76,11 +79,11 @@ func TestGrants(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			g := grants{dir: t.TempDir()}
-			if g.allows(tt.granted.tool, json.RawMessage(tt.granted.input)) {
+			if g.may(tt.granted.tool, json.RawMessage(tt.granted.input)) {
 				t.Fatal("allowed before any grant")
 			}
 			grant(&g, tt.granted.tool, json.RawMessage(tt.granted.input))
-			if got := g.allows(tt.asked.tool, json.RawMessage(tt.asked.input)); got != tt.want {
+			if got := g.may(tt.asked.tool, json.RawMessage(tt.asked.input)); got != tt.want {
 				t.Errorf("allows(%s %s) = %v, want %v", tt.asked.tool, tt.asked.input, got, tt.want)
 			}
 		})
@@ -101,13 +104,13 @@ func TestGrants(t *testing.T) {
 	inside := func(t *testing.T, g *grants) {
 		t.Helper()
 		grant(g, "edit", pathInput("a.go"))
-		if !g.allows("write", pathInput(filepath.Join("sub", "nuevo", "b.go"))) {
+		if !g.may("write", pathInput(filepath.Join("sub", "nuevo", "b.go"))) {
 			t.Fatal("a new file inside is asked about")
 		}
 	}
 	asks := func(t *testing.T, g *grants, path string) {
 		t.Helper()
-		if g.allows("edit", pathInput(path)) {
+		if g.may("edit", pathInput(path)) {
 			t.Errorf("edit of %s is not asked about", path)
 		}
 		if got := g.reach("edit", pathInput(path)); got.covers != chat.CoversFile {
@@ -131,11 +134,11 @@ func TestGrants(t *testing.T) {
 		g := grants{dir: dir}
 		file := filepath.Join(out, "a.go")
 		grant(&g, "write", pathInput(file))
-		if !g.allows("edit", pathInput(file)) || !g.allows("edit", pathInput("../proyecto-otro/a.go")) {
+		if !g.may("edit", pathInput(file)) || !g.may("edit", pathInput("../proyecto-otro/a.go")) {
 			t.Error("the same file is asked about again")
 		}
 		asks(t, &g, filepath.Join(out, "b.go"))
-		if g.allows("edit", pathInput("a.go")) {
+		if g.may("edit", pathInput("a.go")) {
 			t.Error("a yes outside allows edits inside")
 		}
 	})
@@ -177,7 +180,7 @@ func TestGrants(t *testing.T) {
 		g := grants{dir: dir}
 		inside(t, &g)
 		grant(&g, "edit", pathInput("a/x"))
-		if g.allows("edit", pathInput("a/x")) {
+		if g.may("edit", pathInput("a/x")) {
 			t.Error("a path that cannot be resolved is allowed")
 		}
 		if got := g.reach("edit", pathInput("a/x")); got.covers != chat.CoversOnce || got.file != "" {
@@ -191,7 +194,7 @@ func TestGrants(t *testing.T) {
 		linkDir(t, dir, link)
 		g := grants{dir: link}
 		inside(t, &g)
-		if !g.allows("edit", pathInput(filepath.Join(dir, "a.go"))) {
+		if !g.may("edit", pathInput(filepath.Join(dir, "a.go"))) {
 			t.Error("the real path of a file inside is asked about")
 		}
 		asks(t, &g, filepath.Join(out, "a.go"))
@@ -204,18 +207,18 @@ func TestGrants(t *testing.T) {
 		dir, out := folders(t)
 		g := grants{dir: dir}
 		inside(t, &g)
-		if !g.allows("edit", pathInput(filepath.Join(strings.ToUpper(dir), "A.GO"))) {
+		if !g.may("edit", pathInput(filepath.Join(strings.ToUpper(dir), "A.GO"))) {
 			t.Error("the folder with other capitals is taken as outside")
 		}
 		grant(&g, "edit", pathInput(filepath.Join(out, "a.go")))
-		if !g.allows("edit", pathInput(filepath.Join(strings.ToUpper(out), "A.go"))) {
+		if !g.may("edit", pathInput(filepath.Join(strings.ToUpper(out), "A.go"))) {
 			t.Error("the same file with other capitals is asked about")
 		}
 	})
 
 	t.Run("without asking", func(t *testing.T) {
 		g := grants{all: true}
-		if !g.allows("edit", pathInput("/fuera")) {
+		if !g.may("edit", pathInput("/fuera")) {
 			t.Error("asked")
 		}
 	})

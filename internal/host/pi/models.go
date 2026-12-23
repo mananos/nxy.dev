@@ -253,7 +253,9 @@ func (s *Session) preparation(r envelope) {
 }
 
 func (s *Session) noModel(why string) {
-	s.missing = &chat.Problem{Trouble: trouble(why), Err: fmt.Errorf("%w %s: %s; elegí otro", ErrNoModel, s.opts.Model, why)}
+	// on two lines: a failure that says what to do gets no advice about sending a
+	// message again, and none was sent
+	s.missing = &chat.Problem{Trouble: trouble(why), Err: fmt.Errorf("%w %s: %s.\nElegí otro con /modelo.", ErrNoModel, s.opts.Model, why)}
 }
 
 // prepared lets go what waited for the process.

@@ -66,10 +66,8 @@ func (g *grants) editReach(input json.RawMessage) reach {
 	return reach{covers: chat.CoversFile, key: pathKey(file), file: file}
 }
 
-// allows reports whether that call was already allowed.
-func (g *grants) allows(tool string, input json.RawMessage) bool {
-	return g.all || g.covered(g.reach(tool, input))
-}
+// allows reports whether a call that reaches that far was already allowed.
+func (g *grants) allows(r reach) bool { return g.all || g.covered(r) }
 
 func (g *grants) covered(r reach) bool {
 	switch r.covers {

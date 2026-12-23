@@ -184,7 +184,10 @@ func footerLine(v View) line {
 	if c.Effort != "" {
 		effort = "effort " + oneLine(c.Effort)
 	}
-	said := slices.DeleteFunc([]string{who, effort, contextWords(c.Context, missed), spentWords(c.Usage, missed)},
+	// the context is asked for when a turn ends or the conversation is compacted:
+	// before that, its absence says nothing
+	asked := c.Context != nil || !c.Turn.Running && c.Turn.Result != ""
+	said := slices.DeleteFunc([]string{who, effort, contextWords(c.Context, missed && asked), spentWords(c.Usage, missed)},
 		func(s string) bool { return s == "" })
 	var l line
 	if len(said) > 0 {
