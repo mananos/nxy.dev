@@ -24,9 +24,10 @@ const (
 	maxBranches = 200
 )
 
-// realPath compares paths by their real location: symlinks resolved, slashes, no trailing slash, and
+// FolderKey is the real location of a folder as a key to compare it by, without going up to its git
+// root: symlinks resolved, slashes, no trailing slash, and
 // lower case on Windows.
-func realPath(p string) string {
+func FolderKey(p string) string {
 	r := p
 	if e, err := filepath.EvalSymlinks(NativePath(p)); err == nil {
 		r = e
@@ -39,7 +40,7 @@ func realPath(p string) string {
 }
 
 // SamePath reports whether a and b are the same location.
-func SamePath(a, b string) bool { return realPath(a) == realPath(b) }
+func SamePath(a, b string) bool { return FolderKey(a) == FolderKey(b) }
 
 // gitRetry runs git and retries a few times when it fails with "Permission denied" (Windows holds a
 // directory open for a moment after a process that used it exits).

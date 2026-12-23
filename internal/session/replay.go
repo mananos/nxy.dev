@@ -15,6 +15,7 @@ type Replayed struct {
 	Header  Header
 	Chat    chat.Chat // as recorded; see Closing
 	Last    int       // number of the last record
+	Records []Record  // the ones that could be read, in order
 	Skipped int       // lines that could not be read
 	// Size is the bytes of the whole lines. What follows is a last line that was
 	// cut, and has to go before appending.
@@ -41,6 +42,7 @@ func Replay(data []byte) (Replayed, error) {
 			continue
 		}
 		out.Last = max(out.Last, r.N)
+		out.Records = append(out.Records, r)
 		if r.Event != nil {
 			out.Chat.Apply(*r.Event)
 		}

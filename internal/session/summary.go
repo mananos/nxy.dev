@@ -23,6 +23,13 @@ type Summary struct {
 	Updated time.Time   `json:"updated"` // last event
 }
 
+// Entry is a session in a list.
+type Entry struct {
+	Header  Header // only the ID if Err is not nil
+	Summary Summary
+	Err     error // it cannot be read: damaged, or of a newer version
+}
+
 // NewSummary is the summary of a session with no records.
 func NewSummary(h Header) Summary { return Summary{Updated: h.Created} }
 

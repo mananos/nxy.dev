@@ -18,6 +18,8 @@ import (
 const (
 	fakeVar    = "NXY_FAKE_PI"
 	fakeLogVar = "NXY_FAKE_PI_LOG"
+	// fakeSessionVar names the session file the fake reports for a new one.
+	fakeSessionVar = "NXY_FAKE_PI_SESSION"
 )
 
 func TestMain(m *testing.M) {
@@ -76,6 +78,9 @@ func userMessage(text string) string {
 func fakePi() {
 	fakeLog(fakeEntry{Argv: os.Args[1:]})
 	sessionFile := "/sesiones/uno.jsonl"
+	if f := os.Getenv(fakeSessionVar); f != "" {
+		sessionFile = f
+	}
 	for i, a := range os.Args {
 		if a == "--session" && i+1 < len(os.Args) {
 			sessionFile = os.Args[i+1]

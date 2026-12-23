@@ -1,0 +1,49 @@
+package conversation
+
+import (
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+)
+
+// Engine is a conversation going on with a model.
+type Engine interface {
+	// Events is what happens in it. It is closed after Close.
+	Events() <-chan chat.Event
+	// Send gives it a message.
+	Send(text string) error
+	// Stop ends the running turn and returns what was waiting in the queue.
+	Stop() chat.Pending
+	// Answer replies to an open question.
+	Answer(id string, a chat.Answer) error
+	// Close ends the engine. It can be repeated.
+	Close() error
+}
+
+// Options is what an engine is launched with.
+type Options struct {
+	Dir     string // folder of the conversation
+	Model   string // empty leaves the engine's
+	Effort  string // thinking level; empty leaves the engine's
+	Session string // what the engine goes on by (chat.Event.Session); empty starts one
+}
+
+// Launch starts an engine.
+type Launch func(Options) (Engine, error)
+
+// Log is a saved session open for writing, which only this process has.
+type Log interface {
+	// Append saves an event and returns the record it became. A record with a
+	// number was written, even if there is an error too.
+	Append(e chat.Event) (session.Record, error)
+	// Close releases the session.
+	Close() error
+}
+
+// Store is where sessions are saved.
+type Store interface {
+	// Create starts the session of h and returns it open for writing.
+	Create(h session.Header) (Log, error)
+	// Open takes a saved session to go on writing it, closing what was left open
+	// in it, and returns what it holds. It fails if somebody else has it.
+	Open(dir, id string) (Log, session.Replayed, error)
+}
