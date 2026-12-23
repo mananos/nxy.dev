@@ -48,6 +48,7 @@ type engine struct {
 	results chan error    // what each Send returns, once the test says so
 	stops   chan struct{} // one per Stop call
 	stopped chan chat.Pending
+	answers chan answered
 	n       int
 }
 
@@ -73,6 +74,12 @@ type world struct {
 
 func start(t *testing.T) *world {
 	t.Helper()
+	return startGuarded(t, -1)
+}
+
+// startGuarded is a shell that takes keys for a question only after guard.
+func startGuarded(t *testing.T, guard time.Duration) *world {
+	t.Helper()
 	w := &world{
 		t:      t,
 		screen: &screen{input: make(chan []byte)},
@@ -82,12 +89,13 @@ func start(t *testing.T) *world {
 			results: make(chan error),
 			stops:   make(chan struct{}, 10),
 			stopped: make(chan chat.Pending),
+			answers: make(chan answered, 10),
 		},
 		done: make(chan error, 1),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go func() { w.done <- Run(ctx, Config{Screen: w.screen, Chat: w.engine, NoColor: true}) }()
+	go func() { w.done <- Run(ctx, Config{Screen: w.screen, Chat: w.engine, NoColor: true, Guard: guard}) }()
 	return w
 }
 

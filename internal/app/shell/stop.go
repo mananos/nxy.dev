@@ -25,6 +25,10 @@ func (s *shell) press(keys []input.Key) bool {
 		s.leaving = nil
 		if k.Kind == input.Esc {
 			s.stop()
+			s.nextQuestion() // the stop cancels them: none takes keys now
+			continue
+		}
+		if s.answerKey(k) {
 			continue
 		}
 		if text, ok := s.box.Handle(k); ok {

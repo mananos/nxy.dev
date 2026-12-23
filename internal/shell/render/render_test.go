@@ -248,6 +248,35 @@ informar · gasto sin informar`
 	})
 }
 
+func TestRenderAsk(t *testing.T) {
+	draw := func(ask chat.Ask, view AskView) string {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &ask})
+		view.ID = "q"
+		s := newScreen(t, 90, 200)
+		s.write((&Painter{}).Paint(View{Chat: c, Width: 90, Height: 200, Text: "borrador", Ask: &view}))
+		return s.text()
+	}
+	permission := func(tool, message string) string {
+		return draw(chat.Ask{Kind: chat.AskPermission, Title: tool, Message: message}, AskView{})
+	}
+
+	mustContain(t, permission("write", `{"path":"a.go","content":"uno\n\u001b[2Jdos\ntres"}`),
+		"Permiso para write", "a.go", "uno\n", "dos\n", "tres", "todas las ediciones", "> borrador")
+	mustContain(t, permission("edit", `{"path":"a.go","edits":[{"oldText":"viejo","newText":"nuevo"}]}`),
+		"a.go", "viejo", "nuevo", "todas las ediciones")
+	mustContain(t, permission("bash", "rm x\nrm y"), "rm x\n", "rm y", "sólo este comando")
+	mustContain(t, permission("otra", `{"n":12345678901234567}`), "12345678901234567", "sólo esta herramienta con esta misma entrada")
+
+	got := draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, AskView{Selected: 2})
+	mustContain(t, got, "1. alfa", "2. beta", "Elegida: 2. beta")
+	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Reason: true, Text: "porque no", Cursor: 9})
+	mustContain(t, got, "Motivo", "> porque no")
+	if strings.Contains(got, "borrador") {
+		t.Errorf("the box shows while the reason is written:\n%s", got)
+	}
+}
+
 func TestPainter(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var c chat.Chat

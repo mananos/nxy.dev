@@ -108,13 +108,26 @@ func fakeShellPi() {
 	model := map[string]any{"provider": "falso", "id": "uno", "name": "Uno", "contextWindow": 1000}
 	queued := []string{}
 	running := false
+	asked := 0
 	in := json.NewDecoder(os.Stdin)
 	for {
-		var c struct{ ID, Type, Message string }
+		var c struct{ ID, Type, Message, Value string }
 		if in.Decode(&c) != nil {
 			return
 		}
 		switch c.Type {
+		case "extension_ui_response":
+			var verdict struct {
+				Allow  bool
+				Reason string
+			}
+			_ = json.Unmarshal([]byte(c.Value), &verdict) // cancelled: it is a no
+			said := "si"
+			if !verdict.Allow {
+				said = "no:" + verdict.Reason
+			}
+			answer(fmt.Sprintf("fin%d:%s", asked, said))
+			say(map[string]any{"type": "agent_settled", "aborted": false})
 		case "get_commands":
 			respond(c.ID, map[string]any{"commands": []any{map[string]string{"name": "nxy-permisos", "source": "extension"}}})
 		case "get_state":
@@ -146,6 +159,14 @@ func fakeShellPi() {
 				respond(c.ID, map[string]any{"disposition": "started"})
 				say(map[string]any{"type": "agent_start"})
 				user(c.Message)
+				// "corre:x" asks permission for the command x, as the extension does
+				if command, ok := strings.CutPrefix(c.Message, "corre:"); ok {
+					asked++
+					call, _ := json.Marshal(map[string]any{"id": "t", "tool": "bash", "input": map[string]string{"command": command}})
+					say(map[string]any{"type": "extension_ui_request", "id": fmt.Sprintf("q%d", asked), "method": "input",
+						"title": "nxy:permiso", "placeholder": string(call)})
+					continue
+				}
 				if c.Message == "largo" {
 					answer("trabajando")
 					running = true

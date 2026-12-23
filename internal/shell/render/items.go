@@ -133,53 +133,6 @@ func summary(input json.RawMessage) string {
 	return out
 }
 
-// questionLines shows the whole of what is asked: nothing is allowed unseen.
-func questionLines(it chat.Item, brief bool) []line {
-	q := it.Question
-	if q == nil {
-		return nil
-	}
-	title := oneLine(q.Title)
-	if q.Kind == chat.AskPermission {
-		title = "Permiso para " + title
-	}
-	out := []line{text(title, attention)}
-	if !brief {
-		for _, l := range lines(q.Message) {
-			out = append(out, line{spans: []span{{"  " + l, plain}}, hang: 2})
-		}
-		for n, o := range q.Options {
-			out = append(out, line{spans: []span{{fmt.Sprintf("  %d. %s", n+1, oneLine(o)), plain}}, hang: 5})
-		}
-		if q.Placeholder != "" && it.Open {
-			out = append(out, text("  "+oneLine(q.Placeholder), dim))
-		}
-	}
-	if answer := answered(it); answer != "" {
-		out = append(out, line{spans: []span{{"  → " + answer, dim}}, hang: 4})
-	}
-	return out
-}
-
-func answered(it chat.Item) string {
-	a := it.Answer
-	switch {
-	case it.Cancelled || a != nil && a.Cancelled:
-		return "cancelada"
-	case a == nil:
-		return ""
-	case a.Confirmed == nil:
-		return oneLine(a.Value)
-	case *a.Confirmed && a.Always:
-		return "sí en esta charla"
-	case *a.Confirmed:
-		return "sí"
-	case a.Value != "":
-		return "no: " + oneLine(a.Value)
-	}
-	return "no"
-}
-
 var troubles = map[chat.Trouble]string{
 	chat.TroubleLimit:   "Límite de uso",
 	chat.TroubleLogin:   "Login: faltan las credenciales, están mal o vencieron",

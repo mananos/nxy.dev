@@ -30,6 +30,8 @@ type Chat interface {
 	Follow(ctx context.Context, from int) <-chan session.Record
 	// Send gives the engine a message. It may take long.
 	Send(text string) error
+	// Answer replies to an open question. It may take long.
+	Answer(id string, a chat.Answer) error
 	// Stop ends the running turn and returns what was waiting in the queue. It
 	// may take long.
 	Stop() chat.Pending

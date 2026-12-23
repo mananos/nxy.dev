@@ -23,6 +23,9 @@ type Config struct {
 	Chat    Chat
 	NoAsk   bool // tools run without asking
 	NoColor bool // NO_COLOR was asked for
+	// Guard is how long a new question does not take keys; 0 for the usual
+	// time, less for none.
+	Guard time.Duration
 }
 
 // message is one given to Send, which has not returned yet.
@@ -44,6 +47,11 @@ type shell struct {
 
 	cols, rows int
 
+	ask      *asking         // the question that takes the keys, if any
+	answered map[string]bool // questions answered here
+	refused  chan error      // an Answer that failed
+	gone     <-chan struct{} // closed once Run returns
+
 	// the messages go one at a time, so that they arrive in order
 	waiting []string
 	sending *message
@@ -64,7 +72,11 @@ type shell struct {
 func Run(ctx context.Context, c Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1)}
+	if c.Guard == 0 {
+		c.Guard = askGuard
+	}
+	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1),
+		refused: make(chan error), gone: ctx.Done()}
 	s.painter.NoColor = c.NoColor
 	snapshot, last := c.Chat.Snapshot()
 	s.chat = snapshot
@@ -74,6 +86,7 @@ func Run(ctx context.Context, c Config) error {
 	var escape <-chan time.Time // the end of the wait for the rest of a key
 
 	s.measure()
+	s.nextQuestion()
 	if err := s.paint(); err != nil {
 		return err
 	}
@@ -102,9 +115,14 @@ func Run(ctx context.Context, c Config) error {
 			}
 			if r.Event != nil {
 				s.chat.Apply(*r.Event)
+				if r.Event.Type == chat.Question {
+					s.reasked(r.Event.ID)
+				}
 			}
 		case err := <-s.sent:
 			s.delivered(err)
+		case err := <-s.refused:
+			s.hint = failure(err)
 		case queued := <-s.stops:
 			s.stopped = &queued
 		case <-s.leaving:
@@ -115,6 +133,7 @@ func Run(ctx context.Context, c Config) error {
 			}
 		}
 		s.settle()
+		s.nextQuestion()
 		s.dispatch()
 		if err := s.paint(); err != nil {
 			return err
@@ -192,7 +211,7 @@ func (s *shell) view() render.View {
 	}
 	return render.View{
 		Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
-		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint,
+		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(),
 	}
 }
 

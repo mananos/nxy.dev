@@ -89,6 +89,37 @@ func (w *shellWorld) saved() int {
 	return len(files)
 }
 
+func TestShellAsk(t *testing.T) {
+	w := newShellWorld(t)
+	w.open()
+	// turn runs a command of the fake Pi and, if it asks, types the answer
+	turn := func(command string, keys ...string) {
+		t.Helper()
+		w.send("corre:" + command + "\r")
+		if len(keys) == 0 {
+			return
+		}
+		w.expect("comando") // what a yes in this chat covers
+		time.Sleep(time.Second)
+		w.send(keys[0])
+		for _, more := range keys[1:] {
+			w.expect("Motivo")
+			w.send(more)
+		}
+	}
+	turn("uno", "3\r", "peligroso\r")
+	w.expect("fin1:no:peligroso")
+	turn("uno", "1\r")
+	w.expect("fin2:si")
+	turn("uno", "2\r") // the yes of before was only for that time
+	w.expect("fin3:si")
+	turn("uno") // no question
+	w.expect("fin4:si")
+	turn("dos", "1\r")
+	w.expect("fin5:si")
+	w.quit()
+}
+
 func TestShell(t *testing.T) {
 	t.Run("message, answer and exit", func(t *testing.T) {
 		w := newShellWorld(t)

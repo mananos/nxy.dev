@@ -18,6 +18,7 @@ type View struct {
 	Height int    // rows of the terminal
 	NoAsk  bool   // tools run without asking
 	Hint   string // a line of whoever runs the shell, above the box
+	Ask    *AskView
 }
 
 // bottom is what goes below the conversation, never more than a row short of the
@@ -36,11 +37,15 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol int) {
 	}
 
 	above := []row{{}}
-	for _, l := range statusLines(v) {
+	for _, l := range append(statusLines(v), askLines(v)...) {
 		above = append(above, wrap(l, v.Width, noColor)...)
 	}
 
-	box, at, col := boxRows(v.Text, v.Cursor, v.Width, noColor)
+	typed, cursor := v.Text, v.Cursor
+	if writing(v) {
+		typed, cursor = v.Ask.Text, v.Ask.Cursor
+	}
+	box, at, col := boxRows(typed, cursor, v.Width, noColor)
 	// a box taller than its room shows the rows around the cursor
 	if most := max(room-len(foot)-len(above), min(room-len(foot), 3)); len(box) > most {
 		from := min(max(at-most+1, 0), len(box)-most)
