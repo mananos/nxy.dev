@@ -100,17 +100,21 @@ func (s *Session) permission(r uiRequest) {
 	var p permissionRequest
 	// one that cannot be read is asked about, and is never already allowed
 	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
+	covers := reach{covers: chat.CoversOnce}
+	if read {
+		covers = s.grants.reach(p.Tool, p.Input)
+	}
 	// not during a stop: the question is cancelled and the tool does not run
-	if read && s.stopping == nil && s.grants.allows(p.Tool, p.Input) {
+	if read && s.stopping == nil && (s.grants.all || s.grants.covered(covers)) {
 		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Value: encodeVerdict(verdict{Allow: true})})
 		return
 	}
-	q := &question{id: r.ID, kind: chat.AskPermission, tool: p.Tool, input: p.Input}
+	q := &question{id: r.ID, kind: chat.AskPermission, reach: covers}
 	message := string(p.Input)
 	if command, ok := commandOf(p.Tool, p.Input); ok {
 		message = command
 	}
-	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message})
+	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file})
 }
 
 func encodeVerdict(v verdict) *string {

@@ -41,9 +41,9 @@ type question struct {
 	id    string
 	kind  chat.AskKind
 	timer *time.Timer // nil if Pi waits forever
-	// of a permission
-	tool  string
-	input json.RawMessage
+	// of a permission: what a yes for the whole Session covers, as it was when
+	// asked
+	reach reach
 }
 
 type answerRequest struct {
@@ -138,13 +138,14 @@ func (s *Session) reply(q *question, a chat.Answer) {
 	case q.kind == chat.AskPermission:
 		yes := a.Confirmed != nil && *a.Confirmed
 		reason := a.Value
+		always := yes && a.Always && q.reach.covers != chat.CoversOnce
 		if yes {
 			reason = ""
-			if a.Always {
-				s.grants.add(q.tool, q.input)
-			}
 		}
-		a = chat.Answer{Confirmed: &yes, Always: yes && a.Always, Value: reason}
+		if always {
+			s.grants.add(q.reach)
+		}
+		a = chat.Answer{Confirmed: &yes, Always: always, Value: reason}
 		r.Value = encodeVerdict(verdict{Allow: yes, Reason: reason})
 	default:
 		a = chat.Answer{Value: a.Value}

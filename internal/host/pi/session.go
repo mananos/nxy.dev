@@ -195,7 +195,7 @@ func Open(o Options) (*Session, error) {
 		o.extension = extensionSource
 	}
 	s := &Session{
-		grants:  grants{all: o.NoAsk},
+		grants:  grants{all: o.NoAsk, dir: o.Dir},
 		sends:   make(chan sendRequest),
 		stops:   make(chan chan chat.Pending),
 		records: make(chan incoming, 64),

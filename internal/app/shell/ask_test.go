@@ -23,7 +23,11 @@ func question(id string, ask chat.Ask) chat.Event {
 }
 
 func permission(id, tool, message string) chat.Event {
-	return question(id, chat.Ask{Kind: chat.AskPermission, Title: tool, Message: message, Tool: "t" + id})
+	covers := chat.CoversCommand
+	if tool == "edit" {
+		covers = chat.CoversProject
+	}
+	return question(id, chat.Ask{Kind: chat.AskPermission, Title: tool, Message: message, Tool: "t" + id, Covers: covers})
 }
 
 // answers expects an answer to id and reports it back, as the engine does.

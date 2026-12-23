@@ -102,7 +102,7 @@ func TestPermissions(t *testing.T) {
 		c.answerAsk("bash", ls, chat.Answer{Confirmed: &yes})
 		id := c.lastQuestion()
 		it := c.question(id)
-		want := chat.Ask{Kind: chat.AskPermission, Tool: "llamada-1", Title: "bash", Message: "ls"}
+		want := chat.Ask{Kind: chat.AskPermission, Tool: "llamada-1", Title: "bash", Message: "ls", Covers: chat.CoversCommand}
 		if !reflect.DeepEqual(*it.Question, want) {
 			t.Errorf("question = %+v", *it.Question)
 		}
@@ -126,6 +126,43 @@ func TestPermissions(t *testing.T) {
 		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed, `{"allow":false}`, allowed, allowed}) {
 			t.Errorf("verdicts = %q", got)
 		}
+	})
+
+	t.Run("the question says what a yes for the chat covers", func(t *testing.T) {
+		c := open(t, Options{})
+		dir, err := realFile(c.s.opts.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := realFile(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(out, "fuera.go")
+		input := string(pathInput(outside))
+		// asked answers the question and reports what it said it covers
+		asked := func(tool, input string, covers chat.Covers, file string) {
+			t.Helper()
+			c.answerAsk(tool, input, chat.Answer{Confirmed: &yes, Always: true})
+			q := c.question(c.lastQuestion()).Question
+			if q.Covers != covers || q.File != file {
+				t.Errorf("%s %s: covers %q, file %q, want %q, %q", tool, input, q.Covers, q.File, covers, file)
+			}
+		}
+		asked("edit", `{"path":"a"}`, chat.CoversProject, filepath.Join(dir, "a"))
+		c.free("write", `{"path":"sub/b"}`)
+		// a yes inside does not cover what is outside
+		asked("edit", input, chat.CoversFile, outside)
+		c.free("write", input)
+		asked("write", string(pathInput(filepath.Join(out, "otro.go"))), chat.CoversFile, filepath.Join(out, "otro.go"))
+		asked("bash", ls, chat.CoversCommand, "")
+		asked("web", `{}`, chat.CoversCall, "")
+		// without a path a yes for the chat is only a yes
+		asked("edit", `{}`, chat.CoversOnce, "")
+		if a := c.question(c.lastQuestion()).Answer; a.Always {
+			t.Errorf("answer = %+v", a)
+		}
+		asked("edit", `{}`, chat.CoversOnce, "")
 	})
 
 	t.Run("yes in this chat lasts when Pi is launched again", func(t *testing.T) {

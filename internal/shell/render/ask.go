@@ -29,20 +29,26 @@ func Choices(q chat.Ask) []string {
 	case chat.AskConfirm:
 		return []string{"sí", "no"}
 	case chat.AskPermission:
-		return []string{"sí", "sí, en esta charla: " + covers(q.Title), "no, y decir por qué"}
+		return []string{"sí", forTheChat(q), "no, y decir por qué"}
 	}
 	return nil
 }
 
-// covers is what a yes for the whole chat allows without asking again.
-func covers(tool string) string {
-	switch tool {
-	case "edit", "write":
-		return "todas las ediciones"
-	case "bash":
-		return "sólo este comando"
+// forTheChat is the yes for the whole chat, saying what it allows without
+// asking again.
+func forTheChat(q chat.Ask) string {
+	const lead = "sí, en esta charla: "
+	switch q.Covers {
+	case chat.CoversProject:
+		return lead + "todas las ediciones en esta carpeta"
+	case chat.CoversFile:
+		return lead + "sólo este archivo, " + visible(q.File)
+	case chat.CoversCommand:
+		return lead + "sólo este comando"
+	case chat.CoversCall:
+		return lead + "sólo esta herramienta con esta misma entrada"
 	}
-	return "sólo esta herramienta con esta misma entrada"
+	return "sí, sólo esta vez: no se puede saber qué abarcaría"
 }
 
 // asked is the open question of the view.

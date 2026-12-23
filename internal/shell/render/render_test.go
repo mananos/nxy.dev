@@ -257,9 +257,32 @@ func TestRenderAsk(t *testing.T) {
 		s.write((&Painter{}).Paint(View{Chat: c, Width: 90, Height: 200, Text: "borrador", Ask: &view}))
 		return s.text()
 	}
+	covers := map[string]chat.Covers{"edit": chat.CoversProject, "write": chat.CoversProject, "bash": chat.CoversCommand, "otra": chat.CoversCall}
 	permission := func(tool, message string) string {
-		return draw(chat.Ask{Kind: chat.AskPermission, Title: tool, Message: message}, AskView{})
+		return draw(chat.Ask{Kind: chat.AskPermission, Title: tool, Message: message, Covers: covers[tool]}, AskView{})
 	}
+
+	mustContain(t, permission("write", `{"path":"a.go"}`), "todas las ediciones en esta carpeta")
+	// what is covered goes by the question, not by the name of the tool
+	got := draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversOnce}, AskView{})
+	mustContain(t, got, "sólo esta vez")
+	if strings.Contains(got, "todas las ediciones") || strings.Contains(got, "en esta charla: ") {
+		t.Errorf("offers what cannot be given:\n%s", got)
+	}
+
+	// the file outside the folder is shown whole, however narrow the screen
+	file := "/carpeta/" + strings.Repeat("muy-larga/", 12) + "final.go"
+	var narrow chat.Chat
+	apply(&narrow, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{
+		Kind: chat.AskPermission, Title: "edit", Message: `{"path":"enlace"}`, Covers: chat.CoversFile, File: file,
+	}})
+	s := newScreen(t, 30, 200)
+	s.write((&Painter{}).Paint(View{Chat: narrow, Width: 30, Height: 200, Ask: &AskView{ID: "q"}}))
+	mustContain(t, strings.NewReplacer("\n", "", " ", "").Replace(s.text()), "sóloestearchivo,"+file)
+
+	// nor does its name give the terminal orders or hide part of it
+	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversFile, File: "/a\x1b]oculto\a.go"}, AskView{})
+	mustContain(t, got, "oculto", ".go")
 
 	mustContain(t, permission("write", `{"path":"a.go","content":"uno\n\u001b[2Jdos\ntres"}`),
 		"Permiso para write", "a.go", "uno\n", "dos\n", "tres", "todas las ediciones", "> borrador")
@@ -278,7 +301,7 @@ func TestRenderAsk(t *testing.T) {
 		mustContain(t, permission("write", string(input)), "rm -rf ~", `echo \`)
 	}
 
-	got := draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, AskView{Selected: 2})
+	got = draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, AskView{Selected: 2})
 	mustContain(t, got, "1. alfa", "2. beta", "Elegida: 2. beta")
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Reason: true, Text: "porque no", Cursor: 9})
 	mustContain(t, got, "Motivo", "> porque no")

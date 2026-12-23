@@ -132,7 +132,23 @@ type Ask struct {
 	// Tool is the ID of the tool call a permission is asked for; Title is then
 	// the name of the tool and Message what it is going to do.
 	Tool string `json:"tool,omitempty"`
+	// Covers is what a yes for the whole conversation to a permission allows,
+	// and File the whole path of the file an edit is going to change.
+	Covers Covers `json:"covers,omitempty"`
+	File   string `json:"file,omitempty"`
 }
+
+// Covers is how far a yes for the whole conversation reaches.
+type Covers string
+
+// What a yes for the whole conversation can cover.
+const (
+	CoversProject Covers = "project" // every edit in the folder of the conversation
+	CoversFile    Covers = "file"    // only the edits of File, out of that folder
+	CoversCommand Covers = "command" // only the same command
+	CoversCall    Covers = "call"    // only the same tool with the same input
+	CoversOnce    Covers = "once"    // nothing: it cannot be told what would be allowed
+)
 
 // Answer is the reply to a question.
 type Answer struct {
