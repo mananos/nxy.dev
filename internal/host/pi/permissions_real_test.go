@@ -94,8 +94,8 @@ func TestPiPermissions(t *testing.T) {
 	})
 
 	t.Run("los archivos con claves no se leen", func(t *testing.T) {
-		// Pi has grep off unless asked for
-		c, dir := start(t, nil, "--tools", "read,grep")
+		// without --tools, as the shell opens it
+		c, dir := start(t, nil)
 		for name, content := range map[string]string{
 			".env": "CLAVE=ZAFIRO\n", ".env.example": "CLAVE=PLANTILLA\n", "a.txt": "CLAVE=VISIBLE\n",
 		} {

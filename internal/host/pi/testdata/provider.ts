@@ -1,12 +1,24 @@
 // Only for the tests: a provider without an account that calls no model. A
 // message "<tool> <json>" asks for that tool, and the result of a tool, or the
 // reason it was blocked, is said back; "carpeta" says the folder of Claude that
-// is set. It is registered also under the name of the bridge.
+// is set, and "herramientas" the names of the tools declared to the model. It is
+// registered also under the name of the bridge.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const textOf = (content: any): string =>
 	typeof content === "string" ? content : content.map((part: any) => part.text ?? "").join("");
+
+// The system messages say which tools are added and removed, in order.
+function declared(messages: any[]): string {
+	const names = new Set<string>();
+	for (const message of messages) {
+		if (message.role !== "system") continue;
+		for (const tool of message.toolsRemoved ?? []) names.delete(tool.name);
+		for (const tool of message.toolsAdded ?? []) names.add(tool.name);
+	}
+	return [...names].sort().join(",");
+}
 
 function stream(model: any, context: any) {
 	const events = createAssistantMessageEventStream();
@@ -30,11 +42,14 @@ function stream(model: any, context: any) {
 	queueMicrotask(() => {
 		const last = context.messages.filter((m: any) => m.role !== "system").at(-1);
 		events.push({ type: "start", partial: output });
-		const folder = textOf(last.content) === "carpeta";
-		if (last.role === "toolResult" || folder) {
-			const text = folder
-				? `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`
-				: "resultado: " + textOf(last.content);
+		let reply = "";
+		if (last.role !== "toolResult") {
+			const asked = textOf(last.content);
+			if (asked === "carpeta") reply = `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`;
+			if (asked === "herramientas") reply = `herramientas: ${declared(context.messages)}.`;
+		}
+		if (last.role === "toolResult" || reply) {
+			const text = reply || "resultado: " + textOf(last.content);
 			output.content.push({ type: "text", text });
 			events.push({ type: "text_start", contentIndex: 0, partial: output });
 			events.push({ type: "text_delta", contentIndex: 0, delta: text, partial: output });
