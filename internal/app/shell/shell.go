@@ -23,6 +23,7 @@ type Config struct {
 	Chat    Chat
 	NoAsk   bool // tools run without asking
 	NoColor bool // NO_COLOR was asked for
+	Choose  bool // the list of models opens at the start
 	// Guard is how long a new question does not take keys; 0 for the usual
 	// time, less for none.
 	Guard time.Duration
@@ -63,6 +64,12 @@ type shell struct {
 	stopped  *chat.Pending     // the same, once taken
 
 	leaving <-chan time.Time // not nil after a first Ctrl+C, while it counts
+
+	menu      *picker       // the list that takes the keys, if any
+	changes   chan change   // what came of the requests about the model
+	requested chan struct{} // closed once the last of those requests ends
+	changing  int           // changes of model or level not made yet
+	offers    chan offered  // the commands of the engine
 }
 
 // Run shows the conversation and takes what is typed until the person leaves,
@@ -76,7 +83,7 @@ func Run(ctx context.Context, c Config) error {
 		c.Guard = askGuard
 	}
 	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1),
-		refused: make(chan error), gone: ctx.Done()}
+		refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), gone: ctx.Done()}
 	s.painter.NoColor = c.NoColor
 	snapshot, last := c.Chat.Snapshot()
 	s.chat = snapshot
@@ -87,6 +94,9 @@ func Run(ctx context.Context, c Config) error {
 
 	s.measure()
 	s.nextQuestion()
+	if c.Choose {
+		s.models("")
+	}
 	if err := s.paint(); err != nil {
 		return err
 	}
@@ -121,6 +131,10 @@ func Run(ctx context.Context, c Config) error {
 			}
 		case err := <-s.sent:
 			s.delivered(err)
+		case o := <-s.offers:
+			s.checked(o)
+		case c := <-s.changes:
+			s.changed(c)
 		case err := <-s.refused:
 			s.hint = failure(err)
 		case queued := <-s.stops:
@@ -143,11 +157,18 @@ func Run(ctx context.Context, c Config) error {
 
 // dispatch gives the engine the next message, if none is on its way.
 func (s *shell) dispatch() {
-	if s.stopping || s.sending != nil || len(s.waiting) == 0 {
+	if s.stopping || s.sending != nil || s.changing > 0 || len(s.waiting) == 0 {
 		return
 	}
 	m := &message{text: s.waiting[0], items: len(s.chat.Items)}
 	s.waiting, s.sending = s.waiting[1:], m
+	if _, ok := unsure(m.text); ok {
+		go func() {
+			names, err := s.Chat.Commands()
+			s.offers <- offered{names, err}
+		}()
+		return
+	}
 	go func() { s.sent <- s.Chat.Send(m.text) }()
 }
 
@@ -162,8 +183,7 @@ func (s *shell) delivered(err error) {
 		s.held = append([]string{m.text}, s.held...)
 	default:
 		s.hint = failure(err)
-		s.box.Restore(append([]string{m.text}, s.waiting...))
-		s.waiting = nil
+		s.restore(m.text)
 	}
 }
 
@@ -211,7 +231,7 @@ func (s *shell) view() render.View {
 	}
 	return render.View{
 		Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
-		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(),
+		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(), Menu: s.menuView(),
 	}
 }
 

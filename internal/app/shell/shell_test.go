@@ -65,6 +65,12 @@ func (e *engine) Stop() chat.Pending {
 	return <-e.stopped
 }
 
+func (e *engine) Models() ([]chat.ModelInfo, error) { return nil, nil }
+func (e *engine) SetModel(string, string) error     { return nil }
+func (e *engine) Efforts() ([]string, error)        { return nil, nil }
+func (e *engine) SetEffort(string) error            { return nil }
+func (e *engine) Commands() ([]string, error)       { return nil, nil }
+
 type world struct {
 	t      *testing.T
 	screen *screen

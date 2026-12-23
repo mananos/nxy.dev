@@ -75,6 +75,19 @@ func (s *Session) SetEffort(level string) error {
 	return err
 }
 
+// Commands names the commands Pi takes in a message: those of extensions,
+// prompts and skills, without the one of the permissions of nxy.
+func (s *Session) Commands() ([]string, error) {
+	r, err := s.call(command{Type: "get_commands"})
+	var out []string
+	for _, c := range r.Data.Commands {
+		if c.Name != permissionsCommand {
+			out = append(out, c.Name)
+		}
+	}
+	return out, err
+}
+
 // Ready waits until the process is prepared to take messages, and says why it is
 // not if it failed. It launches nothing.
 func (s *Session) Ready() error {
@@ -138,6 +151,9 @@ func (s *Session) answered(c *call, r envelope) {
 		s.opts.Model = c.cmd.Provider + "/" + c.cmd.ModelID
 		if s.missing != nil { // nothing of the state was reported: ask for it whole
 			s.missing = nil
+			if s.opts.Effort != "" { // it was not set on a model that was not to be used
+				s.write(command{Type: "set_thinking_level", Level: s.opts.Effort})
+			}
 			s.proc.state = s.write(command{Type: "get_state"})
 		} else {
 			s.emit(chat.Event{Type: chat.Model, Model: s.opts.Model})

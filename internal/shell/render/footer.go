@@ -19,6 +19,7 @@ type View struct {
 	NoAsk  bool   // tools run without asking
 	Hint   string // a line of whoever runs the shell, above the box
 	Ask    *AskView
+	Menu   *Menu // nil if there is none
 }
 
 // bottom is what goes below the conversation, never more than a row short of the
@@ -39,6 +40,14 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol int) {
 	above := []row{{}}
 	for _, l := range append(statusLines(v), askLines(v)...) {
 		above = append(above, wrap(l, v.Width, noColor)...)
+	}
+
+	if v.Menu != nil {
+		menu, col := menuRows(*v.Menu, v.Width, max(room-len(foot)-len(above), min(room-len(foot), 4)), noColor)
+		if over := len(above) + len(menu) + len(foot) - room; over > 0 {
+			above = above[min(over, len(above)):]
+		}
+		return append(append(above, menu...), foot...), len(above), col
 	}
 
 	typed, cursor := v.Text, v.Cursor

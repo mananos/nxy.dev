@@ -24,17 +24,19 @@ func (s *shell) press(keys []input.Key) bool {
 		}
 		s.leaving = nil
 		if k.Kind == input.Esc {
+			if s.menuView() != nil {
+				s.menu = nil // closing a list does not stop the turn
+				continue
+			}
 			s.stop()
 			s.nextQuestion() // the stop cancels them: none takes keys now
 			continue
 		}
-		if s.answerKey(k) {
+		if s.answerKey(k) || s.menuKey(k) {
 			continue
 		}
 		if text, ok := s.box.Handle(k); ok {
-			s.hint = ""
-			s.waiting = append(s.waiting, text)
-			s.dispatch()
+			s.submit(text)
 		}
 	}
 	return false

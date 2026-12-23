@@ -23,6 +23,8 @@ type Engine interface {
 	Efforts() ([]string, error)
 	// SetEffort changes the thinking level.
 	SetEffort(level string) error
+	// Commands names the commands the engine takes in a message.
+	Commands() ([]string, error)
 	// Close ends the engine. It can be repeated.
 	Close() error
 }

@@ -35,4 +35,14 @@ type Chat interface {
 	// Stop ends the running turn and returns what was waiting in the queue. It
 	// may take long.
 	Stop() chat.Pending
+	// Models lists the models configured. It may take long, like the rest.
+	Models() ([]chat.ModelInfo, error)
+	// SetModel changes the model, also in the middle of a turn.
+	SetModel(provider, id string) error
+	// Efforts lists the thinking levels of the model in use.
+	Efforts() ([]string, error)
+	// SetEffort changes the thinking level.
+	SetEffort(level string) error
+	// Commands names the commands the engine takes in a message, without the /.
+	Commands() ([]string, error)
 }

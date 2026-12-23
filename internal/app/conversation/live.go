@@ -195,6 +195,14 @@ func (l *Live) SetEffort(level string) error {
 	return l.engine.SetEffort(level)
 }
 
+// Commands names the commands the engine takes in a message.
+func (l *Live) Commands() ([]string, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Commands()
+}
+
 // Snapshot is the conversation as saved, and the number of the last record in
 // it, to Follow from.
 func (l *Live) Snapshot() (chat.Chat, int) {

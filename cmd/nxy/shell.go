@@ -30,14 +30,16 @@ func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("shell", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	noAsk := flags.Bool("no-ask", false, "las herramientas corren sin pedir permiso")
+	model := flags.String("model", "", "proveedor/modelo con el que abrir")
+	effort := flags.String("effort", "", "nivel de razonamiento con el que abrir")
 	if err := flags.Parse(args); err != nil {
 		return 1
 	}
 	if flags.NArg() > 0 {
-		fmt.Fprintln(stderr, "uso: nxy shell [--no-ask]")
+		fmt.Fprintln(stderr, "uso: nxy shell [--model proveedor/modelo] [--effort nivel] [--no-ask]")
 		return 1
 	}
-	if err := converse(stdout, *noAsk); err != nil {
+	if err := converse(stdout, shellFlags{*model, *effort, *noAsk}); err != nil {
 		if errors.Is(err, terminal.ErrNotTerminal) {
 			err = errors.New("hace falta una terminal: ni la entrada ni la salida pueden ser una tubería o un archivo")
 		}
@@ -47,8 +49,14 @@ func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// shellFlags is what the shell was opened with.
+type shellFlags struct {
+	model, effort string // empty leaves Pi's
+	noAsk         bool
+}
+
 // converse holds a new conversation until the person leaves it.
-func converse(stdout io.Writer, noAsk bool) error {
+func converse(stdout io.Writer, f shellFlags) error {
 	out, ok := stdout.(*os.File)
 	if !ok {
 		return terminal.ErrNotTerminal
@@ -66,15 +74,19 @@ func converse(stdout io.Writer, noAsk bool) error {
 	}
 	store := sessions.New(filepath.Join(user, "sessions"))
 	id := sessionID()
+	var missing bool // the model asked for cannot be used: another one is chosen
 	live, err := conversation.Start(conversation.Config{
 		Store:  sessionDisk{store},
 		Header: session.Header{ID: id, Dir: dir, Engine: "pi"},
-		Launch: launchPi(noAsk),
+		Launch: launchPi(f.noAsk, &missing),
+		Model:  f.model,
+		Effort: f.effort,
 	})
 	if err != nil {
 		return err
 	}
-	ran := showShell(out, live, noAsk) // the terminal is restored when it returns
+	// the terminal is restored when it returns
+	ran := showShell(out, live, shell.Config{NoAsk: f.noAsk, Choose: missing})
 	closed := live.Close()
 	// a conversation without messages is not left for the list
 	said, _ := live.Snapshot()
@@ -84,7 +96,7 @@ func converse(stdout io.Writer, noAsk bool) error {
 	return errors.Join(ran, closed)
 }
 
-func showShell(out *os.File, live *conversation.Live, noAsk bool) (err error) {
+func showShell(out *os.File, live *conversation.Live, config shell.Config) (err error) {
 	term, err := terminal.Open(os.Stdin, out)
 	if err != nil {
 		return err
@@ -93,18 +105,24 @@ func showShell(out *os.File, live *conversation.Live, noAsk bool) (err error) {
 	// in raw mode Ctrl+C is a key; these come from outside
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	return shell.Run(ctx, shell.Config{Screen: term, Chat: live, NoAsk: noAsk, NoColor: os.Getenv("NO_COLOR") != ""})
+	config.Screen, config.Chat, config.NoColor = term, live, os.Getenv("NO_COLOR") != ""
+	return shell.Run(ctx, config)
 }
 
 // launchPi starts Pi and sees that it can be talked to: with its permissions and
-// with some provider.
-func launchPi(noAsk bool) conversation.Launch {
+// with some provider. A model that cannot be used leaves it open, without taking
+// messages, and is told in missing.
+func launchPi(noAsk bool, missing *bool) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
 		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk})
 		if err != nil {
 			return nil, err
 		}
-		if err = s.Ready(); err == nil {
+		err = s.Ready()
+		if errors.Is(err, pi.ErrNoModel) {
+			*missing, err = true, nil
+		}
+		if err == nil {
 			err = s.Preflight()
 		}
 		if err != nil {

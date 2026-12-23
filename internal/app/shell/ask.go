@@ -38,6 +38,8 @@ func (s *shell) nextQuestion() {
 		}
 		if s.ask == nil || s.ask.id != it.ID {
 			s.ask = &asking{id: it.ID, q: *it.Question, since: time.Now()}
+			// whoever was writing in a list does not answer with it
+			s.menu = nil
 			if it.Question.Prefill != "" {
 				s.ask.box.Restore([]string{it.Question.Prefill})
 			}

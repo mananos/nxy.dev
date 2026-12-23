@@ -120,6 +120,27 @@ func TestShellAsk(t *testing.T) {
 	w.quit()
 }
 
+func TestShellModelFlag(t *testing.T) {
+	t.Run("a configured one opens straight", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open("--model", "falso/uno", "--effort", "off")
+		w.send("hola\r")
+		w.expect("eco:hola")
+		w.quit()
+	})
+
+	t.Run("one that is not configured opens the list", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open("--model", "falso/ninguno")
+		w.expect("Elegí el modelo")
+		w.expect("→ uno")
+		w.send("\r")
+		w.send("hola\r") // it waits for the change
+		w.expect("eco:hola")
+		w.quit()
+	})
+}
+
 func TestShell(t *testing.T) {
 	t.Run("message, answer and exit", func(t *testing.T) {
 		w := newShellWorld(t)
