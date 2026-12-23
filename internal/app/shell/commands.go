@@ -105,7 +105,7 @@ var helpText = []string{
 	"  /titulo nombre  le pone nombre a la charla",
 	"  /salir  sale",
 	"  /ayuda  esta explicación",
-	"  Los comandos de Pi se mandan como mensaje",
+	"  Los demás comandos del motor se mandan como mensaje",
 	"Al abrir: nxy shell [--model proveedor/modelo] [--effort nivel] [--no-ask]",
 	"  --continue sigue la última charla de la carpeta, --resume [id] la elige",
 }

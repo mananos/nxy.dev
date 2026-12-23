@@ -53,16 +53,7 @@ func writeExtension(source []byte) (string, error) {
 		return "", err
 	}
 	// whole or not at all: another shell may be loading it right now
-	temp, err := os.CreateTemp(filepath.Dir(path), "nxy-*.tmp")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(temp.Name()) // nothing to remove once renamed
-	_, err = temp.Write(source)
-	if err := errors.Join(err, temp.Close()); err != nil {
-		return "", err
-	}
-	if err := os.Rename(temp.Name(), path); err != nil && !written() {
+	if err := platform.WriteAtomic(path, source); err != nil && !written() {
 		return "", err
 	}
 	return path, nil

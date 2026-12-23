@@ -107,7 +107,8 @@ func converse(stdout io.Writer, f shellFlags) error {
 	} else if f.resume {
 		config.Pick = true
 		held.model, held.effort = f.model, f.effort // of the one chosen
-		config.Choose, err = held.start("", "")
+		// and of the new one, if none is
+		config.Choose, err = held.start(f.model, f.effort)
 	} else {
 		config.Choose, err = held.start(f.model, f.effort)
 	}

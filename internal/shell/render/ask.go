@@ -109,7 +109,7 @@ func about(q chat.Ask) string {
 			return s
 		}
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(Clean(q.Message)), "\n")
+	first, _, _ := strings.Cut(strings.TrimSpace(visible(q.Message)), "\n")
 	return oneLine(first)
 }
 
@@ -157,7 +157,7 @@ func value(out *bytes.Buffer, indent, name string, v any) {
 			return
 		}
 		out.WriteString("\n")
-		for _, l := range strings.Split(strings.TrimSuffix(Clean(v), "\n"), "\n") {
+		for _, l := range strings.Split(strings.TrimSuffix(visible(v), "\n"), "\n") {
 			out.WriteString(inner + l + "\n")
 		}
 	case map[string]any:
@@ -188,7 +188,7 @@ func questionLines(it chat.Item, brief bool) []line {
 	out := []line{text(title, attention)}
 	if !brief {
 		if q.Kind == chat.AskPermission {
-			message = wanted(*q)
+			message = visible(wanted(*q))
 		}
 		for _, l := range lines(message) {
 			out = append(out, line{spans: []span{{"  " + l, plain}}, hang: 2})

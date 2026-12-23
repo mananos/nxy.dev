@@ -24,6 +24,7 @@ func TestGrants(t *testing.T) {
 		{"the same command with another timeout", command, call{"bash", `{"command":"go test ./...","timeout":5}`}, true},
 		{"a command with one more space", command, call{"bash", `{"command":"go test ./... "}`}, false},
 		{"a command with something added", command, call{"bash", `{"command":"go test ./... && rm -rf ."}`}, false},
+		{"another command behind a key that only looks like it", call{"bash", `{"command":"ls"}`}, call{"bash", `{"command":"rm -rf x","Command":"ls"}`}, false},
 		{"an edit does not allow commands", edit, command, false},
 		{"a command does not allow edits", command, edit, false},
 		{"another tool with the same input, in any order", other, call{"web", `{"depth":1,"url":"a"}`}, true},

@@ -221,8 +221,11 @@ func spent(m *piMessage) []chat.Event {
 	}
 	s := &chat.Spend{}
 	if u.Input != 0 || u.Output != 0 || u.CacheRead != 0 || u.CacheWrite != 0 {
-		s.Input, s.Output, s.CacheRead = &u.Input, &u.Output, &u.CacheRead
-		if u.CacheWrite != 0 || reportsCacheWrite(m.API) {
+		s.Input, s.Output = &u.Input, &u.Output
+		if u.CacheRead != 0 || reportsCache(m.API) {
+			s.CacheRead = &u.CacheRead
+		}
+		if u.CacheWrite != 0 || reportsCache(m.API) {
 			s.CacheWrite = &u.CacheWrite
 		}
 	}
@@ -241,9 +244,9 @@ func spent(m *piMessage) []chat.Event {
 	return one(chat.Event{Type: chat.Usage, Usage: s})
 }
 
-// reportsCacheWrite says whether the protocol counts cache writes, so that its
-// 0 means none were made.
-func reportsCacheWrite(api string) bool {
+// reportsCache says whether the protocol counts cache reads and writes, so that
+// a 0 means there were none.
+func reportsCache(api string) bool {
 	return api == "anthropic-messages" || api == "bedrock-converse-stream"
 }
 

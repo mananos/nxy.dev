@@ -166,10 +166,10 @@ func TestTranslate(t *testing.T) {
 		}{
 			{"all zero is not reported", spend("anthropic-messages", `{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"cost":{"total":0}}`, ""),
 				chat.Spend{Model: "p/elegido", Responded: "p/elegido"}},
-			{"an api that reports cache writes", spend("anthropic-messages", free, ""),
+			{"an api that reports the cache", spend("anthropic-messages", free, ""),
 				chat.Spend{Input: ptr(5), Output: ptr(2), CacheRead: ptr(0), CacheWrite: ptr(0), Model: "p/elegido", Responded: "p/elegido"}},
 			{"an api that does not", spend("openai-responses", free, `"responseModel":"otro",`),
-				chat.Spend{Input: ptr(5), Output: ptr(2), CacheRead: ptr(0), Model: "p/elegido", Responded: "p/otro"}},
+				chat.Spend{Input: ptr(5), Output: ptr(2), Model: "p/elegido", Responded: "p/otro"}},
 		} {
 			if !reflect.DeepEqual(tc.got, tc.want) {
 				got, _ := json.Marshal(tc.got)

@@ -1,6 +1,9 @@
 package render
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 const esc = 0x1b
 
@@ -24,13 +27,37 @@ func Clean(s string) string {
 			out.WriteByte('\n')
 		case r == '\t':
 			out.WriteString("    ")
-		case r < 0x20, r >= 0x7f && r < 0xa0:
-		case r == 0x200e || r == 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+		case control(r), reorders(r):
 		case r == 0x2028 || r == 0x2029:
 			out.WriteByte(' ')
 		default:
 			out.WriteRune(r)
 		}
+	}
+	return out.String()
+}
+
+func control(r rune) bool { return r < 0x20 || r >= 0x7f && r < 0xa0 }
+
+// reorders reports whether r changes the order in which text is shown.
+func reorders(r rune) bool {
+	return r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
+}
+
+// visible is for a text that is going to run or be written: nothing is taken
+// off it, and what would give the terminal an order is shown escaped, as "\x1b".
+// "\n" and "\t" are left for Clean, and "\r\n" is a new line.
+func visible(s string) string {
+	s = strings.ToValidUTF8(s, "\ufffd")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	var out strings.Builder
+	for _, r := range s {
+		if r != '\n' && r != '\t' && (control(r) || reorders(r) || r == 0x2028 || r == 0x2029) {
+			quoted := strconv.QuoteRune(r)
+			out.WriteString(quoted[1 : len(quoted)-1])
+			continue
+		}
+		out.WriteRune(r)
 	}
 	return out.String()
 }

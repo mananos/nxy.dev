@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -13,10 +14,17 @@ import (
 const outputLines = 5
 
 // final reports whether an item will not change any more. A block of text stays
-// open until the turn ends, but nothing is added to it once something follows.
+// open until the turn ends, but nothing is added to it once something follows
+// other than a notice or a question, which come in the middle of it.
 func final(c chat.Chat, i int) bool {
 	it := c.Items[i]
-	return !it.Open || (it.Kind == chat.KindText || it.Kind == chat.KindThinking) && i < len(c.Items)-1
+	if !it.Open {
+		return true
+	}
+	return (it.Kind == chat.KindText || it.Kind == chat.KindThinking) &&
+		slices.ContainsFunc(c.Items[i+1:], func(next chat.Item) bool {
+			return next.Kind != chat.KindNotice && next.Kind != chat.KindQuestion
+		})
 }
 
 // itemLines draws an item. brief is for a question whose whole text is already
@@ -114,7 +122,7 @@ func summary(input json.RawMessage) string {
 	}
 	field := func(name string) string {
 		s, _ := in[name].(string)
-		return oneLine(s)
+		return oneLine(visible(s)) // what is going to run, whole
 	}
 	out := field("command")
 	if out == "" {
@@ -125,7 +133,7 @@ func summary(input json.RawMessage) string {
 		out = strings.TrimSpace(field("pattern") + " " + path)
 	}
 	if out == "" && len(in) > 0 {
-		out = oneLine(string(input))
+		out = oneLine(visible(string(input)))
 	}
 	if r := []rune(out); len(r) > summaryMax {
 		out = string(r[:summaryMax]) + "…"

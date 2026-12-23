@@ -268,6 +268,16 @@ func TestRenderAsk(t *testing.T) {
 	mustContain(t, permission("bash", "rm x\nrm y"), "rm x\n", "rm y", "sólo este comando")
 	mustContain(t, permission("otra", `{"n":12345678901234567}`), "12345678901234567", "sólo esta herramienta con esta misma entrada")
 
+	// what is going to run is never hidden, and still gives the terminal no order:
+	// the screen of the test fails on any
+	for _, hidden := range []string{
+		"echo \x1b]; rm -rf ~; echo \a", "echo \x1bP rm -rf ~ \x1b\\", "echo \x1b[8m rm -rf ~", "echo \r rm -rf ~", "echo \u202e rm -rf ~",
+	} {
+		mustContain(t, permission("bash", hidden), "rm -rf ~", `echo \`)
+		input, _ := json.Marshal(map[string]string{"path": "a.sh", "content": hidden})
+		mustContain(t, permission("write", string(input)), "rm -rf ~", `echo \`)
+	}
+
 	got := draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, AskView{Selected: 2})
 	mustContain(t, got, "1. alfa", "2. beta", "Elegida: 2. beta")
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Reason: true, Text: "porque no", Cursor: 9})
@@ -306,6 +316,20 @@ func TestPainter(t *testing.T) {
 		if strings.Count(got, "> borrador") != 1 || strings.Count(got, "> contá") != 1 {
 			t.Errorf("redraw leaves copies:\n%s", got)
 		}
+	})
+
+	t.Run("a notice in the middle of an answer", func(t *testing.T) {
+		var c chat.Chat
+		s := newScreen(t, 40, 20)
+		p := &Painter{}
+		paint := func(events ...chat.Event) {
+			apply(&c, events...)
+			s.write(p.Paint(View{Chat: c, Width: 40, Height: 20}))
+		}
+		paint(chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Text, ID: "1.0", Delta: "antes"})
+		paint(chat.Event{Type: chat.Notice, Level: "warning", Text: "ojo"})
+		paint(chat.Event{Type: chat.Text, ID: "1.0", Delta: " y después"})
+		mustContain(t, s.text(), "antes y después", "ojo")
 	})
 
 	t.Run("a line longer than the screen", func(t *testing.T) {

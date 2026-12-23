@@ -53,15 +53,15 @@ func with(set map[string]bool, key string) map[string]bool {
 func editing(tool string) bool { return tool == "edit" || tool == "write" }
 
 // commandOf is the command of a call to bash, as it is: not even spaces are
-// taken off.
+// taken off. Only the exact key counts: a struct would take "Command" too, which
+// is not what runs.
 func commandOf(tool string, input json.RawMessage) (string, bool) {
-	var in struct {
-		Command *string `json:"command"`
-	}
-	if tool != "bash" || json.Unmarshal(input, &in) != nil || in.Command == nil {
+	var in map[string]json.RawMessage
+	var command *string
+	if tool != "bash" || json.Unmarshal(input, &in) != nil || json.Unmarshal(in["command"], &command) != nil || command == nil {
 		return "", false
 	}
-	return *in.Command, true
+	return *command, true
 }
 
 // callKey is the same for the same tool and input, however its keys are ordered.
