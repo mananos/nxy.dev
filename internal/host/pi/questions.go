@@ -26,6 +26,8 @@ type uiRequest struct {
 	Prefill     string   `json:"prefill"`
 	Timeout     int      `json:"timeout"` // in milliseconds
 	NotifyType  string   `json:"notifyType"`
+	StatusKey   string   `json:"statusKey"` // of setStatus
+	StatusText  string   `json:"statusText"`
 }
 
 type uiResponse struct {
@@ -41,6 +43,10 @@ type question struct {
 	id    string
 	kind  chat.AskKind
 	timer *time.Timer // nil if Pi waits forever
+	// of a permission: what a yes for the whole Session covers, as it was when
+	// asked
+	reach reach
+	call  permissionRequest // as far as it could be read
 }
 
 type answerRequest struct {
@@ -63,7 +69,8 @@ func (s *Session) Answer(id string, a chat.Answer) error {
 }
 
 // extensionUI takes what an extension asks of the screen. What is neither a
-// question nor a notification is ignored.
+// question, a notification nor the status of the programs that are missing is
+// ignored.
 func (s *Session) extensionUI(line []byte) {
 	var r uiRequest
 	// a field of another shape leaves the rest of the request readable
@@ -71,6 +78,12 @@ func (s *Session) extensionUI(line []byte) {
 	switch kind := chat.AskKind(r.Method); {
 	case r.Method == "notify":
 		s.emit(chat.Event{Type: chat.Notice, Level: cmp.Or(r.NotifyType, "info"), Text: r.Message})
+	case r.Method == "setStatus" && r.StatusKey == searchStatus:
+		s.missingPrograms(r.StatusText)
+	case kind == chat.AskInput && r.Title == permissionsTitle:
+		s.permission(r)
+	case kind == chat.AskInput && r.Title == searchTitle:
+		s.searched(r)
 	case kind == chat.AskSelect, kind == chat.AskConfirm, kind == chat.AskInput, kind == chat.AskEditor:
 		s.ask(kind, r)
 	}
@@ -86,11 +99,16 @@ func (s *Session) ask(kind chat.AskKind, r uiRequest) {
 			}
 		})
 	}
-	s.asked = append(s.asked, q)
-	s.emit(chat.Event{Type: chat.Question, ID: r.ID, Question: &chat.Ask{
+	s.open(q, chat.Ask{
 		Kind: kind, Title: r.Title, Message: r.Message, Options: r.Options,
 		Placeholder: r.Placeholder, Prefill: r.Prefill, TimeoutMS: r.Timeout,
-	}})
+	})
+}
+
+// open keeps a question until its answer and reports it.
+func (s *Session) open(q *question, ask chat.Ask) {
+	s.asked = append(s.asked, q)
+	s.emit(chat.Event{Type: chat.Question, ID: q.id, Question: &ask})
 	if s.stopping != nil { // an extension that waits would hold the stop back
 		s.cancelAsked()
 	}
@@ -122,17 +140,38 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		a = chat.Answer{Cancelled: true}
 		r.Cancelled = true
 	case q.kind == chat.AskConfirm:
-		a = chat.Answer{Confirmed: a.Confirmed}
-		r.Confirmed = &a.Confirmed
+		yes := a.Confirmed != nil && *a.Confirmed
+		a = chat.Answer{Confirmed: &yes}
+		r.Confirmed = &yes
+	case q.kind == chat.AskPermission:
+		yes := a.Confirmed != nil && *a.Confirmed
+		reason := a.Value
+		always := yes && a.Always && q.reach.covers != chat.CoversOnce
+		if yes {
+			reason = ""
+		}
+		if always {
+			s.grants.add(q.reach)
+		}
+		a = chat.Answer{Confirmed: &yes, Always: always, Value: reason}
+		if yes {
+			s.count(q.call)
+		}
+		r.Value = encodeVerdict(verdict{Allow: yes, Reason: reason})
 	default:
 		a = chat.Answer{Value: a.Value}
 		r.Value = &a.Value
 	}
+	s.respond(r)
+	s.close(q, a)
+}
+
+// respond writes a response to the process, if there is one.
+func (s *Session) respond(r uiResponse) {
 	if s.proc != nil {
 		line, _ := json.Marshal(r) // only strings and booleans: it cannot fail
 		s.proc.in.push(append(line, '\n'))
 	}
-	s.close(q, a)
 }
 
 // close forgets a question and reports how it was answered.

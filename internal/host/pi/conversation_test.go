@@ -157,7 +157,7 @@ func (w *world) wantSession(numbers []int, items ...string) {
 		w.t.Errorf("items = %q, want %q", got, items)
 	}
 	launches := w.launches()
-	want := []string{"--mode", "rpc", "--model", "anthropic/opus", "--thinking", "high", "--session", w.file}
+	want := []string{"--mode", "rpc", "--session", w.file}
 	if len(launches) != 2 || !slices.Equal(launches[1], want) {
 		w.t.Errorf("launches = %q", launches)
 	}

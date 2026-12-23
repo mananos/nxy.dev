@@ -131,6 +131,10 @@ func TestMain(m *testing.M) {
 		fakeClaude()
 		return
 	}
+	if shellTestWanted() {
+		shellTestMain()
+		return
+	}
 	code := m.Run()
 	if stubDir != "" {
 		os.RemoveAll(stubDir)

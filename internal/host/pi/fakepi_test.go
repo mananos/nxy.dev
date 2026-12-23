@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,9 +22,25 @@ const (
 	fakeLogVar = "NXY_FAKE_PI_LOG"
 	// fakeSessionVar names the session file the fake reports for a new one.
 	fakeSessionVar = "NXY_FAKE_PI_SESSION"
+	// fakeModeVar set to "mudo" leaves the fake without answering get_state.
+	fakeModeVar = "NXY_FAKE_PI_MODE"
+	// fakeExtensionVar names a file that says what is wrong with the extension
+	// of permissions: "ausente" leaves it out of get_commands and "rota" ends
+	// the fake as Pi ends on an extension it cannot load. No file, nothing.
+	fakeExtensionVar = "NXY_FAKE_PI_EXTENSION"
+	// fakeProbeVar makes the fake run rg by its bare name when it starts, and
+	// then log probed. plantedMark is what a planted rg leaves in its folder.
+	fakeProbeVar = "NXY_FAKE_PI_PROBE"
+	probed       = "sonda"
+	plantedMark  = "rg-ejecutado"
 )
 
 func TestMain(m *testing.M) {
+	// a copy of the test binary planted in a folder as rg.exe leaves a mark
+	if strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") == "rg" {
+		_ = os.WriteFile(plantedMark, nil, 0o644)
+		return
+	}
 	switch os.Getenv(fakeVar) {
 	case "":
 	case "sleep": // the grandchild of the fake
@@ -32,16 +50,29 @@ func TestMain(m *testing.M) {
 		fakePi()
 		return
 	}
-	os.Exit(m.Run())
+	// the sessions write the extension of permissions in the folder of nxy
+	home, err := os.MkdirTemp("", "nxy-home")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("NXY_HOME", home)
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
 }
 
 // fakeEntry is one line of the log of the fake.
 type fakeEntry struct {
 	Argv          []string `json:"argv,omitempty"`
+	Providers     string   `json:"providers,omitempty"` // NXY_PROVIDERS
 	Type          string   `json:"type,omitempty"`
 	Message       string   `json:"message,omitempty"`
 	StreamingMode string   `json:"streamingBehavior,omitempty"`
 	ID            string   `json:"id,omitempty"`
+	// of set_model and set_thinking_level
+	Provider string `json:"provider,omitempty"`
+	ModelID  string `json:"modelId,omitempty"`
+	Level    string `json:"level,omitempty"`
 	// of an extension_ui_response
 	Value     *string `json:"value,omitempty"`
 	Confirmed *bool   `json:"confirmed,omitempty"`
@@ -75,8 +106,35 @@ func userMessage(text string) string {
 	return `{"type":"message_start","message":{"role":"user","content":` + string(quoted) + `}}`
 }
 
+// fakeModels is what the fake has configured, and the levels of each one.
+var fakeModels = []struct {
+	Provider      string `json:"provider"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ContextWindow int    `json:"contextWindow,omitempty"`
+	levels        []string
+	own           string // the level the model brings
+}{
+	{"anthropic", "opus", "Opus", 200000, []string{"off", "low", "high"}, "high"},
+	{"anthropic", "sonnet", "Sonnet", 200000, []string{"off", "low", "high"}, "off"},
+	{"otro", "casa/chico", "Chico", 0, []string{"off"}, "off"},
+}
+
 func fakePi() {
-	fakeLog(fakeEntry{Argv: os.Args[1:]})
+	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS")})
+	if os.Getenv(fakeProbeVar) != "" { // as Pi probes for a program it needs
+		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
+		fakeLog(fakeEntry{Type: probed})
+	}
+	models := fakeModels
+	switch os.Getenv(fakeModeVar) {
+	case "sin modelos":
+		models = models[:0]
+	case "puente":
+		bridged := models[0]
+		bridged.Provider = "claude-bridge"
+		models = append(models, bridged)
+	}
 	sessionFile := "/sesiones/uno.jsonl"
 	if f := os.Getenv(fakeSessionVar); f != "" {
 		sessionFile = f
@@ -86,11 +144,28 @@ func fakePi() {
 			sessionFile = os.Args[i+1]
 		}
 	}
+	extension := ""
+	if i := slices.Index(os.Args, "--extension"); i >= 0 && i+1 < len(os.Args) {
+		extension = os.Args[i+1]
+	}
+	wrong, _ := os.ReadFile(os.Getenv(fakeExtensionVar))
+	if string(wrong) == "rota" {
+		fmt.Fprintf(os.Stderr, "Error: Failed to load extension %q: ParseError\n", extension)
+		os.Exit(1)
+	}
+	asks := 0 // permissions asked
 	running := false
+	chosen, level := 0, "high"
+	// usage is what get_session_stats says of the context.
+	usage := map[string]any{"tokens": 1234, "contextWindow": 200000, "percent": 0.6}
 	// stopping is the scenario of the turn that waits to be stopped, and
 	// prompt the id of its message.
 	stopping, prompt := "", ""
-	unanswered := 0 // questions of a turn that settles once all are answered
+	unanswered := 0                                // questions of a turn that settles once all are answered
+	runningCall := ""                              // tool call that ends once its permission is answered
+	if os.Getenv(fakeModeVar) == "sin programas" { // as the extension says it
+		say(`{"type":"extension_ui_request","id":"p1","method":"setStatus","statusKey":"nxy:faltan","statusText":"[\"rg\",\"fd\"]"}`)
+	}
 	// The limit of a scanner is far above what the tests send.
 	in := json.NewDecoder(os.Stdin)
 	for {
@@ -99,12 +174,60 @@ func fakePi() {
 			return // stdin closed
 		}
 		fakeLog(c)
-		if c.Type == "get_state" {
-			respond(c.ID, map[string]any{
-				"model":         map[string]string{"provider": "anthropic", "id": "opus"},
-				"thinkingLevel": "high",
-				"sessionFile":   sessionFile,
-			})
+		switch c.Type {
+		case "get_commands":
+			commands := []map[string]string{}
+			if _, err := os.Stat(extension); err == nil && string(wrong) != "ausente" {
+				commands = append(commands, map[string]string{"name": "nxy-permisos", "source": "extension"})
+			}
+			respond(c.ID, map[string]any{"commands": commands})
+			continue
+		case "get_state":
+			if os.Getenv(fakeModeVar) != "mudo" {
+				var model any // null without any configured
+				if chosen < len(models) {
+					model = models[chosen]
+				}
+				respond(c.ID, map[string]any{
+					"model":         model,
+					"thinkingLevel": level,
+					"sessionFile":   sessionFile,
+				})
+			}
+			continue
+		case "get_available_models":
+			respond(c.ID, map[string]any{"models": models})
+			continue
+		case "set_model":
+			found := false
+			for i, m := range models {
+				if m.Provider == c.Provider && m.ID == c.ModelID {
+					chosen, found = i, true
+				}
+			}
+			if !found {
+				say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"Model not found"}`)
+				continue
+			}
+			// as Pi: the level of the model, told before the response
+			if own := models[chosen].own; own != level {
+				level = own
+				say(`{"type":"thinking_level_changed","level":"` + level + `"}`)
+			}
+			respond(c.ID, models[chosen])
+			continue
+		case "set_thinking_level":
+			if c.Level != level {
+				level = c.Level
+				say(`{"type":"thinking_level_changed","level":"` + level + `"}`)
+			}
+			respond(c.ID, nil)
+			continue
+		case "get_available_thinking_levels":
+			respond(c.ID, map[string]any{"levels": models[chosen].levels})
+			continue
+		case "get_session_stats":
+			respond(c.ID, map[string]any{"contextUsage": usage})
 			continue
 		}
 		if c.Type == "clear_queue" || c.Type == "abort" {
@@ -112,6 +235,19 @@ func fakePi() {
 			continue
 		}
 		if c.Type == "extension_ui_response" {
+			if runningCall != "" && c.Value != nil {
+				var v struct {
+					Allow  bool   `json:"allow"`
+					Reason string `json:"reason"`
+				}
+				_ = json.Unmarshal([]byte(*c.Value), &v)
+				end, _ := json.Marshal(map[string]any{
+					"type": "tool_execution_end", "toolCallId": runningCall,
+					"result": map[string]any{"content": v.Reason}, "isError": !v.Allow,
+				})
+				say(string(end))
+				runningCall = ""
+			}
 			if unanswered > 0 {
 				if unanswered--; unanswered == 0 {
 					say(settled)
@@ -128,7 +264,51 @@ func fakePi() {
 			running = false
 			continue
 		}
+		switch c.Message {
+		case "sin dato":
+			usage = map[string]any{"tokens": nil, "contextWindow": 200000, "percent": nil}
+		case "sin ventana":
+			usage = nil
+		}
 		switch text := c.Message; {
+		case strings.HasPrefix(text, "salida "): // the output of a grep to be checked
+			asks++
+			placeholder, _ := json.Marshal(map[string]any{
+				"id": "llamada-" + strconv.Itoa(asks), "tool": "grep", "input": map[string]any{},
+				"output": strings.TrimPrefix(text, "salida "),
+			})
+			request, _ := json.Marshal(map[string]any{
+				"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+				"title": "nxy:grep", "placeholder": string(placeholder),
+			})
+			disposition(c.ID, "started")
+			say(start, string(request))
+			unanswered, stopping = 1, "obediente"
+		case strings.HasPrefix(text, "permiso "), strings.HasPrefix(text, "corre "):
+			asks++
+			verb, rest, _ := strings.Cut(text, " ")
+			tool, input, _ := strings.Cut(rest, " ")
+			if verb == "corre" {
+				runningCall = "llamada-" + strconv.Itoa(asks)
+			}
+			placeholder, _ := json.Marshal(map[string]any{
+				"id": "llamada-" + strconv.Itoa(asks), "tool": tool, "input": json.RawMessage(input),
+			})
+			request, _ := json.Marshal(map[string]any{
+				"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+				"title": "nxy:permiso", "placeholder": string(placeholder),
+			})
+			disposition(c.ID, "started")
+			say(start)
+			if runningCall != "" {
+				begin, _ := json.Marshal(map[string]any{
+					"type": "tool_execution_start", "toolCallId": runningCall,
+					"toolName": tool, "args": json.RawMessage(input),
+				})
+				say(string(begin))
+			}
+			say(string(request))
+			unanswered, stopping = 1, "obediente"
 		case text == "cuatro":
 			disposition(c.ID, "started")
 			say(start,
@@ -141,6 +321,10 @@ func fakePi() {
 			disposition(c.ID, "started")
 			say(start, `{"type":"extension_ui_request","id":"t1","method":"input","title":"Ya","timeout":200}`)
 			stopping = "obediente"
+		case text == "no termina": // a tool that runs until it is stopped
+			disposition(c.ID, "started")
+			say(start, `{"type":"tool_execution_start","toolCallId":"h1","toolName":"bash","args":{"command":"sleep"}}`)
+			stopping = "con herramienta"
 		case text == "espera respuesta":
 			disposition(c.ID, "started")
 			say(start, `{"type":"extension_ui_request","id":"w1","method":"confirm","title":"¿Seguimos?"}`)
@@ -157,6 +341,8 @@ func fakePi() {
 				settled)
 		case strings.HasPrefix(text, "/"):
 			disposition(c.ID, "handled")
+		case text == "sin cuenta":
+			say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"401 authentication_error"}`)
 		case text == "rechazado":
 			say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"no hay modelo"}`)
 		case text == "herramienta":
@@ -243,6 +429,10 @@ func fakeStop(scenario, prompt string, c fakeEntry) string {
 		}
 		say(`{"type":"queue_update","steering":[],"followUp":[]}`)
 		respond(c.ID, queue)
+	case scenario == "con herramienta" && c.Type == "abort": // ends it failed
+		say(`{"type":"tool_execution_end","toolCallId":"h1","result":{"content":"cortada"},"isError":true}`, aborted)
+		respond(c.ID, nil)
+		return ""
 	case scenario == "obediente":
 		say(aborted)
 		respond(c.ID, nil)

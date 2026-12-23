@@ -1,0 +1,185 @@
+package pi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/platform"
+)
+
+// extensionSource is the extension of Pi that asks before a tool runs.
+//
+//go:embed extension/nxy.ts
+var extensionSource []byte
+
+const (
+	permissionsCommand = "nxy-permisos" // the extension registers it
+	permissionsTitle   = "nxy:permiso"  // of the input that asks for permission
+	searchTitle        = "nxy:grep"     // of the input that sends what grep found
+)
+
+// ErrNoPermissions is why a Session takes no message when Pi did not load the
+// extension of permissions: without it every tool would run without asking.
+var ErrNoPermissions = errors.New("no cargó la extensión de permisos de nxy")
+
+// writeExtension leaves the extension in the folder of nxy and returns its path.
+// The folder is named after the content, so two versions of nxy do not share a
+// file.
+func writeExtension(source []byte) (string, error) {
+	home, err := platform.UserDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(source)
+	path, err := filepath.Abs(filepath.Join(home, "pi", fmt.Sprintf("%x", sum[:6]), "nxy.ts"))
+	if err != nil {
+		return "", err
+	}
+	written := func() bool {
+		old, err := os.ReadFile(path)
+		return err == nil && bytes.Equal(old, source)
+	}
+	if written() {
+		return path, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	// whole or not at all: another shell may be loading it right now
+	if err := platform.WriteAtomic(path, source); err != nil && !written() {
+		return "", err
+	}
+	return path, nil
+}
+
+// piCommand is what is read of a command as get_commands describes it.
+type piCommand struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+func guarded(commands []piCommand) bool {
+	return slices.Contains(commands, piCommand{Name: permissionsCommand, Source: "extension"})
+}
+
+// unguarded gives up on a process that runs without the extension: nothing was
+// sent to it yet, and nothing will.
+func (s *Session) unguarded(why string) {
+	err := noPermissions(why)
+	s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: err.Error(), Trouble: chat.TroubleOther})
+	s.destroy()
+	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: err.Error(), Trouble: chat.TroubleOther}, err)
+}
+
+func noPermissions(why string) error {
+	return &chat.Problem{Trouble: chat.TroubleOther, Err: explain(fmt.Errorf("%w: %s", ErrNoPermissions, why))}
+}
+
+// permissionRequest is what the extension puts in the placeholder of its input.
+type permissionRequest struct {
+	ID    string          `json:"id"` // of the tool call
+	Tool  string          `json:"tool"`
+	Input json.RawMessage `json:"input"`
+	Dir   string          `json:"cwd"` // the folder Pi works in
+	// Output is what grep found, to be checked before the model sees it.
+	Output string `json:"output"`
+}
+
+// verdict is what the extension gets back.
+type verdict struct {
+	Allow  bool   `json:"allow"`
+	Reason string `json:"reason,omitempty"`
+	// Blocked: it is nxy that says no, and Reason is the whole of what the model
+	// gets.
+	Blocked bool `json:"blocked,omitempty"`
+}
+
+// permission blocks the files with keys, answers what is free or the person
+// already allowed, and asks them the rest.
+func (s *Session) permission(r uiRequest) {
+	var p permissionRequest
+	// one that cannot be read is asked about, and is never already allowed
+	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
+	covers := reach{covers: chat.CoversOnce}
+	secret := ""
+	if read {
+		dir := s.folder(p.Dir)
+		// before any yes, and without asking too
+		if reads(p.Tool) || editing(p.Tool) {
+			if why := blockedWhy(dir, p.Tool, p.Input); why != "" {
+				if s.blocked == nil {
+					s.blocked = map[string]bool{}
+				}
+				s.blocked[p.ID] = true
+				s.decide(r.ID, verdict{Reason: why, Blocked: true})
+				return
+			}
+		} else {
+			secret = secretArgument(dir, p.Input)
+		}
+		// a command that names keys is asked about every time
+		if secret == "" {
+			covers = s.grants.reach(p.Tool, p.Input)
+		}
+	}
+	// not during a stop: the question is cancelled and the tool does not run
+	if read && s.stopping != nil && reads(p.Tool) {
+		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
+		return
+	}
+	if read && s.stopping == nil && secret == "" && (reads(p.Tool) || s.grants.allows(covers)) {
+		s.count(p)
+		s.decide(r.ID, verdict{Allow: true})
+		return
+	}
+	q := &question{id: r.ID, kind: chat.AskPermission, reach: covers, call: p}
+	message := string(p.Input)
+	if command, ok := commandOf(p.Tool, p.Input); ok {
+		message = command
+	}
+	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret})
+}
+
+// folder is the one Pi resolves relative paths against.
+func (s *Session) folder(told string) string {
+	if told != "" {
+		return told
+	}
+	dir, err := chatDir(s.grants.dir)
+	if err != nil {
+		return s.grants.dir
+	}
+	return dir
+}
+
+// decide sends the extension a verdict.
+func (s *Session) decide(id string, v verdict) {
+	s.respond(uiResponse{Type: "extension_ui_response", ID: id, Value: encodeVerdict(v)})
+}
+
+// searched answers the output of grep without the files with keys. One that
+// cannot be read is cancelled, and the extension shows nothing.
+func (s *Session) searched(r uiRequest) {
+	var p permissionRequest
+	if json.Unmarshal([]byte(r.Placeholder), &p) != nil {
+		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
+		return
+	}
+	b, _ := json.Marshal(map[string]string{"text": hideSecrets(s.folder(p.Dir), p.Input, p.Output)}) // a string: it cannot fail
+	text := string(b)
+	s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Value: &text})
+}
+
+func encodeVerdict(v verdict) *string {
+	b, _ := json.Marshal(v) // a boolean and a string: it cannot fail
+	out := string(b)
+	return &out
+}

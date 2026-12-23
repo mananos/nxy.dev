@@ -33,6 +33,10 @@ type Live struct {
 	closing sync.Once
 	closed  error // what Close returns
 
+	// writing is held from saving a record until it is published, so that they
+	// are published in the order of their numbers.
+	writing sync.Mutex
+
 	mu      sync.Mutex
 	chat    chat.Chat        // of the saved records
 	records []session.Record // saved, in order; only appended to
@@ -90,14 +94,30 @@ func (l *Live) save(events []chat.Event) {
 		if l.err() != nil {
 			return
 		}
-		r, err := l.log.Append(e)
-		if r.N > 0 {
-			l.publish(r)
-		}
-		if err != nil {
+		if err := l.write(func() (session.Record, error) { return l.log.Append(e) }); err != nil {
 			l.fail(err)
 		}
 	}
+}
+
+// write saves a record and publishes it, if it was written.
+func (l *Live) write(save func() (session.Record, error)) error {
+	l.writing.Lock()
+	defer l.writing.Unlock()
+	r, err := save()
+	if r.N > 0 {
+		l.publish(r)
+	}
+	return err
+}
+
+// Rename saves a title for the conversation and publishes it; an empty one
+// removes it.
+func (l *Live) Rename(title string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.write(func() (session.Record, error) { return l.log.Rename(title) })
 }
 
 func (l *Live) publish(r session.Record) {
@@ -161,6 +181,47 @@ func (l *Live) Answer(id string, a chat.Answer) error {
 
 // Stop ends the running turn and returns what was waiting in the queue.
 func (l *Live) Stop() chat.Pending { return l.engine.Stop() }
+
+// Models lists the models the engine has configured. It fails, like the three
+// below, once the conversation could not be saved.
+func (l *Live) Models() ([]chat.ModelInfo, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Models()
+}
+
+// SetModel changes the model, also in the middle of a turn.
+func (l *Live) SetModel(provider, id string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.SetModel(provider, id)
+}
+
+// Efforts lists the thinking levels of the model in use.
+func (l *Live) Efforts() ([]string, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Efforts()
+}
+
+// SetEffort changes the thinking level.
+func (l *Live) SetEffort(level string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.SetEffort(level)
+}
+
+// Commands names the commands the engine takes in a message.
+func (l *Live) Commands() ([]string, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Commands()
+}
 
 // Snapshot is the conversation as saved, and the number of the last record in
 // it, to Follow from.

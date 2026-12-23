@@ -1,0 +1,336 @@
+package shell
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
+)
+
+// catalog is an engine that also has models, levels and commands of its own.
+type catalog struct {
+	*engine
+	models   []chat.ModelInfo
+	levels   chan []string // one per Efforts call
+	chosen   chan string   // every SetModel and SetEffort
+	refusal  chan error    // what each of them returns
+	commands []string
+}
+
+func (c *catalog) Models() ([]chat.ModelInfo, error) { return c.models, nil }
+func (c *catalog) Efforts() ([]string, error)        { return <-c.levels, nil }
+func (c *catalog) Commands() ([]string, error)       { return c.commands, nil }
+
+func (c *catalog) SetModel(provider, id string) error {
+	c.chosen <- provider + "/" + id
+	return <-c.refusal
+}
+
+func (c *catalog) SetEffort(level string) error {
+	c.chosen <- level
+	return <-c.refusal
+}
+
+// short is a terminal with few rows.
+type short struct {
+	*screen
+	rows int
+}
+
+func (s short) Size() (int, int, error) { return 100, s.rows, nil }
+
+func startCatalog(t *testing.T, rows int) (*world, *catalog) {
+	t.Helper()
+	w := &world{
+		t:      t,
+		screen: &screen{input: make(chan []byte)},
+		engine: &engine{
+			records: make(chan session.Record),
+			sent:    make(chan string, 10),
+			results: make(chan error),
+			stops:   make(chan struct{}, 10),
+			stopped: make(chan chat.Pending),
+			answers: make(chan answered, 10),
+		},
+		done: make(chan error, 1),
+	}
+	c := &catalog{
+		engine: w.engine,
+		models: []chat.ModelInfo{
+			{Provider: "alfa", ID: "chico", Name: "Chico"},
+			{Provider: "beta", ID: "mediano"},
+			{Provider: "alfa", ID: "grande"},
+		},
+		levels:   make(chan []string, 10),
+		chosen:   make(chan string, 10),
+		refusal:  make(chan error, 10),
+		commands: []string{"revisar", "skill:notas"},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() {
+		w.done <- Run(ctx, Config{Screen: short{w.screen, rows}, Chat: c, NoColor: true, Guard: -1})
+	}()
+	return w, c
+}
+
+func (c *catalog) chose(t *testing.T, want string, result error) {
+	t.Helper()
+	c.refusal <- result
+	select {
+	case got := <-c.chosen:
+		if got != want {
+			t.Fatalf("chose %q, want %q", got, want)
+		}
+	case <-time.After(wait):
+		t.Fatalf("%q was not chosen", want)
+	}
+}
+
+func (c *catalog) choseNothing(t *testing.T) {
+	t.Helper()
+	select {
+	case got := <-c.chosen:
+		t.Fatalf("chose %q", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestShellCommands(t *testing.T) {
+	const down = "\x1b[B"
+
+	t.Run("lists the models by provider and changes the one chosen", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		w.happen(chat.Event{Type: chat.Model, Model: "alfa/chico"}, chat.Event{Type: chat.TurnStarted})
+		w.type_("/model\r")
+		w.expect("Elegí el modelo")
+		w.expect("alfa")
+		w.expect("chico")
+		w.expect("actual")
+		w.expect("grande")
+		w.expect("beta")
+		w.expect("mediano")
+		w.type_(down)
+		w.expect("→ grande")
+		w.type_("\r")
+		c.chose(t, "alfa/grande", nil)
+		w.nothingSent()
+		// what the engine says of the provider chosen is shown
+		w.happen(chat.Event{Type: chat.Model, Model: "alfa/grande"},
+			chat.Event{Type: chat.Notice, Level: "warning", Text: "aviso del proveedor"})
+		w.expect("aviso del proveedor")
+	})
+
+	t.Run("filters as it is written", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		w.type_("/model\r")
+		w.expect("mediano")
+		w.type_("media")
+		w.expect("Elegí el modelo: media")
+		w.expect("→ mediano")
+		if frame := w.screen.text(); strings.Contains(frame[w.screen.seen:], "grande") {
+			t.Fatalf("not filtered: %q", frame[w.screen.seen:])
+		}
+		w.type_("\r")
+		c.chose(t, "beta/mediano", nil)
+	})
+
+	t.Run("esc closes the list without stopping", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		w.happen(chat.Event{Type: chat.TurnStarted})
+		w.type_("/model\r")
+		w.expect("mediano")
+		w.type_("\x1b")
+		w.expect("Trabajando")
+		c.choseNothing(t)
+		select {
+		case <-w.engine.stops:
+			t.Fatal("stopped")
+		default:
+		}
+		w.type_("sigue\r")
+		w.gets("sigue")
+	})
+
+	t.Run("a model given whole changes without a list", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		w.type_("/model beta/mediano\r")
+		c.chose(t, "beta/mediano", nil)
+	})
+
+	t.Run("a message waits for the change and comes back if it fails", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		w.type_("/model beta/mediano\r")
+		w.type_("con el nuevo\r")
+		w.nothingSent()
+		c.chose(t, "beta/mediano", errors.New("sin credenciales"))
+		w.expect("sin credenciales")
+		w.nothingSent()
+		w.type_("\r")
+		w.gets("con el nuevo")
+	})
+
+	t.Run("a list that does not fit scrolls", func(t *testing.T) {
+		w, c := startCatalog(t, 7)
+		w.type_("/model\r")
+		w.expect("chico")
+		w.type_(down + down)
+		w.expect("beta")
+		w.expect("→ mediano")
+		w.type_("\r")
+		c.chose(t, "beta/mediano", nil)
+	})
+
+	t.Run("the levels are those of the model in use", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		c.levels <- []string{"off", "low", "high"}
+		w.happen(chat.Event{Type: chat.Effort, Effort: "low"})
+		w.type_("/effort\r")
+		w.expect("Elegí el effort")
+		w.expect("off")
+		w.expect("→ low")
+		w.expect("high")
+		w.type_(down + "\r")
+		c.chose(t, "high", nil)
+
+		c.levels <- []string{"off"}
+		w.type_("/effort high\r")
+		w.expect("no es un nivel")
+		c.choseNothing(t)
+		w.type_("\x1b")
+		time.Sleep(4 * input.EscWait) // or what follows would be read with the Esc
+
+		c.levels <- []string{"off", "max"}
+		w.type_("/effort max\r")
+		c.chose(t, "max", nil)
+	})
+
+	t.Run("a command nobody knows is told and not sent", func(t *testing.T) {
+		w, _ := startCatalog(t, 30)
+		w.type_("/inventado algo\r")
+		w.expect("No conozco /inventado")
+		w.nothingSent()
+		w.type_(" más\r")
+		w.expect("No conozco /inventado")
+		w.nothingSent()
+	})
+
+	t.Run("the old names are not commands any more", func(t *testing.T) {
+		for _, text := range []string{
+			"/modelo", "/modelo beta/mediano",
+			"/ayuda", "/ayuda teclas",
+			"/sesiones", "/sesiones primera",
+			"/titulo", "/titulo otro",
+			"/salir", "/salir ya",
+		} {
+			t.Run(text, func(t *testing.T) {
+				w, c := startCatalog(t, 30)
+				w.type_(text + "\r")
+				name, _, _ := strings.Cut(text, " ")
+				w.expect("No conozco " + name + ". /help muestra los comandos.")
+				w.nothingSent()
+				w.stays()
+				c.choseNothing(t)
+				frame := w.frame()
+				if !strings.Contains(frame, "> "+text) {
+					t.Fatalf("not in the box:\n%s", frame)
+				}
+				if strings.Contains(frame, "Elegí") || strings.Contains(frame, "Ayuda") {
+					t.Fatalf("a list is open:\n%s", frame)
+				}
+			})
+		}
+	})
+
+	t.Run("a command of the engine goes as a message", func(t *testing.T) {
+		w, _ := startCatalog(t, 30)
+		w.type_("/revisar esto\r")
+		w.gets("/revisar esto")
+		w.accept(nil)
+		w.type_("/skill:notas\r")
+		w.gets("/skill:notas")
+		w.accept(nil)
+		w.type_("/etc/hosts no abre\r")
+		w.gets("/etc/hosts no abre")
+	})
+
+	t.Run("help explains keys and commands", func(t *testing.T) {
+		w, _ := startCatalog(t, 40)
+		w.type_("/help\r")
+		for _, text := range []string{"Ayuda", "Enter", "Ctrl+J", "Esc", "Ctrl+C", "/model ", "/effort", "/help", "--resume"} {
+			w.expect(text)
+		}
+		shown := w.screen.text()
+		names := []string{"effort", "exit", "help", "model", "rename", "sessions"}
+		if got := slices.Sorted(maps.Keys(own)); !slices.Equal(got, names) {
+			t.Fatalf("own = %q", got)
+		}
+		for name := range own {
+			if !regexp.MustCompile(`\s/` + name + `\s`).MatchString(shown) {
+				t.Errorf("/%s is not in the help:\n%s", name, shown)
+			}
+		}
+		if old := regexp.MustCompile(`(^|\s)/(modelo|ayuda|sesiones|titulo|salir)\b`).FindString(shown); old != "" {
+			t.Errorf("the help names %q:\n%s", old, shown)
+		}
+		for _, text := range []string{"elige el modelo", "elige otra charla", "le pone nombre", "sale", "esta explicación"} {
+			if !strings.Contains(shown, text) {
+				t.Errorf("%q is not in the help:\n%s", text, shown)
+			}
+		}
+		all := strings.ToLower(shown)
+		for _, provider := range []string{"claude", "anthropic", "openai", "gemini"} {
+			if strings.Contains(all, provider) {
+				t.Fatalf("a provider is named: %s", all)
+			}
+		}
+		w.nothingSent()
+		w.type_("\x1b")
+		time.Sleep(4 * input.EscWait)
+		w.type_("hola\r")
+		w.gets("hola")
+	})
+
+	t.Run("what is written or pasted with the help open closes it and stays", func(t *testing.T) {
+		for name, keys := range map[string]string{
+			"written": "hola a todos",
+			"pasted":  "\x1b[200~hola a todos\x1b[201~",
+		} {
+			t.Run(name, func(t *testing.T) {
+				w, _ := startCatalog(t, 40)
+				w.type_("/help\r")
+				w.expect("escribir")
+				w.type_(keys)
+				w.expect("> hola a todos")
+				w.nothingSent()
+				w.type_("\r")
+				w.gets("hola a todos")
+			})
+		}
+	})
+
+	t.Run("enter and esc only close the help", func(t *testing.T) {
+		w, _ := startCatalog(t, 40)
+		for i, key := range []string{"\r", "\x1b"} {
+			w.type_("/help\r")
+			w.expect("Ayuda")
+			w.type_(key)
+			w.expect("> ")
+			time.Sleep(4 * input.EscWait)
+			w.nothingSent()
+			text := fmt.Sprintf("sigue %d", i)
+			w.type_(text + "\r")
+			w.gets(text)
+			w.accept(nil)
+		}
+	})
+}

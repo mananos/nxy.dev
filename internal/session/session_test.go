@@ -88,7 +88,7 @@ var talk = []chat.Event{
 	delta(chat.Text, "1.3", "a"),
 	{Type: chat.Model, Model: "opus"},
 	delta(chat.Text, "1.3", "b"),
-	{Type: chat.Usage, Usage: &chat.Spend{Input: 10, Output: 2, Cost: 0.5}},
+	{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(10), Output: ptr(2), Cost: ptr(0.5)}},
 	{Type: chat.TurnEnded, Result: chat.Done},
 }
 
@@ -208,7 +208,7 @@ func TestReplay(t *testing.T) {
 		for _, e := range Closing(c) {
 			c.Apply(e)
 		}
-		if c.Turn.Running || c.Turn.Result != chat.Failed || c.Turn.Error == "" || c.Compacting || len(c.Queue.FollowUp) != 0 {
+		if c.Turn.Running || c.Turn.Result != chat.Failed || c.Turn.Error == "" || c.Turn.Trouble != chat.TroubleCut || c.Compacting || len(c.Queue.FollowUp) != 0 {
 			t.Errorf("%+v", c)
 		}
 		for _, it := range c.Items {
@@ -244,7 +244,7 @@ func TestSummary(t *testing.T) {
 	add(&s, 2, chat.Event{Type: chat.User, Text: "  Arreglá\r\n\tla función  "})
 	add(&s, 3, chat.Event{Type: chat.User, Text: "otra cosa"})
 	add(&s, 4, chat.Event{Type: chat.Model, Model: "opus"})
-	add(&s, 5, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: 3, Cost: 0.25}})
+	add(&s, 5, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(3), Cost: ptr(0.25)}})
 	if !s.Running || s.Title() != "Arreglá la función" {
 		t.Errorf("running=%v title=%q", s.Running, s.Title())
 	}
@@ -257,10 +257,10 @@ func TestSummary(t *testing.T) {
 	if err := json.Unmarshal(saved, &again); err != nil {
 		t.Fatal(err)
 	}
-	add(&again, 6, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: 4, Cost: 0.25}})
+	add(&again, 6, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(4), Cost: ptr(0.25)}})
 	add(&again, 7, chat.Event{Type: chat.TurnEnded, Result: chat.Stopped})
-	if again.Running || again.Result != chat.Stopped || again.Model != "opus" || again.Usage.Input != 7 ||
-		again.Usage.Cost != 0.5 || !again.Updated.Equal(t0.Add(7*time.Minute)) {
+	if again.Running || again.Result != chat.Stopped || again.Model != "opus" || *again.Usage.Input != 7 ||
+		*again.Usage.Cost != 0.5 || again.Usage.CacheWrite != nil || again.Usage.Partial || !again.Updated.Equal(t0.Add(7*time.Minute)) {
 		t.Errorf("%+v", again)
 	}
 	name := "  A mano\n"
@@ -351,4 +351,27 @@ func TestRecord(t *testing.T) {
 			}
 		}
 	})
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestSummaryOfSavedSpend(t *testing.T) {
+	// as saved before what was not reported was told apart from 0
+	var old Summary
+	if err := json.Unmarshal([]byte(`{"usage":{"input":10,"output":0,"cache_read":0,"cache_write":0,"cost":0},"updated":"2026-01-01T00:00:00Z"}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	want := chat.Spend{Input: ptr(10), Output: ptr(0), CacheRead: ptr(0), CacheWrite: ptr(0), Cost: ptr(0.0)}
+	same(t, old.Usage, want)
+	old.Add(Record{N: 1, At: t0, Event: &chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(1)}}})
+	want.Input, want.Partial = ptr(11), true
+	data, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again Summary
+	if err := json.Unmarshal(data, &again); err != nil {
+		t.Fatal(err)
+	}
+	same(t, again.Usage, want)
 }

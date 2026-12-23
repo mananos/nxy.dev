@@ -24,11 +24,16 @@ func newEngine() *fakeEngine {
 	return &fakeEngine{events: make(chan chat.Event), stops: make(chan struct{}, 8)}
 }
 
-func (e *fakeEngine) Events() <-chan chat.Event        { return e.events }
-func (e *fakeEngine) Send(text string) error           { e.sent = append(e.sent, text); return nil }
-func (e *fakeEngine) Stop() chat.Pending               { e.stops <- struct{}{}; return chat.Pending{} }
-func (e *fakeEngine) Answer(string, chat.Answer) error { return nil }
-func (e *fakeEngine) Close() error                     { e.once.Do(func() { close(e.events) }); return nil }
+func (e *fakeEngine) Events() <-chan chat.Event         { return e.events }
+func (e *fakeEngine) Send(text string) error            { e.sent = append(e.sent, text); return nil }
+func (e *fakeEngine) Stop() chat.Pending                { e.stops <- struct{}{}; return chat.Pending{} }
+func (e *fakeEngine) Answer(string, chat.Answer) error  { return nil }
+func (e *fakeEngine) Models() ([]chat.ModelInfo, error) { return nil, nil }
+func (e *fakeEngine) SetModel(string, string) error     { return nil }
+func (e *fakeEngine) Efforts() ([]string, error)        { return nil, nil }
+func (e *fakeEngine) Commands() ([]string, error)       { return nil, nil }
+func (e *fakeEngine) SetEffort(string) error            { return nil }
+func (e *fakeEngine) Close() error                      { e.once.Do(func() { close(e.events) }); return nil }
 func (e *fakeEngine) emit(events ...chat.Event) {
 	for _, ev := range events {
 		e.events <- ev
@@ -52,6 +57,22 @@ func (l *fakeLog) Append(e chat.Event) (session.Record, error) {
 	}
 	l.last++
 	r := session.Record{N: l.last, Event: &e}
+	line, err := r.Line()
+	if err != nil {
+		return session.Record{}, err
+	}
+	l.data = append(l.data, line...)
+	return r, nil
+}
+
+func (l *fakeLog) Rename(title string) (session.Record, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fail != nil {
+		return session.Record{}, l.fail
+	}
+	l.last++
+	r := session.Record{N: l.last, Title: &title}
 	line, err := r.Line()
 	if err != nil {
 		return session.Record{}, err
@@ -152,6 +173,36 @@ func TestLive(t *testing.T) {
 		}
 		if r, _ = next(t, ch); r.Event.Type != chat.TurnEnded {
 			t.Fatalf("got %+v", r.Event)
+		}
+	})
+
+	t.Run("a title is saved and followed, and is not activity", func(t *testing.T) {
+		l, engine, log := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(chat.Event{Type: chat.User, Text: "hola"})
+		next(t, ch)
+		if err := l.Rename("Lo del login"); err != nil {
+			t.Fatal(err)
+		}
+		r, _ := next(t, ch)
+		if r.N != 2 || r.Title == nil || *r.Title != "Lo del login" {
+			t.Fatalf("got %+v", r)
+		}
+		sum := session.NewSummary(header())
+		for _, rec := range log.replay(t).Records {
+			sum.Add(rec)
+		}
+		before := sum
+		sum.Add(r)
+		if sum.Title() != "Lo del login" || sum.Updated != before.Updated {
+			t.Fatalf("summary %+v", sum)
+		}
+		if _, n := l.Snapshot(); n != 2 {
+			t.Fatalf("last record %d", n)
+		}
+		log.breakWith(errors.New("disco lleno"))
+		if err := l.Rename("otro"); err == nil {
+			t.Fatal("not saved and not said")
 		}
 	})
 

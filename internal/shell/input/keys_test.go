@@ -1,0 +1,108 @@
+package input
+
+import (
+	"slices"
+	"testing"
+)
+
+func r(s string) []Key {
+	var out []Key
+	for _, c := range s {
+		out = append(out, Key{Kind: Rune, Text: string(c)})
+	}
+	return out
+}
+
+func k(kinds ...Kind) []Key {
+	var out []Key
+	for _, kind := range kinds {
+		out = append(out, Key{Kind: kind})
+	}
+	return out
+}
+
+func paste(s string) []Key { return []Key{{Kind: Paste, Text: s}} }
+
+func decode(chunks ...[]byte) []Key {
+	var d Decoder
+	var out []Key
+	for _, c := range chunks {
+		out = append(out, d.Feed(c)...)
+	}
+	return append(out, d.Flush()...)
+}
+
+func TestKeys(t *testing.T) {
+	cases := []struct {
+		name, in string
+		want     []Key
+	}{
+		{"text with accents and emoji", "añ€🚀", r("añ€🚀")},
+		{"enter", "\r", k(Enter)},
+		{"ctrl+j is a new line", "\n", k(NewLine)},
+		{"alt+enter is a new line", "\x1b\r", k(NewLine)},
+		{"alt+ctrl+j is a new line", "\x1b\n", k(NewLine)},
+		{"csi arrows", "\x1b[A\x1b[B\x1b[C\x1b[D", k(Up, Down, Right, Left)},
+		{"application mode arrows", "\x1bOA\x1bOB\x1bOC\x1bOD", k(Up, Down, Right, Left)},
+		{"windows terminal home, end, delete", "\x1b[H\x1b[F\x1b[3~", k(Home, End, Delete)},
+		{"linux console and tmux home, end", "\x1b[1~\x1b[4~\x1b[7~\x1b[8~\x1bOH\x1bOF", k(Home, End, Home, End, Home, End)},
+		{"ctrl and alt arrows move by word", "\x1b[1;5C\x1b[1;5D\x1b[1;3C\x1b[1;3D\x1bf\x1bb", k(WordRight, WordLeft, WordRight, WordLeft, WordRight, WordLeft)},
+		{"backspace", "\x7f", k(Backspace)},
+		{"ctrl+backspace, ctrl+w and alt+backspace", "\x08\x17\x1b\x7f\x1b\x08", k(WordBackspace, WordBackspace, WordBackspace, WordBackspace)},
+		{"ctrl+delete and alt+d", "\x1b[3;5~\x1bd", k(WordDelete, WordDelete)},
+		{"control letters", "\x01\x05\x02\x06\x10\x0e\x15\x0b\x03\x04\t", k(Home, End, Left, Right, Up, Down, KillToStart, KillToEnd, CtrlC, CtrlD, Tab)},
+		{"lone escape", "\x1b", k(Esc)},
+		{"two escapes", "\x1b\x1b", k(Esc, Esc)},
+		{"escape then arrow", "\x1b\x1b[A", k(Esc, Up)},
+		{"escape then ctrl+c", "\x1b\x03", k(Esc, CtrlC)},
+		{"unknown sequences are ignored", "\x1b[15~\x1b[I\x1b[?1;2c\x1bOPa", r("a")},
+		{"paste does not send", "\x1b[200~uno\r\ndos\rtres\n\ty\x1b[201~", paste("uno\ndos\ntres\n\ty")},
+		{"paste drops controls and escape sequences", "\x1b[200~a\x1b[31mb\x03c\u009b\x1b[201~\r", append(paste("a[31mbc"), k(Enter)...)},
+		{"paste keeps emoji", "\x1b[200~ñ 👩‍💻\x1b[201~", paste("ñ 👩‍💻")},
+		{"invalid bytes are dropped", "a\xff\xc3b", r("ab")},
+	}
+	for _, c := range cases {
+		in := []byte(c.in)
+		if got := decode(in); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+		// a read may end at any byte
+		for i := 1; i < len(in); i++ {
+			if got := decode(in[:i], in[i:]); !slices.Equal(got, c.want) {
+				t.Errorf("%s cut at %d: got %+v, want %+v", c.name, i, got, c.want)
+			}
+		}
+		var single [][]byte
+		for i := range in {
+			single = append(single, in[i:i+1])
+		}
+		if got := decode(single...); !slices.Equal(got, c.want) {
+			t.Errorf("%s byte by byte: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+
+	var d Decoder
+	if got := d.Feed([]byte("\x1b")); len(got) != 0 || !d.Pending() {
+		t.Fatalf("lone escape waits for the deadline: got %+v, pending %v", got, d.Pending())
+	}
+	if got := d.Flush(); !slices.Equal(got, k(Esc)) || d.Pending() {
+		t.Fatalf("deadline: got %+v, pending %v", got, d.Pending())
+	}
+	// an unfinished sequence is dropped at the deadline
+	d.Feed([]byte("\x1b[1;"))
+	if got := d.Flush(); len(got) != 0 || d.Pending() {
+		t.Fatalf("unfinished sequence: got %+v, pending %v", got, d.Pending())
+	}
+	// half a letter and an open paste are not cut by the deadline
+	d.Feed([]byte("\xc3"))
+	if got := append(d.Flush(), d.Feed([]byte("\xb1"))...); d.Pending() || !slices.Equal(got, r("ñ")) {
+		t.Fatalf("split letter: got %+v", got)
+	}
+	d.Feed([]byte("\x1b[200~a\x1b"))
+	if got := d.Flush(); len(got) != 0 || d.Pending() {
+		t.Fatalf("open paste: got %+v, pending %v", got, d.Pending())
+	}
+	if got := d.Feed([]byte("[201~")); !slices.Equal(got, paste("a")) {
+		t.Fatalf("closed paste: got %+v", got)
+	}
+}

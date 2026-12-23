@@ -58,6 +58,44 @@ func texts(c chat.Chat) []string {
 }
 
 func TestTranslate(t *testing.T) {
+	t.Run("what a tool does and the lines of an edit", func(t *testing.T) {
+		var tr translator
+		event := func(line string) chat.Event {
+			t.Helper()
+			out := tr.translate([]byte(line))
+			if len(out) != 1 {
+				t.Fatalf("%s: %+v", line, out)
+			}
+			return out[0]
+		}
+		for tool, want := range map[string]chat.Action{
+			"read": chat.ActionRead, "ls": chat.ActionRead, "grep": chat.ActionSearch, "find": chat.ActionSearch,
+			"edit": chat.ActionEdit, "write": chat.ActionEdit, "bash": chat.ActionRun, "otra": "",
+		} {
+			if e := event(`{"type":"tool_execution_start","toolCallId":"c","toolName":"` + tool + `","args":{}}`); e.Action != want {
+				t.Errorf("%s: action %q, want %q", tool, e.Action, want)
+			}
+		}
+		const diff = `" 1 a\n-2 b\n+2 c\n+3 d\n     ..."`
+		end := func(tool, rest string) chat.Event {
+			t.Helper()
+			return event(`{"type":"tool_execution_end","toolCallId":"c","toolName":"` + tool + `",` + rest + `}`)
+		}
+		e := end("edit", `"result":{"content":"ok","details":{"diff":`+diff+`}},"isError":false`)
+		if e.Lines == nil || *e.Lines != (chat.Lines{Added: 2, Removed: 1}) {
+			t.Errorf("lines = %+v", e.Lines)
+		}
+		for _, e := range []chat.Event{
+			end("edit", `"result":{"content":"no"},"isError":true`),
+			end("edit", `"result":{"content":"ok","details":"otra cosa"},"isError":false`),
+			end("bash", `"result":{"content":"ok","details":{"diff":`+diff+`}},"isError":false`),
+		} {
+			if e.Lines != nil || e.Text == "" {
+				t.Errorf("ended = %+v", e)
+			}
+		}
+	})
+
 	t.Run("a whole turn", func(t *testing.T) {
 		f, err := os.Open("testdata/turn.jsonl")
 		if err != nil {
@@ -71,11 +109,12 @@ func TestTranslate(t *testing.T) {
 				{Kind: chat.KindUser, Text: "listá los archivos"},
 				{Kind: chat.KindThinking, ID: "2.0", Text: "hay que mirar la carpeta"},
 				{Kind: chat.KindText, ID: "2.1", Text: "Voy a mirar."},
-				{Kind: chat.KindTool, ID: "call_1", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`), Text: "a.go\nb.go\n"},
+				{Kind: chat.KindTool, ID: "call_1", Tool: "bash", Action: chat.ActionRun, Input: json.RawMessage(`{"command":"ls"}`), Text: "a.go\nb.go\n"},
 				{Kind: chat.KindText, ID: "3.0", Text: "Hay dos archivos."},
 			},
-			Turn:   chat.Turn{Result: chat.Done},
-			Usage:  chat.Spend{Input: 310, Output: 25, CacheRead: 30, CacheWrite: 40, Cost: 0.75},
+			Turn: chat.Turn{Result: chat.Done},
+			// without an api a cacheWrite of 0 says nothing: the sum is partial
+			Usage:  chat.Spend{Input: ptr(310), Output: ptr(25), CacheRead: ptr(30), CacheWrite: ptr(40), Cost: ptr(0.75), Partial: true},
 			Effort: "high",
 		}
 		if !reflect.DeepEqual(got, want) {
@@ -91,7 +130,7 @@ func TestTranslate(t *testing.T) {
 				output = append(output, e.Text)
 			}
 		}
-		wantRetries := []*chat.Attempt{{Number: 1, Max: 3, DelayMS: 2000, Error: "529 overloaded"}, nil}
+		wantRetries := []*chat.Attempt{{Number: 1, Max: 3, DelayMS: 2000, Error: "529 overloaded", Trouble: chat.TroubleServer}, nil}
 		if !reflect.DeepEqual(retries, wantRetries) {
 			t.Errorf("retries = %+v", retries)
 		}
@@ -128,6 +167,56 @@ func TestTranslate(t *testing.T) {
 		}
 	})
 
+	t.Run("a failed turn says its trouble", func(t *testing.T) {
+		end := func(reason, message string) string {
+			return `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"` + reason + `","errorMessage":"` + message + `"}}`
+		}
+		for _, tc := range []struct {
+			record string
+			want   chat.Trouble
+		}{
+			{end("error", "529 overloaded"), chat.TroubleServer},
+			{end("error", ""), chat.TroubleOther},
+			{end("length", ""), chat.TroubleTooLong},
+		} {
+			c := apply(feed(t, lines(start, message, tc.record, settled)))
+			if c.Turn.Result != chat.Failed || c.Turn.Trouble != tc.want || c.Turn.Error == "" && tc.want == chat.TroubleTooLong {
+				t.Errorf("%s: turn = %+v", tc.record, c.Turn)
+			}
+		}
+	})
+
+	t.Run("what was spent, and what nobody said", func(t *testing.T) {
+		spend := func(api, usage, more string) chat.Spend {
+			t.Helper()
+			events := feed(t, lines(`{"type":"message_end","message":{"role":"assistant","api":"`+api+
+				`","provider":"p","model":"elegido",`+more+`"content":[],"stopReason":"stop","usage":`+usage+`}}`))
+			if len(events) != 1 || events[0].Usage == nil {
+				t.Fatalf("events = %+v", events)
+			}
+			return *events[0].Usage
+		}
+		const free = `{"input":5,"output":2,"cacheRead":0,"cacheWrite":0,"cost":{"total":0}}`
+		for _, tc := range []struct {
+			name string
+			got  chat.Spend
+			want chat.Spend
+		}{
+			{"all zero is not reported", spend("anthropic-messages", `{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"cost":{"total":0}}`, ""),
+				chat.Spend{Model: "p/elegido", Responded: "p/elegido"}},
+			{"an api that reports the cache", spend("anthropic-messages", free, ""),
+				chat.Spend{Input: ptr(5), Output: ptr(2), CacheRead: ptr(0), CacheWrite: ptr(0), Model: "p/elegido", Responded: "p/elegido"}},
+			{"an api that does not", spend("openai-responses", free, `"responseModel":"otro",`),
+				chat.Spend{Input: ptr(5), Output: ptr(2), Model: "p/elegido", Responded: "p/otro"}},
+		} {
+			if !reflect.DeepEqual(tc.got, tc.want) {
+				got, _ := json.Marshal(tc.got)
+				want, _ := json.Marshal(tc.want)
+				t.Errorf("%s: %s, want %s", tc.name, got, want)
+			}
+		}
+	})
+
 	t.Run("queue and compaction", func(t *testing.T) {
 		c := apply(feed(t, lines(start,
 			`{"type":"queue_update","steering":["ahora"],"followUp":["después"]}`,
@@ -139,7 +228,7 @@ func TestTranslate(t *testing.T) {
 		c = apply(feed(t, lines(start,
 			`{"type":"compaction_start","reason":"threshold"}`,
 			`{"type":"compaction_end","reason":"threshold","result":{"summary":"resumen","usage":{"input":7,"output":3,"cost":{"total":0.1}}},"aborted":false}`)))
-		if c.Compacting || !reflect.DeepEqual(texts(c), []string{"resumen"}) || c.Usage.Input != 7 {
+		if c.Compacting || !reflect.DeepEqual(texts(c), []string{"resumen"}) || c.Usage.Input == nil || *c.Usage.Input != 7 {
 			t.Errorf("compacted: %+v", c)
 		}
 		c = apply(feed(t, lines(start,
@@ -187,3 +276,5 @@ func TestTranslate(t *testing.T) {
 		}
 	})
 }
+
+func ptr[T any](v T) *T { return &v }

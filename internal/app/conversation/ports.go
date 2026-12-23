@@ -15,6 +15,16 @@ type Engine interface {
 	Stop() chat.Pending
 	// Answer replies to an open question.
 	Answer(id string, a chat.Answer) error
+	// Models lists the models the engine has configured.
+	Models() ([]chat.ModelInfo, error)
+	// SetModel changes the model, also in the middle of a turn.
+	SetModel(provider, id string) error
+	// Efforts lists the thinking levels of the model in use.
+	Efforts() ([]string, error)
+	// SetEffort changes the thinking level.
+	SetEffort(level string) error
+	// Commands names the commands the engine takes in a message.
+	Commands() ([]string, error)
 	// Close ends the engine. It can be repeated.
 	Close() error
 }
@@ -35,6 +45,8 @@ type Log interface {
 	// Append saves an event and returns the record it became. A record with a
 	// number was written, even if there is an error too.
 	Append(e chat.Event) (session.Record, error)
+	// Rename saves a title given by hand, like Append; an empty one removes it.
+	Rename(title string) (session.Record, error)
 	// Close releases the session.
 	Close() error
 }

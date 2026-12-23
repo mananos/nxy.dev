@@ -46,6 +46,9 @@ func TestCheck(t *testing.T) {
 		{"app/conversation imports store/sessions", Pkg{ImportPath: m("internal/app/conversation"), Imports: []string{m("internal/store/sessions")}}, true},
 		{"app/conversation depends on net", Pkg{ImportPath: m("internal/app/conversation"), Deps: []string{"net/http"}}, true},
 		{"app/conversation imports chat and session", Pkg{ImportPath: m("internal/app/conversation"), Imports: []string{m("internal/chat"), m("internal/session"), "context"}, Deps: []string{m("internal/chat"), m("internal/session"), "context"}}, false},
+		{"shell/input imports platform", Pkg{ImportPath: m("internal/shell/input"), Imports: []string{m("internal/platform")}, Deps: []string{m("internal/platform")}}, true},
+		{"host/pi imports terminal", Pkg{ImportPath: m("internal/host/pi"), Imports: []string{m("internal/terminal")}}, true},
+		{"terminal imports shell/input", Pkg{ImportPath: m("internal/terminal"), Imports: []string{m("internal/shell/input")}}, false},
 		{"cmd/nxy imports everything", Pkg{ImportPath: m("cmd/nxy"), Imports: []string{
 			m("internal/store/sqlite"), m("internal/host/claudecode"), m("internal/runner"),
 			m("internal/tools"), m("internal/update"), m("internal/app"), m("internal/platform"),

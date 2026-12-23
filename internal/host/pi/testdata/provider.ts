@@ -1,0 +1,96 @@
+// Only for the tests: a provider without an account that calls no model. A
+// message "<tool> <json>" asks for that tool, and the result of a tool, or the
+// reason it was blocked, is said back; "carpeta" says the folder of Claude that
+// is set, and "herramientas" the names of the tools declared to the model. It is
+// registered also under the name of the bridge.
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+const textOf = (content: any): string =>
+	typeof content === "string" ? content : content.map((part: any) => part.text ?? "").join("");
+
+// The system messages say which tools are added and removed, in order.
+function declared(messages: any[]): string {
+	const names = new Set<string>();
+	for (const message of messages) {
+		if (message.role !== "system") continue;
+		for (const tool of message.toolsRemoved ?? []) names.delete(tool.name);
+		for (const tool of message.toolsAdded ?? []) names.add(tool.name);
+	}
+	return [...names].sort().join(",");
+}
+
+function stream(model: any, context: any) {
+	const events = createAssistantMessageEventStream();
+	const output: any = {
+		role: "assistant",
+		content: [],
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "pending",
+		timestamp: Date.now(),
+	};
+	queueMicrotask(() => {
+		const last = context.messages.filter((m: any) => m.role !== "system").at(-1);
+		events.push({ type: "start", partial: output });
+		let reply = "";
+		if (last.role !== "toolResult") {
+			const asked = textOf(last.content);
+			if (asked === "carpeta") reply = `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`;
+			if (asked === "herramientas") reply = `herramientas: ${declared(context.messages)}.`;
+		}
+		if (last.role === "toolResult" || reply) {
+			const text = reply || "resultado: " + textOf(last.content);
+			output.content.push({ type: "text", text });
+			events.push({ type: "text_start", contentIndex: 0, partial: output });
+			events.push({ type: "text_delta", contentIndex: 0, delta: text, partial: output });
+			events.push({ type: "text_end", contentIndex: 0, content: text, partial: output });
+			output.stopReason = "stop";
+		} else {
+			const said = textOf(last.content);
+			const space = said.indexOf(" ");
+			const call = {
+				type: "toolCall",
+				id: "llamada-1",
+				name: said.slice(0, space),
+				arguments: JSON.parse(said.slice(space + 1)),
+			};
+			output.content.push(call);
+			events.push({ type: "toolcall_start", contentIndex: 0, partial: output });
+			events.push({ type: "toolcall_end", contentIndex: 0, toolCall: call as any, partial: output });
+			output.stopReason = "toolUse";
+		}
+		events.push({ type: "done", reason: output.stopReason, message: output });
+		events.end();
+	});
+	return events;
+}
+
+export default function (pi: ExtensionAPI) {
+	for (const name of ["prueba", "claude-bridge"]) pi.registerProvider(name, {
+		baseUrl: "http://127.0.0.1:9",
+		apiKey: "sin-cuenta",
+		api: "prueba-api",
+		streamSimple: stream,
+		models: [
+			{
+				id: "prueba",
+				name: "Prueba",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 100000,
+				maxTokens: 1000,
+			},
+		],
+	});
+}

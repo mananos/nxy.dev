@@ -29,12 +29,26 @@ jobs:
           node-version: 24
       - name: install Pi
         run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.10.0
-      # No model nor account: the tests only use the RPC commands bash and get_messages.
-      - name: the real Pi leaves nothing behind and resumes a session
+      # The grep of Pi runs ripgrep and its find runs fd, and with PI_OFFLINE Pi
+      # does not download them. apt names fd "fdfind".
+      - name: install ripgrep and fd
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ripgrep fd-find
+      - name: install ripgrep and fd
+        if: runner.os == 'Windows'
+        run: choco install ripgrep fd -y --no-progress
+      # No model nor account: the tests use the RPC commands bash and get_messages, and a
+      # provider of testdata that calls nothing.
+      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches and keeps the folder of Claude
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders' -count=1 -v
+      - name: the shell holds a conversation with the real Pi
+        timeout-minutes: 10
+        env:
+          NXY_PI_TREE: "1"
+        run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
       - name: build the binary into the versioned folder
         shell: bash
         run: |
@@ -52,6 +66,10 @@ jobs:
             echo "### Hook startup time ($RUNNER_OS)"
             echo
             "$NXY_HOME/bin/$v/nxy$ext" bench hook -n 20 -shim bin/nxy.cmd
+            echo
+            echo "### Binary size ($RUNNER_OS)"
+            echo
+            echo "$(wc -c < "$NXY_HOME/bin/$v/nxy$ext") bytes"
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: shim smoke test (every hook event answers nothing)
         shell: bash

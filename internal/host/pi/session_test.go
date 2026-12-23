@@ -44,7 +44,7 @@ func open(t *testing.T, o Options) *client {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "fake.jsonl")
 	o.Dir = t.TempDir()
-	o.Env = []string{fakeVar + "=1", fakeLogVar + "=" + log}
+	o.Env = append(o.Env, fakeVar+"=1", fakeLogVar+"="+log)
 	o.argv = []string{os.Args[0]}
 	s, err := Open(o)
 	if err != nil {
@@ -118,7 +118,12 @@ func (c *client) launches() [][]string {
 	var out [][]string
 	for _, e := range c.received() {
 		if e.Argv != nil {
-			out = append(out, e.Argv)
+			argv := slices.Clone(e.Argv)
+			// the extension of permissions goes in every launch: see TestPermissions
+			if i := slices.Index(argv, "--extension"); i >= 0 {
+				argv = slices.Delete(argv, i, i+2)
+			}
+			out = append(out, argv)
 		}
 	}
 	return out
@@ -167,11 +172,14 @@ func TestSession(t *testing.T) {
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		c := open(t, Options{Model: "sonnet", Effort: "low", Session: file})
+		c := open(t, Options{Model: "anthropic/sonnet", Effort: "low", Session: file})
 		c.send("hola")
-		want := [][]string{{"--mode", "rpc", "--model", "sonnet", "--thinking", "low", "--session", file}}
+		want := [][]string{{"--mode", "rpc", "--session", file}}
 		if got := c.launches(); !reflect.DeepEqual(got, want) {
 			t.Errorf("launches = %q", got)
+		}
+		if got := c.sent(); !slices.Contains(got, "set_model anthropic/sonnet") || !slices.Contains(got, "set_thinking_level low") {
+			t.Errorf("commands = %q", got)
 		}
 	})
 
@@ -273,8 +281,15 @@ func TestSession(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "no hay modelo") {
 			t.Fatalf("err = %v", err)
 		}
+		var p *chat.Problem
+		if !errors.As(err, &p) || p.Trouble != chat.TroubleOther {
+			t.Fatalf("problem = %#v", err)
+		}
 		c.send("hola")
 		c.until(ofType(chat.TurnEnded))
+		if !slices.ContainsFunc(c.events, func(e chat.Event) bool { return e.Type == chat.Notice && e.Trouble == chat.TroubleOther }) {
+			t.Errorf("the rejection is not an event: %+v", c.events)
+		}
 		if c.count(chat.TurnStarted) != 1 {
 			t.Errorf("events = %+v", c.events)
 		}
@@ -284,7 +299,7 @@ func TestSession(t *testing.T) {
 		c := open(t, Options{})
 		c.send("caete")
 		c.until(ofType(chat.TurnEnded))
-		if c.chat.Turn.Result != chat.Failed || !strings.Contains(c.chat.Turn.Error, "se rompió todo") {
+		if c.chat.Turn.Result != chat.Failed || c.chat.Turn.Trouble != chat.TroubleCut || !strings.Contains(c.chat.Turn.Error, "se rompió todo") {
 			t.Fatalf("turn = %+v", c.chat.Turn)
 		}
 		c.send("seguimos")
@@ -292,7 +307,7 @@ func TestSession(t *testing.T) {
 		c.wantTurn(chat.Done, "caete", "a medias", "seguimos", "hola")
 		want := [][]string{
 			{"--mode", "rpc"},
-			{"--mode", "rpc", "--model", "anthropic/opus", "--thinking", "high", "--session", "/sesiones/uno.jsonl"},
+			{"--mode", "rpc", "--session", "/sesiones/uno.jsonl"},
 		}
 		if got := c.launches(); !reflect.DeepEqual(got, want) {
 			t.Errorf("launches = %q", got)

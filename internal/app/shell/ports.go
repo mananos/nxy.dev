@@ -1,0 +1,68 @@
+// Package shell is the conversation in the terminal: it reads keys, follows
+// what is said and draws it. It knows neither the engine, nor the disk, nor the
+// console: they come through the interfaces of this file.
+package shell
+
+import (
+	"context"
+	"io"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+)
+
+// Screen is the terminal, already in raw mode.
+type Screen interface {
+	io.Writer
+	// Input gives what is typed. It is closed when the terminal is gone.
+	Input() <-chan []byte
+	// Size is the size of the visible window.
+	Size() (cols, rows int, err error)
+}
+
+// Chat is the conversation going on, which is saved as a session.
+type Chat interface {
+	// Snapshot is the conversation as saved, and the number of the last record
+	// in it, to Follow from.
+	Snapshot() (chat.Chat, int)
+	// Follow gives the records saved after from. It is closed once there will be
+	// no more, or when ctx is cancelled.
+	Follow(ctx context.Context, from int) <-chan session.Record
+	// Send gives the engine a message. It may take long.
+	Send(text string) error
+	// Answer replies to an open question. It may take long.
+	Answer(id string, a chat.Answer) error
+	// Stop ends the running turn and returns what was waiting in the queue. It
+	// may take long.
+	Stop() chat.Pending
+	// Models lists the models configured. It may take long, like the rest.
+	Models() ([]chat.ModelInfo, error)
+	// SetModel changes the model, also in the middle of a turn.
+	SetModel(provider, id string) error
+	// Efforts lists the thinking levels of the model in use.
+	Efforts() ([]string, error)
+	// SetEffort changes the thinking level.
+	SetEffort(level string) error
+	// Commands names the commands the engine takes in a message, without the /.
+	Commands() ([]string, error)
+	// Rename gives the conversation a title.
+	Rename(title string) error
+}
+
+// Sessions are the saved conversations of the folder of the shell.
+type Sessions interface {
+	// List gives them, the last active first.
+	List() ([]session.Entry, error)
+	// Switch goes on with a saved one and closes the one going on. If it cannot,
+	// that one stays as it was. It may take long.
+	Switch(id string) (Opened, error)
+}
+
+// Opened is the conversation switched to.
+type Opened struct {
+	ID      string
+	Chat    Chat
+	Missing bool   // its model cannot be used: another one has to be chosen
+	Asked   string // that model; empty for the one of the conversation
+	Warning error  // of closing the one left
+}

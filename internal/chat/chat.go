@@ -16,6 +16,10 @@ const (
 	KindCompacted Kind = "compacted"
 )
 
+// Command starts a line of the text of a failure that is a command to run
+// outside: it is shown whole, to be copied.
+const Command = "\t"
+
 // Item is one entry of the conversation, in the order it appeared.
 type Item struct {
 	Kind Kind   `json:"kind"`
@@ -26,19 +30,24 @@ type Item struct {
 	Open      bool            `json:"open,omitempty"`
 	Tool      string          `json:"tool,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
+	Action    Action          `json:"action,omitempty"`
+	Lines     *Lines          `json:"lines,omitempty"`
 	Failed    bool            `json:"failed,omitempty"`
+	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
 	Level     string          `json:"level,omitempty"`
+	Trouble   Trouble         `json:"trouble,omitempty"` // of a notice of a failure
 	Question  *Ask            `json:"question,omitempty"`
 	Answer    *Answer         `json:"answer,omitempty"`
 }
 
 // Turn is the state of the current turn, or of the last one.
 type Turn struct {
-	Running bool   `json:"running"`
-	Result  Result `json:"result,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Start   int    `json:"start"` // first item of the turn
+	Running bool    `json:"running"`
+	Result  Result  `json:"result,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	Trouble Trouble `json:"trouble,omitempty"`
+	Start   int     `json:"start"` // first item of the turn
 }
 
 // Chat is the snapshot of a conversation. The zero value is an empty one.
@@ -52,6 +61,8 @@ type Chat struct {
 	Retry      *Attempt `json:"retry,omitempty"`
 	Compacting bool     `json:"compacting,omitempty"`
 	Session    string   `json:"session,omitempty"` // see Event.Session
+	// Context is the last one reported; nil if none was.
+	Context *ContextUse `json:"context,omitempty"`
 }
 
 // Apply adds an event to the snapshot and returns the index of the first item
@@ -96,13 +107,15 @@ func (c *Chat) Apply(e Event) int {
 		}
 		return c.add(Item{Kind: KindCompacted, Text: e.Text})
 	case Notice:
-		return c.add(Item{Kind: KindNotice, Text: e.Text, Level: e.Level})
+		return c.add(Item{Kind: KindNotice, Text: e.Text, Level: e.Level, Trouble: e.Trouble})
 	case Model:
 		c.Model = e.Model
 	case Effort:
 		c.Effort = e.Effort
 	case Session:
 		c.Session = e.Session
+	case Context:
+		c.Context = e.Context
 	}
 	return len(c.Items)
 }
@@ -159,7 +172,7 @@ func (c *Chat) tool(e Event) int {
 		if i >= 0 {
 			return len(c.Items)
 		}
-		return c.add(Item{Kind: KindTool, ID: e.ID, Tool: e.Tool, Input: e.Input, Open: true})
+		return c.add(Item{Kind: KindTool, ID: e.ID, Tool: e.Tool, Input: e.Input, Action: e.Action, Open: true})
 	}
 	if i < 0 {
 		return len(c.Items)
@@ -167,7 +180,7 @@ func (c *Chat) tool(e Event) int {
 	it := &c.Items[i]
 	changed := it.put(e)
 	if e.Type == ToolEnded {
-		it.Open, it.Failed = false, e.Failed
+		it.Open, it.Failed, it.Blocked, it.Lines = false, e.Failed, e.Blocked, e.Lines
 		changed = true
 	}
 	if !changed {
@@ -208,16 +221,33 @@ func (c *Chat) spend(s *Spend) {
 	if s == nil {
 		return
 	}
-	c.Usage.Input += s.Input
-	c.Usage.Output += s.Output
-	c.Usage.CacheRead += s.CacheRead
-	c.Usage.CacheWrite += s.CacheWrite
-	c.Usage.Cost += s.Cost
+	u := &c.Usage
+	// what is shown as partial is the money: a count of tokens that was not
+	// reported, as that of the cache by some providers, leaves it whole
+	u.Partial = u.Partial || s.Partial || s.Cost == nil
+	u.Input = plus(u.Input, s.Input)
+	u.Output = plus(u.Output, s.Output)
+	u.CacheRead = plus(u.CacheRead, s.CacheRead)
+	u.CacheWrite = plus(u.CacheWrite, s.CacheWrite)
+	u.Cost = plus(u.Cost, s.Cost)
+}
+
+// plus adds what was reported. It gives a new value: snapshots share the old one.
+func plus[T int | float64](total, part *T) *T {
+	if part == nil {
+		return total
+	}
+	sum := *part
+	if total != nil {
+		sum += *total
+	}
+	return &sum
 }
 
 // end closes the turn: nothing stays open and no question stays pending.
 func (c *Chat) end(e Event) int {
 	c.Turn.Running, c.Turn.Result, c.Turn.Error = false, e.Result, e.Text
+	c.Turn.Trouble = e.Trouble
 	c.Retry, c.Compacting = nil, false
 	first := len(c.Items)
 	for i := range c.Items {

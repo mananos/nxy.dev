@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -106,7 +107,7 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:   "answering an unknown question changes nothing",
-			events: []Event{ask("q"), {Type: Answered, ID: "no", Answer: &Answer{Confirmed: true}}},
+			events: []Event{ask("q"), {Type: Answered, ID: "no", Answer: &Answer{Confirmed: new(bool)}}},
 			items:  []Item{asked("q")},
 			from:   1,
 		},
@@ -123,8 +124,8 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:   "question outside a turn is answered",
-			events: []Event{ask("q"), {Type: Answered, ID: "q", Answer: &Answer{Confirmed: true}}},
-			items:  []Item{{Kind: KindQuestion, ID: "q", Question: &Ask{Kind: AskConfirm, Title: "borrar?"}, Answer: &Answer{Confirmed: true}}},
+			events: []Event{ask("q"), {Type: Answered, ID: "q", Answer: &Answer{Confirmed: new(bool)}}},
+			items:  []Item{{Kind: KindQuestion, ID: "q", Question: &Ask{Kind: AskConfirm, Title: "borrar?"}, Answer: &Answer{Confirmed: new(bool)}}},
 		},
 		{
 			name:   "notice and compacted add items",
@@ -186,8 +187,8 @@ func TestApply(t *testing.T) {
 		apply(Event{Type: Model, Model: "opus"})
 		apply(Event{Type: Effort, Effort: "high"})
 		apply(Event{Type: Queue, Queue: &Pending{Steering: []string{"a"}, FollowUp: []string{"b"}}})
-		apply(Event{Type: Usage, Usage: &Spend{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4, Cost: 0.5}})
-		apply(Event{Type: Usage, Usage: &Spend{Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40, Cost: 0.25}})
+		apply(Event{Type: Usage, Usage: &Spend{Input: ptr(1), Output: ptr(2), CacheRead: ptr(3), CacheWrite: ptr(4), Cost: ptr(0.5)}})
+		apply(Event{Type: Usage, Usage: &Spend{Input: ptr(10), Output: ptr(20), CacheRead: ptr(30), CacheWrite: ptr(40), Cost: ptr(0.25)}})
 		apply(Event{Type: Retry, Retry: &Attempt{Number: 1, Max: 3}})
 		apply(Event{Type: Compacting})
 		apply(Event{Type: Session, Session: "/sesiones/uno.jsonl"})
@@ -200,7 +201,7 @@ func TestApply(t *testing.T) {
 		if !reflect.DeepEqual(ch.Queue, Pending{Steering: []string{"a"}, FollowUp: []string{"b"}}) {
 			t.Errorf("queue = %+v", ch.Queue)
 		}
-		if want := (Spend{Input: 11, Output: 22, CacheRead: 33, CacheWrite: 44, Cost: 0.75}); ch.Usage != want {
+		if want := (Spend{Input: ptr(11), Output: ptr(22), CacheRead: ptr(33), CacheWrite: ptr(44), Cost: ptr(0.75)}); !reflect.DeepEqual(ch.Usage, want) {
 			t.Errorf("usage = %+v", ch.Usage)
 		}
 		if ch.Retry == nil || ch.Retry.Number != 1 || !ch.Compacting {
@@ -223,4 +224,74 @@ func TestApply(t *testing.T) {
 			t.Errorf("retry = %+v", ch.Retry)
 		}
 	})
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestChat(t *testing.T) {
+	t.Run("only what was reported is added, and the sum says it is partial", func(t *testing.T) {
+		var ch Chat
+		first := &Spend{Input: ptr(1), Output: ptr(2), CacheRead: ptr(0), CacheWrite: ptr(0), Cost: ptr(0.5), Model: "a/b", Responded: "a/c"}
+		ch.Apply(Event{Type: Usage, Usage: first})
+		if ch.Usage.Partial || ch.Usage.Model != "" || ch.Usage.Responded != "" {
+			t.Errorf("whole: %+v", ch.Usage)
+		}
+		before := ch.Usage
+		ch.Apply(Event{Type: Usage, Usage: &Spend{Input: ptr(10)}})
+		want := Spend{Input: ptr(11), Output: ptr(2), CacheRead: ptr(0), CacheWrite: ptr(0), Cost: ptr(0.5), Partial: true}
+		if !reflect.DeepEqual(ch.Usage, want) {
+			t.Errorf("usage = %+v", ch.Usage)
+		}
+		if *before.Input != 1 || *first.Input != 1 {
+			t.Error("an earlier snapshot or event changed")
+		}
+	})
+	t.Run("nothing reported stays absent", func(t *testing.T) {
+		var ch Chat
+		ch.Apply(Event{Type: Usage, Usage: &Spend{}})
+		data, err := json.Marshal(ch.Usage)
+		if err != nil || string(data) != `{"partial":true}` {
+			t.Errorf("%s %v", data, err)
+		}
+	})
+	t.Run("a partial sum added to another", func(t *testing.T) {
+		var ch Chat
+		ch.Apply(Event{Type: Usage, Usage: &Spend{Input: ptr(1), Output: ptr(1), CacheRead: ptr(1), CacheWrite: ptr(1), Cost: ptr(1.0), Partial: true}})
+		if !ch.Usage.Partial {
+			t.Errorf("usage = %+v", ch.Usage)
+		}
+	})
+	t.Run("the turn keeps the trouble of the last one", func(t *testing.T) {
+		var ch Chat
+		ch.Apply(started())
+		ch.Apply(Event{Type: TurnEnded, Result: Failed, Text: "no", Trouble: TroubleLimit})
+		if ch.Turn.Trouble != TroubleLimit {
+			t.Errorf("turn = %+v", ch.Turn)
+		}
+		ch.Apply(started())
+		if ch.Turn.Trouble != "" {
+			t.Errorf("new turn = %+v", ch.Turn)
+		}
+	})
+	t.Run("a problem keeps its cause", func(t *testing.T) {
+		cause := errors.New("boom")
+		var err error = &Problem{Trouble: TroubleCut, Err: cause}
+		if err.Error() != "boom" || !errors.Is(err, cause) {
+			t.Errorf("%v", err)
+		}
+	})
+}
+
+func TestApplyKeepsWhatAToolDoes(t *testing.T) {
+	var c Chat
+	for _, e := range []Event{
+		{Type: TurnStarted},
+		{Type: ToolStarted, ID: "t", Tool: "edit", Action: ActionEdit},
+		{Type: ToolEnded, ID: "t", Lines: &Lines{Added: 2}},
+	} {
+		c.Apply(e)
+	}
+	if it := c.Items[0]; it.Action != ActionEdit || it.Lines == nil || *it.Lines != (Lines{Added: 2}) {
+		t.Errorf("item = %+v", it)
+	}
 }

@@ -63,7 +63,7 @@ func TestQuestions(t *testing.T) {
 			response fakeEntry
 		}{
 			{"s1", chat.Answer{Value: "b"}, fakeEntry{Value: value("b")}},
-			{"c1", chat.Answer{Confirmed: false}, fakeEntry{Confirmed: &no}},
+			{"c1", chat.Answer{Confirmed: &no}, fakeEntry{Confirmed: &no}},
 			{"i1", chat.Answer{Value: ""}, fakeEntry{Value: value("")}},
 			{"e1", chat.Answer{Value: "nuevo"}, fakeEntry{Value: value("nuevo")}},
 		}
@@ -75,7 +75,7 @@ func TestQuestions(t *testing.T) {
 		}
 		c.until(ofType(chat.TurnEnded))
 		for _, a := range answers {
-			if it := c.question(a.id); it.Open || it.Cancelled || it.Answer == nil || *it.Answer != a.give {
+			if it := c.question(a.id); it.Open || it.Cancelled || it.Answer == nil || !reflect.DeepEqual(*it.Answer, a.give) {
 				t.Errorf("%s = %+v", a.id, it)
 			}
 		}
@@ -88,7 +88,7 @@ func TestQuestions(t *testing.T) {
 		c := open(t, Options{})
 		c.send("cuatro")
 		c.until(asked("e1"))
-		c.answer("c1", chat.Answer{Confirmed: true})
+		c.answer("c1", chat.Answer{Confirmed: &yes})
 		if got := c.response("c1"); !reflect.DeepEqual(got, fakeEntry{Confirmed: &yes}) {
 			t.Errorf("response = %+v", got)
 		}
@@ -172,7 +172,7 @@ func TestQuestions(t *testing.T) {
 		}
 		var sent []string
 		for _, e := range c.received() {
-			if e.Type != "" && e.Type != "get_state" && e.Type != "prompt" {
+			if e.Type != "" && e.Type != "get_commands" && e.Type != "get_state" && e.Type != "prompt" && e.Type != "get_session_stats" {
 				sent = append(sent, e.Type)
 			}
 		}

@@ -35,7 +35,11 @@ func (s *Session) Stop() chat.Pending {
 }
 
 func (s *Session) stop(reply chan chat.Pending) {
-	s.cancelAsked() // before the abort: an extension that waits would hold it back
+	s.cancelAsked()              // before the abort: an extension that waits would hold it back
+	for _, req := range s.held { // Pi never had them
+		req.reply <- ErrStopped
+	}
+	s.held = nil
 	switch {
 	case s.stopping != nil:
 		s.stopping.replies = append(s.stopping.replies, reply)
@@ -70,6 +74,13 @@ func (s *Session) stopIfDone() {
 
 // kill ends by force a stop that Pi did not honor in time.
 func (s *Session) kill() {
+	s.destroy()
+	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Stopped}, ErrStopped)
+	s.finishStop()
+}
+
+// destroy kills the process. It does not tell anybody.
+func (s *Session) destroy() {
 	p := s.proc
 	p.tree.Kill()
 	p.in.close()
@@ -78,8 +89,6 @@ func (s *Session) kill() {
 	case <-time.After(closeGrace):
 	}
 	s.proc = nil // what it still says is of an earlier process
-	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Stopped}, ErrStopped)
-	s.finishStop()
 }
 
 // finishStop answers the Stop calls and sends what was held.

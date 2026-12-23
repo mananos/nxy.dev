@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -44,6 +45,10 @@ type piMessage struct {
 	Usage        *usage          `json:"usage"`
 	StopReason   string          `json:"stopReason"`
 	ErrorMessage string          `json:"errorMessage"`
+	API          string          `json:"api"`
+	Provider     string          `json:"provider"`
+	Model        string          `json:"model"`         // the one asked for
+	Answered     string          `json:"responseModel"` // only if another one answered
 }
 
 type block struct {
@@ -56,6 +61,7 @@ type result struct {
 	Content json.RawMessage `json:"content"`
 	Summary string          `json:"summary"`
 	Usage   *usage          `json:"usage"`
+	Details json.RawMessage `json:"details"` // of a shape of each tool
 }
 
 type usage struct {
@@ -97,16 +103,21 @@ func (t *translator) translate(line []byte) []chat.Event {
 	case "message_end":
 		return t.ended(r.Message)
 	case "tool_execution_start":
-		return one(chat.Event{Type: chat.ToolStarted, ID: r.ToolCallID, Tool: r.ToolName, Input: r.Args})
+		return one(chat.Event{Type: chat.ToolStarted, ID: r.ToolCallID, Tool: r.ToolName, Input: r.Args, Action: actionOf(r.ToolName)})
 	case "tool_execution_update":
 		return one(chat.Event{Type: chat.ToolOutput, ID: r.ToolCallID, Text: r.PartialResult.text()})
 	case "tool_execution_end":
-		return one(chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError})
+		e := chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError}
+		if r.ToolName == "edit" && !r.IsError {
+			e.Lines = r.Result.edited()
+		}
+		return one(e)
 	case "queue_update":
 		return one(chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: r.Steering, FollowUp: r.FollowUp}})
 	case "auto_retry_start":
 		return one(chat.Event{Type: chat.Retry, Retry: &chat.Attempt{
 			Number: r.Attempt, Max: r.MaxAttempts, DelayMS: r.DelayMS, Error: r.ErrorMessage,
+			Trouble: trouble(r.ErrorMessage),
 		}})
 	case "auto_retry_end":
 		return one(chat.Event{Type: chat.Retry})
@@ -118,6 +129,42 @@ func (t *translator) translate(line []byte) []chat.Event {
 		return one(chat.Event{Type: chat.Effort, Effort: r.Level})
 	}
 	return nil
+}
+
+// actionOf is what a tool of Pi does.
+func actionOf(tool string) chat.Action {
+	switch tool {
+	case "read", "ls":
+		return chat.ActionRead
+	case "grep", "find":
+		return chat.ActionSearch
+	case "edit", "write":
+		return chat.ActionEdit
+	case "bash":
+		return chat.ActionRun
+	}
+	return ""
+}
+
+// edited counts the lines of the diff Pi shows of an edit: each one starts with
+// "+", "-" or a space. It is nil without one.
+func (r *result) edited() *chat.Lines {
+	var details struct {
+		Diff string `json:"diff"`
+	}
+	if r == nil || json.Unmarshal(r.Details, &details) != nil || details.Diff == "" {
+		return nil
+	}
+	n := &chat.Lines{}
+	for _, l := range strings.Split(details.Diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "+"):
+			n.Added++
+		case strings.HasPrefix(l, "-"):
+			n.Removed++
+		}
+	}
+	return n
 }
 
 func one(e chat.Event) []chat.Event { return []chat.Event{e} }
@@ -176,7 +223,7 @@ func (t *translator) ended(m *piMessage) []chat.Event {
 			}
 		}
 	}
-	return append(out, spent(m.Usage)...)
+	return append(out, spent(m)...)
 }
 
 func (t *translator) settled(aborted bool) chat.Event {
@@ -185,7 +232,10 @@ func (t *translator) settled(aborted bool) chat.Event {
 	case aborted:
 		e.Result = chat.Stopped
 	case t.stopReason == "error":
-		e.Result, e.Text = chat.Failed, t.failure
+		e.Result, e.Text, e.Trouble = chat.Failed, t.failure, trouble(t.failure)
+	case t.stopReason == "length":
+		e.Result, e.Trouble = chat.Failed, chat.TroubleTooLong
+		e.Text = cmp.Or(t.failure, "La respuesta quedó cortada: llegó al largo máximo.")
 	}
 	t.stopReason, t.failure = "", ""
 	return e
@@ -200,16 +250,45 @@ func compacted(r record) []chat.Event {
 		}
 		return out
 	}
-	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), spent(r.Result.Usage)...)
+	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), spent(&piMessage{Usage: r.Result.Usage})...)
 }
 
-func spent(u *usage) []chat.Event {
+// spent is what a message says it used. Pi puts a 0 in what the provider did
+// not report.
+func spent(m *piMessage) []chat.Event {
+	u := m.Usage
 	if u == nil {
 		return nil
 	}
-	return one(chat.Event{Type: chat.Usage, Usage: &chat.Spend{
-		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: u.Cost.Total,
-	}})
+	s := &chat.Spend{}
+	if u.Input != 0 || u.Output != 0 || u.CacheRead != 0 || u.CacheWrite != 0 {
+		s.Input, s.Output = &u.Input, &u.Output
+		if u.CacheRead != 0 || reportsCache(m.API) {
+			s.CacheRead = &u.CacheRead
+		}
+		if u.CacheWrite != 0 || reportsCache(m.API) {
+			s.CacheWrite = &u.CacheWrite
+		}
+	}
+	if u.Cost.Total != 0 { // with tokens, a 0 is a price nobody knows
+		s.Cost = &u.Cost.Total
+	}
+	if m.Model != "" {
+		s.Model = m.Provider + "/" + m.Model
+		switch {
+		case m.Answered != "":
+			s.Responded = m.Provider + "/" + m.Answered
+		case m.StopReason != "error": // a failed call may have had no answer
+			s.Responded = s.Model
+		}
+	}
+	return one(chat.Event{Type: chat.Usage, Usage: s})
+}
+
+// reportsCache says whether the protocol counts cache reads and writes, so that
+// a 0 means there were none.
+func reportsCache(api string) bool {
+	return api == "anthropic-messages" || api == "bedrock-converse-stream"
 }
 
 func blocks(content json.RawMessage) []block {

@@ -1,0 +1,247 @@
+package terminal
+
+import (
+	"bufio"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/ptytest"
+)
+
+// helperEnv turns the test binary into the program that runs inside the
+// simulated terminal.
+const helperEnv = "NXY_TERMINAL_HELPER"
+
+func TestMain(m *testing.M) {
+	mode := os.Getenv(helperEnv)
+	if mode == "" {
+		os.Exit(m.Run())
+	}
+	if err := helper(mode); err != nil {
+		fmt.Printf("helper failed: %v\r\n", err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func helper(mode string) error {
+	before, err := save(os.Stdin, os.Stdout)
+	if err != nil {
+		return err
+	}
+	switch mode {
+	case "keys":
+		t, err := Open(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		defer t.Close()
+		fmt.Fprint(t, "ñandú€ ready;\r\n")
+		var got []byte
+		for b := range t.Input() {
+			got = append(got, b...)
+			if strings.ContainsRune(string(got), '\r') {
+				fmt.Fprintf(t, "got=%s;\r\n", hex.EncodeToString(got))
+				return nil
+			}
+		}
+		return errors.New("input closed early")
+	case "size":
+		t, err := Open(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		defer t.Close()
+		fmt.Fprint(t, "ready;\r\n")
+		for b := range t.Input() {
+			if strings.ContainsRune(string(b), 'q') {
+				return nil
+			}
+			cols, rows, err := t.Size()
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(t, "size=%dx%d;\r\n", cols, rows)
+		}
+		return errors.New("input closed early")
+	case "panic":
+		raw := false
+		func() {
+			defer func() { _ = recover() }()
+			t, err := Open(os.Stdin, os.Stdout)
+			if err != nil {
+				panic(err)
+			}
+			defer t.Close()
+			during, err := save(os.Stdin, os.Stdout)
+			raw = err == nil && during != before
+			panic("boom")
+		}()
+		after, err := save(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("raw=%v;restored=%v;\r\n", raw, after == before)
+		// The terminal echoes and gives whole lines again.
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			return err
+		}
+		fmt.Printf("line=[%s];\r\n", strings.TrimRight(line, "\r\n"))
+		return nil
+	case "once":
+		first, err := Open(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		if err := first.Close(); err != nil {
+			return err
+		}
+		if _, ok := <-first.Input(); ok {
+			return errors.New("input still open after Close")
+		}
+		second, err := Open(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		defer second.Close()
+		if err := first.Close(); err != nil {
+			return err
+		}
+		during, err := save(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(second, "stillraw=%v;\r\n", during != before)
+		return nil
+	case "outpipe":
+		r, w, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		defer w.Close()
+		_, openErr := Open(os.Stdin, w)
+		after, err := save(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("notterminal=%v;untouched=%v;\r\n", errors.Is(openErr, ErrNotTerminal), after == before)
+		return nil
+	}
+	return fmt.Errorf("unknown mode %q", mode)
+}
+
+const wait = 20 * time.Second
+
+func start(t *testing.T, mode string) *ptytest.Session {
+	t.Helper()
+	s, err := ptytest.Start([]string{os.Args[0]}, []string{helperEnv + "=" + mode}, 120, 30)
+	if errors.Is(err, ptytest.ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+func expect(t *testing.T, s *ptytest.Session, text string) {
+	t.Helper()
+	if err := s.Expect(text, wait); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func send(t *testing.T, s *ptytest.Session, text string) {
+	t.Helper()
+	if err := s.Send(text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exits(t *testing.T, s *ptytest.Session) {
+	t.Helper()
+	code, err := s.Wait(wait)
+	if err != nil || code != 0 {
+		t.Fatalf("exit %d, %v\n%s", code, err, s.Output())
+	}
+}
+
+func TestTerminal(t *testing.T) {
+	t.Run("keys and accents end to end", func(t *testing.T) {
+		s := start(t, "keys")
+		expect(t, s, "ñandú€ ready;")
+		// Ctrl+C is one more key: it interrupts nothing.
+		typed := "hola ñandú €😀\x1b[A\x03\r"
+		send(t, s, typed)
+		expect(t, s, "got="+hex.EncodeToString([]byte(typed))+";")
+		exits(t, s)
+	})
+
+	t.Run("size follows the window", func(t *testing.T) {
+		s := start(t, "size")
+		expect(t, s, "ready;")
+		send(t, s, "s")
+		expect(t, s, "size=120x30;")
+		if err := s.Resize(90, 20); err != nil {
+			t.Fatal(err)
+		}
+		// The new size takes a moment to reach the program.
+		var err error
+		for i := 0; i < 50; i++ {
+			send(t, s, "s")
+			if err = s.Expect("size=90x20;", 200*time.Millisecond); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		send(t, s, "q")
+		exits(t, s)
+	})
+
+	t.Run("restored after a panic", func(t *testing.T) {
+		s := start(t, "panic")
+		expect(t, s, "raw=true;restored=true;")
+		if raw := s.Raw(); !strings.Contains(raw, pasteOn) || !strings.Contains(raw, pasteOff) {
+			t.Fatalf("bracketed paste not turned on and off: %q", raw)
+		}
+		send(t, s, "abc")
+		expect(t, s, "abc")
+		send(t, s, "\r")
+		expect(t, s, "line=[abc];")
+		exits(t, s)
+	})
+
+	t.Run("close restores only once", func(t *testing.T) {
+		s := start(t, "once")
+		expect(t, s, "stillraw=true;")
+		exits(t, s)
+	})
+
+	t.Run("output that is not a terminal", func(t *testing.T) {
+		s := start(t, "outpipe")
+		expect(t, s, "notterminal=true;untouched=true;")
+		exits(t, s)
+	})
+
+	t.Run("pipes", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		defer w.Close()
+		if term, err := Open(r, w); !errors.Is(err, ErrNotTerminal) || term != nil {
+			t.Fatalf("Open with pipes = %v, %v; want ErrNotTerminal", term, err)
+		}
+	})
+}
