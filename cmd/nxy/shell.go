@@ -87,7 +87,9 @@ func converse(stdout io.Writer, f shellFlags) error {
 	if err != nil {
 		return err
 	}
-	held := &shellSessions{store: sessions.New(filepath.Join(user, "sessions")), dir: dir, noAsk: f.noAsk}
+	held := &shellSessions{
+		store: sessions.New(filepath.Join(user, "sessions")), dir: dir, noAsk: f.noAsk, told: &pi.Told{},
+	}
 	config := shell.Config{NoAsk: f.noAsk, Sessions: held}
 	if f.last {
 		entries, err := held.List()
@@ -143,6 +145,7 @@ type shellSessions struct {
 	store *sessions.Store
 	dir   string
 	noAsk bool
+	told  *pi.Told // said once while the shell is open
 
 	mu            sync.Mutex // held while the one going on changes
 	model, effort string     // asked for the next one resumed
@@ -157,7 +160,7 @@ func (s *shellSessions) config(id, model, effort string, missing *bool) conversa
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, missing),
+		Launch: launchPi(s.noAsk, s.told, missing),
 		Model:  model,
 		Effort: effort,
 	}
@@ -231,9 +234,9 @@ func (s *shellSessions) end() (string, error) {
 // launchPi starts Pi and sees that it can be talked to: with its permissions and
 // with some provider. A model that cannot be used leaves it open, without taking
 // messages, and is told in missing.
-func launchPi(noAsk bool, missing *bool) conversation.Launch {
+func launchPi(noAsk bool, told *pi.Told, missing *bool) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told})
 		if err != nil {
 			return nil, err
 		}

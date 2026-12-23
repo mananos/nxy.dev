@@ -255,6 +255,38 @@ func TestShellModelFlag(t *testing.T) {
 	})
 }
 
+func TestShellSearchTools(t *testing.T) {
+	w := newShellWorld(t)
+	mustWrite(t, os.Getenv("NXY_PI")+".jsonl", "") // the file the fake says it goes on by
+	w.open()
+	w.send("primera\r")
+	w.expect("eco:primera")
+	w.quit()
+	// told counts the warnings on the terminal, one mark for each program
+	told := func() {
+		t.Helper()
+		for _, mark := range []string{"(grep)", "(find)"} {
+			if n := strings.Count(w.s.Output(), mark); n != 1 {
+				t.Fatalf("%s is %d times in %q", mark, n, w.s.Output())
+			}
+		}
+	}
+
+	t.Setenv(fakeMissingVar, "1")
+	w.start()
+	w.expect("(find)")
+	told()
+	w.send("/sesiones primera\r")
+	w.expect("Elegí")
+	time.Sleep(time.Second)
+	w.send("\r")
+	w.expect("eco:primera") // the other one, with its own Pi
+	w.send("segunda\r")
+	w.expect("eco:segunda")
+	told()
+	w.quit()
+}
+
 func TestShell(t *testing.T) {
 	t.Run("message, answer and exit", func(t *testing.T) {
 		w := newShellWorld(t)

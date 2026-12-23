@@ -26,6 +26,8 @@ type uiRequest struct {
 	Prefill     string   `json:"prefill"`
 	Timeout     int      `json:"timeout"` // in milliseconds
 	NotifyType  string   `json:"notifyType"`
+	StatusKey   string   `json:"statusKey"` // of setStatus
+	StatusText  string   `json:"statusText"`
 }
 
 type uiResponse struct {
@@ -67,7 +69,8 @@ func (s *Session) Answer(id string, a chat.Answer) error {
 }
 
 // extensionUI takes what an extension asks of the screen. What is neither a
-// question nor a notification is ignored.
+// question, a notification nor the status of the programs that are missing is
+// ignored.
 func (s *Session) extensionUI(line []byte) {
 	var r uiRequest
 	// a field of another shape leaves the rest of the request readable
@@ -75,6 +78,8 @@ func (s *Session) extensionUI(line []byte) {
 	switch kind := chat.AskKind(r.Method); {
 	case r.Method == "notify":
 		s.emit(chat.Event{Type: chat.Notice, Level: cmp.Or(r.NotifyType, "info"), Text: r.Message})
+	case r.Method == "setStatus" && r.StatusKey == searchStatus:
+		s.missingPrograms(r.StatusText)
 	case kind == chat.AskInput && r.Title == permissionsTitle:
 		s.permission(r)
 	case kind == chat.AskInput && r.Title == searchTitle:

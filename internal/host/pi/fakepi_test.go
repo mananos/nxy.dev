@@ -146,8 +146,11 @@ func fakePi() {
 	// stopping is the scenario of the turn that waits to be stopped, and
 	// prompt the id of its message.
 	stopping, prompt := "", ""
-	unanswered := 0   // questions of a turn that settles once all are answered
-	runningCall := "" // tool call that ends once its permission is answered
+	unanswered := 0                                // questions of a turn that settles once all are answered
+	runningCall := ""                              // tool call that ends once its permission is answered
+	if os.Getenv(fakeModeVar) == "sin programas" { // as the extension says it
+		say(`{"type":"extension_ui_request","id":"p1","method":"setStatus","statusKey":"nxy:faltan","statusText":"[\"rg\",\"fd\"]"}`)
+	}
 	// The limit of a scanner is far above what the tests send.
 	in := json.NewDecoder(os.Stdin)
 	for {

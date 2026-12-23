@@ -112,9 +112,7 @@ func itemLines(c chat.Chat, i int, current string, brief bool) []line {
 			out = troubleLines(it.Trouble, it.Text)
 			break
 		}
-		for _, l := range lines(it.Text) {
-			out = append(out, text(l, st))
-		}
+		out = noticeLines(it.Text, st)
 	case chat.KindCompacted:
 		out = []line{text("— Se compactó la charla —", dim)}
 	}
@@ -131,6 +129,25 @@ func lines(s string) []string {
 		return nil
 	}
 	return strings.Split(s, "\n")
+}
+
+// noticeLines are those of a notice of no kind of failure, where a command goes
+// by itself and whole, like in the failures.
+func noticeLines(s string, st style) []line {
+	if lines(s) == nil {
+		return nil
+	}
+	var out []line
+	for _, l := range strings.Split(strings.Trim(s, "\n"), "\n") {
+		if command, ok := strings.CutPrefix(l, chat.Command); ok {
+			out = append(out, line{spans: []span{{Clean(command), plain}}, whole: true})
+			continue
+		}
+		for _, part := range strings.Split(Clean(l), "\n") {
+			out = append(out, text(part, st))
+		}
+	}
+	return out
 }
 
 // toolLines draws a tool. permission is the question asked for it, nil if none

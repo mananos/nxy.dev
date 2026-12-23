@@ -28,12 +28,18 @@ export default function (pi: ExtensionAPI) {
 
 	// Pi leaves grep, find and ls off. The grep and find of Pi run a program
 	// that Pi downloads if it is not there: without it they stay off.
-	pi.on("session_start", () => {
+	// What is missing is told to nxy, which warns the person.
+	pi.on("session_start", (_event, ctx) => {
 		// where Pi looks for it: its bin folder, and then the PATH
 		const found = (...names: string[]) =>
 			existsSync(join(getAgentDir(), "bin", names[0] + (process.platform === "win32" ? ".exe" : ""))) ||
 			names.some((name) => !spawnSync(name, ["--version"], { stdio: "ignore" }).error);
-		const wanted: Record<string, boolean> = { grep: found("rg"), find: found("fd", "fdfind"), ls: true };
+		const rg = found("rg");
+		const fd = found("fd", "fdfind");
+		const wanted: Record<string, boolean> = { grep: rg, find: fd, ls: true };
+		const missing = [...(rg ? [] : ["rg"]), ...(fd ? [] : ["fd"])];
+		// The key is reserved: nxy takes it as the programs that are missing.
+		if (missing.length > 0) ctx.ui.setStatus("nxy:faltan", JSON.stringify(missing));
 		const active = pi.getActiveTools();
 		const next = new Set(active);
 		// Only the ones of Pi, and those that --tools or --exclude-tools left

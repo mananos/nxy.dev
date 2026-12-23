@@ -135,9 +135,24 @@ func TestProviders(t *testing.T) {
 		}
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, "nxy.mts"), string(extensionSource))
+		// the only value the extension takes from Pi
+		module := filepath.Join(dir, "node_modules", "@earendil-works", "pi-coding-agent")
+		writeFile(t, filepath.Join(module, "package.json"), `{"type":"module","main":"index.js"}`)
+		writeFile(t, filepath.Join(module, "index.js"), `export const getAgentDir = () => "sin-carpeta";`)
 		writeFile(t, filepath.Join(dir, "probar.mjs"), `
-const handlers = {};
-(await import("./nxy.mts")).default({ registerCommand() {}, on: (name, h) => (handlers[name] = h) });
+const all = {};
+(await import("./nxy.mts")).default({
+	registerCommand() {},
+	getActiveTools: () => [],
+	getAllTools: () => [],
+	setActiveTools() {},
+	on: (name, h) => (all[name] ??= []).push(h),
+});
+const fire = async (name, event, ctx) => { for (const h of all[name]) await h(event, ctx); };
+const handlers = {
+	session_start: (event, ctx) => fire("session_start", event, { ui: { setStatus() {} }, ...ctx }),
+	model_select: (event) => fire("model_select", event),
+};
 const seen = [];
 const see = () => seen.push(process.env.CLAUDE_CONFIG_DIR ?? null);
 for (const before of ["mía", undefined]) {

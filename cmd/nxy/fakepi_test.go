@@ -20,6 +20,8 @@ import (
 const (
 	shellTestVar  = "NXY_SHELL_TEST"
 	fakePiLockVar = "NXY_SHELL_TEST_LOCK"
+	// fakeMissingVar set makes the fake say that rg and fd are not there.
+	fakeMissingVar = "NXY_SHELL_TEST_MISSING"
 )
 
 func shellTestWanted() bool { return os.Getenv(shellTestVar) != "" }
@@ -122,6 +124,10 @@ func fakeShellPi() {
 	queued := []string{}
 	running := false
 	asked := 0
+	if os.Getenv(fakeMissingVar) != "" { // as the extension says it
+		say(map[string]any{"type": "extension_ui_request", "id": "p1", "method": "setStatus",
+			"statusKey": "nxy:faltan", "statusText": `["rg","fd"]`})
+	}
 	in := json.NewDecoder(os.Stdin)
 	for {
 		var c struct{ ID, Type, Message, Value, ModelID, Level string }

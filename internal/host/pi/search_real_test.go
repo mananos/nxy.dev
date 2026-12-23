@@ -192,6 +192,18 @@ func TestPiSearch(t *testing.T) {
 		has(t, declared(t, c), map[string]bool{"read": true, "grep": true, "find": false, "ls": false, "bash": false})
 	})
 
+	t.Run("con los programas no hay aviso", func(t *testing.T) {
+		c := open(t, setup{dir: t.TempDir(), agent: t.TempDir()})
+		declared(t, c)
+		got := searchNotices(c.chat)
+		if fd && len(got) != 0 {
+			t.Errorf("notices = %q", got)
+		}
+		if !fd && (len(got) != 1 || strings.Contains(got[0], "(grep)")) {
+			t.Errorf("without fd, only of it: %q", got)
+		}
+	})
+
 	// bare is a PATH with no programs, and Pi free to download them
 	bare := func(t *testing.T) []string { return []string{"PATH=" + t.TempDir(), "PI_OFFLINE="} }
 	binary := func(name string) string {
@@ -212,6 +224,9 @@ func TestPiSearch(t *testing.T) {
 		}
 		if out := got(t, c, `ls {}`); !strings.Contains(out, "a.txt") {
 			t.Errorf("ls: %q", out)
+		}
+		if got := searchNotices(c.chat); len(got) != 1 || !strings.Contains(got[0], "(grep)") || !strings.Contains(got[0], "(find)") {
+			t.Errorf("notices = %q", got)
 		}
 		var downloaded []string
 		err := filepath.WalkDir(filepath.Join(agent, "bin"), func(path string, d fs.DirEntry, err error) error {

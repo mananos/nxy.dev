@@ -45,6 +45,9 @@ type Options struct {
 	Session string   // session file to go on with; empty starts one
 	Env     []string // added to the inherited environment
 	NoAsk   bool     // every tool runs without asking for permission
+	// Told is shared by the Sessions that say a thing only once among them; nil
+	// leaves it to this one.
+	Told *Told
 
 	// swapped by the tests
 	argv    []string // instead of the located Pi
@@ -185,6 +188,9 @@ func Open(o Options) (*Session, error) {
 			return nil, notInstalled(err)
 		}
 		o.argv = install.Argv()
+	}
+	if o.Told == nil {
+		o.Told = &Told{}
 	}
 	if o.grace == 0 {
 		o.grace = stopGrace

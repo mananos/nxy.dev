@@ -303,6 +303,17 @@ informar · gasto sin informar`
 		}
 	})
 
+	t.Run("a command of a warning is one row, however long", func(t *testing.T) {
+		command := "instalar " + strings.Repeat("paquete ", 20) + "fin"
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.Notice, Level: "warning", Text: "falta algo:\n" + chat.Command + command + "\ndespués"})
+		got := (&Painter{}).Paint(View{Chat: c, Width: 30, Height: 100})
+		if !strings.Contains(got, "\r\n"+command+"\r\n") {
+			t.Errorf("%q", got)
+		}
+		mustContain(t, got, "\x1b[33mfalta algo:\x1b[0m", "\x1b[33mdespués\x1b[0m")
+	})
+
 	t.Run("a hint of many lines", func(t *testing.T) {
 		s := newScreen(t, 80, 100)
 		s.write((&Painter{}).Paint(View{Width: 80, Height: 100, Hint: "no anduvo\n\tentrar ya\nprobá de nuevo"}))
