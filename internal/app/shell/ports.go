@@ -45,4 +45,23 @@ type Chat interface {
 	SetEffort(level string) error
 	// Commands names the commands the engine takes in a message, without the /.
 	Commands() ([]string, error)
+	// Rename gives the conversation a title.
+	Rename(title string) error
+}
+
+// Sessions are the saved conversations of the folder of the shell.
+type Sessions interface {
+	// List gives them, the last active first.
+	List() ([]session.Entry, error)
+	// Switch goes on with a saved one and closes the one going on. If it cannot,
+	// that one stays as it was. It may take long.
+	Switch(id string) (Opened, error)
+}
+
+// Opened is the conversation switched to.
+type Opened struct {
+	ID      string
+	Chat    Chat
+	Missing bool  // its model cannot be used: another one has to be chosen
+	Warning error // of closing the one left
 }

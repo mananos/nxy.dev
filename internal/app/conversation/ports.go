@@ -45,6 +45,8 @@ type Log interface {
 	// Append saves an event and returns the record it became. A record with a
 	// number was written, even if there is an error too.
 	Append(e chat.Event) (session.Record, error)
+	// Rename saves a title given by hand, like Append; an empty one removes it.
+	Rename(title string) (session.Record, error)
 	// Close releases the session.
 	Close() error
 }

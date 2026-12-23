@@ -37,6 +37,9 @@ func (s *shell) press(keys []input.Key) bool {
 		}
 		if text, ok := s.box.Handle(k); ok {
 			s.submit(text)
+			if s.quitting {
+				return true
+			}
 		}
 	}
 	return false
@@ -52,7 +55,8 @@ func (s *shell) stop() {
 	if s.sending != nil {
 		s.sending.stopped = true
 	}
-	go func() { s.stops <- s.Chat.Stop() }()
+	engine := s.Chat
+	go func() { s.stops <- engine.Stop() }()
 }
 
 // settle puts back in the box what was queued, once the engine stopped and the

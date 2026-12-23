@@ -144,8 +144,9 @@ func (s *shell) answer(reply chat.Answer) {
 	}
 	s.answered[id] = true
 	s.hint = ""
+	engine := s.Chat
 	go func() {
-		if err := s.Chat.Answer(id, reply); err != nil {
+		if err := engine.Answer(id, reply); err != nil {
 			select {
 			case s.refused <- err:
 			case <-s.gone:

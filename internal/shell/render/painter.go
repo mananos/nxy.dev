@@ -20,6 +20,7 @@ type Painter struct {
 	skip  int          // logical lines of item done that are there too
 	asked map[int]bool // questions that are there before their turn
 	ended *chat.Turn   // the end of a turn that is there
+	left  int          // items never drawn, of which it has to be told
 
 	// of the rows below the history
 	widths              []int
@@ -29,8 +30,12 @@ type Painter struct {
 
 // Reset forgets the history, to draw another conversation below it.
 func (p *Painter) Reset() {
-	p.done, p.skip, p.asked, p.ended = 0, 0, nil, nil
+	p.done, p.skip, p.asked, p.ended, p.left = 0, 0, nil, nil, 0
 }
+
+// From leaves the first n items out of what is drawn, saying that there are
+// more.
+func (p *Painter) From(n int) { p.done, p.left = n, n }
 
 // Paint returns what has to be written for the terminal to show v.
 func (p *Painter) Paint(v View) string {
@@ -40,6 +45,10 @@ func (p *Painter) Paint(v View) string {
 	room := max(v.Height-1, 1) - len(foot)
 
 	var history []row
+	if p.left > 0 {
+		history = p.rows([]line{text("— "+count(p.left, "entrada anterior", "entradas anteriores")+" —", dim)}, v.Width)
+		p.left = 0
+	}
 	for p.done < len(c.Items) && final(c, p.done) {
 		history = append(history, p.commit(c, v.Width)...)
 	}

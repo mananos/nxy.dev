@@ -28,15 +28,19 @@ type option struct {
 	entry render.MenuEntry
 	value string       // what names it in the argument of a command
 	set   func() error // chooses it
+	then  func(*shell) // or this, which the loop runs, instead of set
 }
 
 // change is what came of asking the engine for a list, or for a change.
 type change struct {
-	err    error
-	list   *picker  // the one that was asked for
-	loaded []option // its options
-	missed *picker  // to choose from: the argument named none
-	why    string   // of missed
+	err      error
+	list     *picker  // the one that was asked for
+	loaded   []option // its options
+	missed   *picker  // to choose from: the argument named none
+	why      string   // of missed
+	said     string   // of what was done
+	opened   *Opened  // the conversation switched to
+	switched bool     // it is what came of a switch
 }
 
 // apart runs a request about the model after the ones before it, so that the
@@ -146,6 +150,10 @@ func (s *shell) changed(c change) {
 		return
 	}
 	s.changing--
+	if c.switched {
+		s.entered(c)
+		return
+	}
 	switch {
 	case c.err != nil:
 		s.hint = failure(c.err)
@@ -154,6 +162,8 @@ func (s *shell) changed(c change) {
 		c.missed.current()
 		s.menu, s.hint = c.missed, c.why
 		s.restore()
+	case c.said != "":
+		s.hint = c.said
 	}
 }
 
@@ -193,10 +203,14 @@ func (s *shell) menuKey(k input.Key) bool {
 		case p.info:
 			s.menu = nil
 		case p.selected < len(shown):
-			set := shown[p.selected].set
+			chosen := shown[p.selected]
 			s.menu, s.hint = nil, ""
+			if chosen.then != nil {
+				chosen.then(s)
+				break
+			}
 			s.changing++
-			s.apart(func() change { return change{err: set()} })
+			s.apart(func() change { return change{err: chosen.set()} })
 		}
 	case input.Rune, input.Paste:
 		p.narrow(p.filter + k.Text)

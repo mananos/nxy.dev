@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,22 +25,34 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/terminal"
 )
 
+const shellUsage = "uso: nxy shell [--continue | --resume [id]] [--model proveedor/modelo] [--effort nivel] [--no-ask]"
+
 // runShell is the conversation in the terminal. It is not in the usage until the
 // shell is complete. The terminal is the one of the process, not stdin.
 func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	var f shellFlags
 	flags := flag.NewFlagSet("shell", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	noAsk := flags.Bool("no-ask", false, "las herramientas corren sin pedir permiso")
-	model := flags.String("model", "", "proveedor/modelo con el que abrir")
-	effort := flags.String("effort", "", "nivel de razonamiento con el que abrir")
+	flags.BoolVar(&f.noAsk, "no-ask", false, "las herramientas corren sin pedir permiso")
+	flags.StringVar(&f.model, "model", "", "proveedor/modelo con el que abrir")
+	flags.StringVar(&f.effort, "effort", "", "nivel de razonamiento con el que abrir")
+	flags.BoolVar(&f.last, "continue", false, "sigue la última charla de la carpeta")
+	flags.BoolVar(&f.resume, "resume", false, "sigue la charla del id que le sigue, o la que se elija")
 	if err := flags.Parse(args); err != nil {
 		return 1
 	}
-	if flags.NArg() > 0 {
-		fmt.Fprintln(stderr, "uso: nxy shell [--model proveedor/modelo] [--effort nivel] [--no-ask]")
+	// the id of --resume is optional, so it is not a value of the flag
+	if f.resume && flags.NArg() > 0 {
+		f.id = flags.Arg(0)
+		if err := flags.Parse(flags.Args()[1:]); err != nil {
+			return 1
+		}
+	}
+	if flags.NArg() > 0 || f.last && f.resume {
+		fmt.Fprintln(stderr, shellUsage)
 		return 1
 	}
-	if err := converse(stdout, shellFlags{*model, *effort, *noAsk}); err != nil {
+	if err := converse(stdout, f); err != nil {
 		if errors.Is(err, terminal.ErrNotTerminal) {
 			err = errors.New("hace falta una terminal: ni la entrada ni la salida pueden ser una tubería o un archivo")
 		}
@@ -51,11 +64,13 @@ func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 // shellFlags is what the shell was opened with.
 type shellFlags struct {
-	model, effort string // empty leaves Pi's
+	model, effort string // empty leaves Pi's, or the saved one
 	noAsk         bool
+	last, resume  bool   // --continue and --resume
+	id            string // of --resume; empty to choose from the list
 }
 
-// converse holds a new conversation until the person leaves it.
+// converse holds conversations until the person leaves.
 func converse(stdout io.Writer, f shellFlags) error {
 	out, ok := stdout.(*os.File)
 	if !ok {
@@ -72,31 +87,44 @@ func converse(stdout io.Writer, f shellFlags) error {
 	if err != nil {
 		return err
 	}
-	store := sessions.New(filepath.Join(user, "sessions"))
-	id := sessionID()
-	var missing bool // the model asked for cannot be used: another one is chosen
-	live, err := conversation.Start(conversation.Config{
-		Store:  sessionDisk{store},
-		Header: session.Header{ID: id, Dir: dir, Engine: "pi"},
-		Launch: launchPi(f.noAsk, &missing),
-		Model:  f.model,
-		Effort: f.effort,
-	})
+	held := &shellSessions{store: sessions.New(filepath.Join(user, "sessions")), dir: dir, noAsk: f.noAsk}
+	config := shell.Config{NoAsk: f.noAsk, Sessions: held}
+	if f.last {
+		entries, err := held.List()
+		if err != nil {
+			return err
+		}
+		if f.id, ok = shell.Latest(entries); !ok {
+			return errors.New("no hay charlas guardadas en esta carpeta")
+		}
+	}
+	if f.id != "" {
+		config.Resumed = true
+		config.Choose, err = held.resume(f.id, f.model, f.effort)
+		if errors.Is(err, os.ErrNotExist) {
+			err = fmt.Errorf("no hay ninguna charla %s en esta carpeta", f.id)
+		}
+	} else if f.resume {
+		config.Pick = true
+		held.model, held.effort = f.model, f.effort // of the one chosen
+		config.Choose, err = held.start("", "")
+	} else {
+		config.Choose, err = held.start(f.model, f.effort)
+	}
 	if err != nil {
 		return err
 	}
+	config.Chat, config.ID = held.live, held.id
 	// the terminal is restored when it returns
-	ran := showShell(out, live, shell.Config{NoAsk: f.noAsk, Choose: missing})
-	closed := live.Close()
-	// a conversation without messages is not left for the list
-	said, _ := live.Snapshot()
-	if closed == nil && !slices.ContainsFunc(said.Items, func(it chat.Item) bool { return it.Kind == chat.KindUser }) {
-		closed = store.Delete(dir, id)
+	ran := showShell(out, config)
+	id, closed := held.end()
+	if id != "" {
+		fmt.Fprintf(stdout, "Para retomar esta charla, desde esta carpeta: nxy shell --resume %s\n", id)
 	}
 	return errors.Join(ran, closed)
 }
 
-func showShell(out *os.File, live *conversation.Live, config shell.Config) (err error) {
+func showShell(out *os.File, config shell.Config) (err error) {
 	term, err := terminal.Open(os.Stdin, out)
 	if err != nil {
 		return err
@@ -105,8 +133,98 @@ func showShell(out *os.File, live *conversation.Live, config shell.Config) (err 
 	// in raw mode Ctrl+C is a key; these come from outside
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	config.Screen, config.Chat, config.NoColor = term, live, os.Getenv("NO_COLOR") != ""
+	config.Screen, config.NoColor = term, os.Getenv("NO_COLOR") != ""
 	return shell.Run(ctx, config)
+}
+
+// shellSessions are the saved sessions of the folder, and the one going on.
+type shellSessions struct {
+	store *sessions.Store
+	dir   string
+	noAsk bool
+
+	mu            sync.Mutex // held while the one going on changes
+	model, effort string     // asked for the next one resumed
+	live          *conversation.Live
+	id            string
+	fresh         bool // started here: not kept if it has no messages
+	ended         bool
+}
+
+// config is what the session id is started or resumed with.
+func (s *shellSessions) config(id, model, effort string, missing *bool) conversation.Config {
+	return conversation.Config{
+		Store:  sessionDisk{s.store},
+		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
+		Launch: launchPi(s.noAsk, missing),
+		Model:  model,
+		Effort: effort,
+	}
+}
+
+// start goes on with a new conversation, and reports whether the model asked for
+// cannot be used.
+func (s *shellSessions) start(model, effort string) (missing bool, err error) {
+	id := sessionID()
+	live, err := conversation.Start(s.config(id, model, effort, &missing))
+	if err != nil {
+		return false, err
+	}
+	s.live, s.id, s.fresh = live, id, true
+	return missing, nil
+}
+
+// resume goes on with a saved one, like start.
+func (s *shellSessions) resume(id, model, effort string) (missing bool, err error) {
+	live, err := conversation.Resume(s.config(id, model, effort, &missing))
+	if err != nil {
+		return false, err
+	}
+	s.live, s.id, s.fresh = live, id, false
+	return missing, nil
+}
+
+func (s *shellSessions) List() ([]session.Entry, error) { return s.store.List(s.dir) }
+
+// Switch resumes a session and then closes the one that was going on.
+func (s *shellSessions) Switch(id string) (shell.Opened, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended {
+		return shell.Opened{}, errors.New("la shell ya se cerró") // nobody waits for it
+	}
+	left, leftID, fresh := s.live, s.id, s.fresh
+	missing, err := s.resume(id, s.model, s.effort)
+	if err != nil {
+		return shell.Opened{}, err
+	}
+	s.model, s.effort = "", ""
+	_, warning := s.close(left, leftID, fresh)
+	return shell.Opened{ID: id, Chat: s.live, Missing: missing, Warning: warning}, nil
+}
+
+// close ends a conversation and reports whether it is kept: one started here is
+// not left for the list without messages.
+func (s *shellSessions) close(live *conversation.Live, id string, fresh bool) (kept bool, err error) {
+	err = live.Close()
+	said, _ := live.Snapshot()
+	if err == nil && fresh && !slices.ContainsFunc(said.Items, func(it chat.Item) bool { return it.Kind == chat.KindUser }) {
+		return false, s.store.Delete(s.dir, id)
+	}
+	return true, err
+}
+
+// end closes the one going on, waiting for a switch under way, and returns its id
+// if it can be resumed.
+func (s *shellSessions) end() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ended = true
+	kept, err := s.close(s.live, s.id, s.fresh)
+	if !kept {
+		return "", err
+	}
+	return s.id, err
 }
 
 // launchPi starts Pi and sees that it can be talked to: with its permissions and

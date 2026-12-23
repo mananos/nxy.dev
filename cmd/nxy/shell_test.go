@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,13 @@ func newShellWorld(t *testing.T) *shellWorld {
 
 func (w *shellWorld) open(args ...string) {
 	w.t.Helper()
+	w.start(args...)
+	w.expect("falso") // the line below is there
+}
+
+// start is open without waiting for anything.
+func (w *shellWorld) start(args ...string) {
+	w.t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		w.t.Fatal(err)
@@ -47,7 +55,6 @@ func (w *shellWorld) open(args ...string) {
 	}
 	w.t.Cleanup(s.Close)
 	w.s = s
-	w.expect("falso") // the line below is there
 }
 
 func (w *shellWorld) expect(text string) {
@@ -73,11 +80,87 @@ func (w *shellWorld) quit() {
 	if code, err := w.s.Wait(shellWait); err != nil || code != 0 {
 		w.t.Fatalf("exit %d, %v\n%s", code, err, w.s.Output())
 	}
-	lock, err := platform.TryLock(w.lock)
-	if err != nil {
-		w.t.Fatalf("Pi is still alive: %v", err)
+	for _, path := range []string{w.lock, w.lock + "2"} {
+		lock, err := platform.TryLock(path)
+		if err != nil {
+			w.t.Fatalf("Pi is still alive: %v", err)
+		}
+		_ = lock.Unlock()
 	}
-	_ = lock.Unlock()
+}
+
+// howToResume waits for the command told at the end and returns its session.
+func (w *shellWorld) howToResume() string {
+	w.t.Helper()
+	w.expect("nxy shell --resume ")
+	for end := time.Now().Add(shellWait); ; time.Sleep(10 * time.Millisecond) {
+		if m := resumeCommand.FindStringSubmatch(w.s.Output()); m != nil {
+			return m[1]
+		}
+		if time.Now().After(end) {
+			w.t.Fatalf("no session to resume:\n%s", w.s.Output())
+		}
+	}
+}
+
+var resumeCommand = regexp.MustCompile(`nxy shell --resume (\d{8}-\d{6}-[0-9a-f]{8})`)
+
+func TestShellSessions(t *testing.T) {
+	w := newShellWorld(t)
+	mustWrite(t, os.Getenv("NXY_PI")+".jsonl", "") // the file the fake says it goes on by
+	w.open()
+	w.send("primera\r")
+	w.expect("eco:primera")
+	w.quit()
+	id := w.howToResume()
+
+	w.start("--continue")
+	w.expect("eco:primera")
+	w.send("segunda\r")
+	w.expect("eco:segunda")
+	w.quit()
+	if got := w.howToResume(); got != id {
+		t.Fatalf("resume %s, want %s", got, id)
+	}
+
+	w.start("--resume", id)
+	w.expect("eco:segunda")
+	w.quit()
+
+	w.start("--resume")
+	w.expect("primera")
+	w.send("\r")
+	w.expect("eco:segunda")
+	w.send("tercera\r")
+	w.expect("eco:tercera")
+	w.quit()
+	if got := w.howToResume(); got != id {
+		t.Fatalf("resume %s, want %s", got, id)
+	}
+	if n := w.saved(); n != 1 {
+		t.Fatalf("%d sessions saved", n)
+	}
+}
+
+func TestShellNothingToContinue(t *testing.T) {
+	w := newShellWorld(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ptytest.Start([]string{self, "shell", "--continue"}, []string{shellTestVar + "=1"}, 120, 30)
+	if errors.Is(err, ptytest.ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	w.s = s
+	w.expect("no hay charlas")
+	if code, err := s.Wait(shellWait); err != nil || code != 1 {
+		t.Fatalf("exit %d, %v\n%s", code, err, s.Output())
+	}
 }
 
 func (w *shellWorld) saved() int {

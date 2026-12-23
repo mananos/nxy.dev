@@ -27,9 +27,12 @@ func command(text string) (name, arg string, ok bool) {
 
 // own are the commands of the shell.
 var own = map[string]func(*shell, string){
-	"modelo": (*shell).models,
-	"effort": (*shell).efforts,
-	"ayuda":  (*shell).help,
+	"modelo":   (*shell).models,
+	"effort":   (*shell).efforts,
+	"ayuda":    (*shell).help,
+	"sesiones": (*shell).sessions,
+	"titulo":   (*shell).title,
+	"salir":    (*shell).quit,
 }
 
 // submit takes a message of the box: a command of the shell runs at once, and
@@ -37,6 +40,11 @@ var own = map[string]func(*shell, string){
 func (s *shell) submit(text string) {
 	s.hint = ""
 	if name, arg, ok := command(text); ok && own[name] != nil && !strings.Contains(text, "\n") {
+		if s.switching && name != "salir" {
+			s.box.Restore([]string{text})
+			s.hint = "Abriendo la charla…"
+			return
+		}
 		own[name](s, arg)
 		return
 	}
@@ -68,7 +76,8 @@ func (s *shell) checked(o offered) {
 	case o.err != nil:
 		s.delivered(o.err)
 	case slices.Contains(o.names, name):
-		go func() { s.sent <- s.Chat.Send(m.text) }()
+		engine := s.Chat
+		go func() { s.sent <- engine.Send(m.text) }()
 	default:
 		s.sending = nil
 		s.hint = "No conozco /" + name + ". /ayuda muestra los comandos."
@@ -92,9 +101,13 @@ var helpText = []string{
 	"Comandos",
 	"  /modelo [proveedor/modelo]  elige el modelo",
 	"  /effort [nivel]  elige cuánto razona",
+	"  /sesiones  elige otra charla de esta carpeta",
+	"  /titulo nombre  le pone nombre a la charla",
+	"  /salir  sale",
 	"  /ayuda  esta explicación",
 	"  Los comandos de Pi se mandan como mensaje",
 	"Al abrir: nxy shell [--model proveedor/modelo] [--effort nivel] [--no-ask]",
+	"  --continue sigue la última charla de la carpeta, --resume [id] la elige",
 }
 
 func (s *shell) help(string) {

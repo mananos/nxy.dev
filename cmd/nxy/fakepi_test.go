@@ -82,7 +82,11 @@ func copyExecutable(t *testing.T, from, to string) {
 // fakeShellPi speaks the RPC of Pi. "largo" starts a turn that goes on until it
 // is stopped, "colgado" stops reading, and any other message is echoed.
 func fakeShellPi() {
+	// two live at once while the shell changes of conversation
 	lock, err := platform.TryLock(os.Getenv(fakePiLockVar))
+	if err != nil {
+		lock, err = platform.TryLock(os.Getenv(fakePiLockVar) + "2")
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

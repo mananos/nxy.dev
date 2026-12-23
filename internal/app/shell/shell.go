@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 )
@@ -24,6 +25,12 @@ type Config struct {
 	NoAsk   bool // tools run without asking
 	NoColor bool // NO_COLOR was asked for
 	Choose  bool // the list of models opens at the start
+	Resumed bool // the conversation is a saved one: only its last part is shown
+	Pick    bool // the list of sessions opens at the start
+	// Sessions are the saved ones; nil if there is no way to change. ID is the
+	// one going on.
+	Sessions Sessions
+	ID       string
 	// Guard is how long a new question does not take keys; 0 for the usual
 	// time, less for none.
 	Guard time.Duration
@@ -70,6 +77,14 @@ type shell struct {
 	requested chan struct{} // closed once the last of those requests ends
 	changing  int           // changes of model or level not made yet
 	offers    chan offered  // the commands of the engine
+
+	ctx       context.Context
+	records   <-chan session.Record // of the conversation; nil if none will come
+	unfollow  context.CancelFunc    // of records
+	last      int                   // number of the last record taken
+	switching bool                  // another conversation is being opened
+	before    string                // to be written before the next frame
+	quitting  bool                  // /salir was asked for
 }
 
 // Run shows the conversation and takes what is typed until the person leaves,
@@ -83,18 +98,23 @@ func Run(ctx context.Context, c Config) error {
 		c.Guard = askGuard
 	}
 	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1),
-		refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), gone: ctx.Done()}
+		refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), gone: ctx.Done(), ctx: ctx}
 	s.painter.NoColor = c.NoColor
 	snapshot, last := c.Chat.Snapshot()
-	s.chat = snapshot
-	records := c.Chat.Follow(ctx, last)
+	s.chat, s.last = snapshot, last
+	s.follow(last)
 	tick := time.NewTicker(sizeEvery)
 	defer tick.Stop()
 	var escape <-chan time.Time // the end of the wait for the rest of a key
 
 	s.measure()
 	s.nextQuestion()
-	if c.Choose {
+	switch {
+	case c.Resumed:
+		s.resumed(c.Choose)
+	case c.Pick:
+		s.sessions("")
+	case c.Choose:
 		s.models("")
 	}
 	if err := s.paint(); err != nil {
@@ -117,12 +137,13 @@ func Run(ctx context.Context, c Config) error {
 			if s.press(s.keys.Flush()) {
 				return s.leave()
 			}
-		case r, ok := <-records:
+		case r, ok := <-s.records:
 			if !ok {
-				records = nil
+				s.records = nil
 				s.unsaved()
 				break
 			}
+			s.last = r.N
 			if r.Event != nil {
 				s.chat.Apply(*r.Event)
 				if r.Event.Type == chat.Question {
@@ -162,14 +183,15 @@ func (s *shell) dispatch() {
 	}
 	m := &message{text: s.waiting[0], items: len(s.chat.Items)}
 	s.waiting, s.sending = s.waiting[1:], m
+	engine := s.Chat
 	if _, ok := unsure(m.text); ok {
 		go func() {
-			names, err := s.Chat.Commands()
+			names, err := engine.Commands()
 			s.offers <- offered{names, err}
 		}()
 		return
 	}
-	go func() { s.sent <- s.Chat.Send(m.text) }()
+	go func() { s.sent <- engine.Send(m.text) }()
 }
 
 // delivered takes what Send returned. A message that did not get there goes back
@@ -246,12 +268,14 @@ func (s *shell) arrived(m *message) bool {
 }
 
 func (s *shell) paint() error {
-	_, err := io.WriteString(s.Screen, s.painter.Paint(s.view()))
+	frame := s.before + s.painter.Paint(s.view())
+	s.before = ""
+	_, err := io.WriteString(s.Screen, frame)
 	return err
 }
 
 // leave leaves the conversation in the history of the terminal, without the box.
 func (s *shell) leave() error {
-	_, err := io.WriteString(s.Screen, s.painter.Close(s.chat, s.cols))
+	_, err := io.WriteString(s.Screen, s.before+s.painter.Close(s.chat, s.cols))
 	return err
 }
