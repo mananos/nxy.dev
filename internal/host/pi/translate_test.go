@@ -1,0 +1,189 @@
+package pi
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+)
+
+// feed translates a stream of Pi records the way the process reader does.
+func feed(t *testing.T, r io.Reader) []chat.Event {
+	t.Helper()
+	var tr translator
+	var out []chat.Event
+	err := readLines(r,
+		func(line []byte) { out = append(out, tr.translate(line)...) },
+		func() { out = append(out, lineTooLong()) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func apply(events []chat.Event) chat.Chat {
+	var c chat.Chat
+	for _, e := range events {
+		c.Apply(e)
+	}
+	return c
+}
+
+func lines(records ...string) io.Reader {
+	return strings.NewReader(strings.Join(records, "\n") + "\n")
+}
+
+const (
+	start   = `{"type":"agent_start"}`
+	message = `{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending"}}`
+	settled = `{"type":"agent_settled","aborted":false}`
+)
+
+func delta(text string) string {
+	quoted, _ := json.Marshal(text)
+	return `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":` + string(quoted) + `}}`
+}
+
+func texts(c chat.Chat) []string {
+	var out []string
+	for _, it := range c.Items {
+		out = append(out, it.Text)
+	}
+	return out
+}
+
+func TestTranslate(t *testing.T) {
+	t.Run("a whole turn", func(t *testing.T) {
+		f, err := os.Open("testdata/turn.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		events := feed(t, f)
+		got := apply(events)
+		want := chat.Chat{
+			Items: []chat.Item{
+				{Kind: chat.KindUser, Text: "listá los archivos"},
+				{Kind: chat.KindThinking, ID: "2.0", Text: "hay que mirar la carpeta"},
+				{Kind: chat.KindText, ID: "2.1", Text: "Voy a mirar."},
+				{Kind: chat.KindTool, ID: "call_1", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`), Text: "a.go\nb.go\n"},
+				{Kind: chat.KindText, ID: "3.0", Text: "Hay dos archivos."},
+			},
+			Turn:   chat.Turn{Result: chat.Done},
+			Usage:  chat.Spend{Input: 310, Output: 25, CacheRead: 30, CacheWrite: 40, Cost: 0.75},
+			Effort: "high",
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("chat:\n%+v\nwant:\n%+v", got, want)
+		}
+		var retries []*chat.Attempt
+		var output []string
+		for _, e := range events {
+			switch e.Type {
+			case chat.Retry:
+				retries = append(retries, e.Retry)
+			case chat.ToolOutput:
+				output = append(output, e.Text)
+			}
+		}
+		wantRetries := []*chat.Attempt{{Number: 1, Max: 3, DelayMS: 2000, Error: "529 overloaded"}, nil}
+		if !reflect.DeepEqual(retries, wantRetries) {
+			t.Errorf("retries = %+v", retries)
+		}
+		if !reflect.DeepEqual(output, []string{"a.go\n"}) {
+			t.Errorf("partial output = %q", output)
+		}
+	})
+
+	t.Run("two messages of a turn keep their blocks apart", func(t *testing.T) {
+		c := apply(feed(t, lines(start, message, delta("uno"), message, delta("dos"), settled)))
+		if got := texts(c); !reflect.DeepEqual(got, []string{"uno", "dos"}) {
+			t.Errorf("texts = %q", got)
+		}
+	})
+
+	t.Run("how a turn ends", func(t *testing.T) {
+		failed := `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"se rompió"}}`
+		cases := []struct {
+			name    string
+			records []string
+			result  chat.Result
+			err     string
+		}{
+			{"done", []string{start, settled}, chat.Done, ""},
+			{"stopped", []string{start, failed, `{"type":"agent_settled","aborted":true}`}, chat.Stopped, ""},
+			{"failed", []string{start, message, failed, settled}, chat.Failed, "se rompió"},
+			{"the error of an earlier turn is forgotten", []string{start, failed, settled, start, settled}, chat.Done, ""},
+		}
+		for _, tc := range cases {
+			c := apply(feed(t, lines(tc.records...)))
+			if c.Turn.Running || c.Turn.Result != tc.result || c.Turn.Error != tc.err {
+				t.Errorf("%s: turn = %+v", tc.name, c.Turn)
+			}
+		}
+	})
+
+	t.Run("queue and compaction", func(t *testing.T) {
+		c := apply(feed(t, lines(start,
+			`{"type":"queue_update","steering":["ahora"],"followUp":["después"]}`,
+			`{"type":"compaction_start","reason":"threshold"}`)))
+		want := chat.Pending{Steering: []string{"ahora"}, FollowUp: []string{"después"}}
+		if !reflect.DeepEqual(c.Queue, want) || !c.Compacting {
+			t.Errorf("queue = %+v, compacting = %v", c.Queue, c.Compacting)
+		}
+		c = apply(feed(t, lines(start,
+			`{"type":"compaction_start","reason":"threshold"}`,
+			`{"type":"compaction_end","reason":"threshold","result":{"summary":"resumen","usage":{"input":7,"output":3,"cost":{"total":0.1}}},"aborted":false}`)))
+		if c.Compacting || !reflect.DeepEqual(texts(c), []string{"resumen"}) || c.Usage.Input != 7 {
+			t.Errorf("compacted: %+v", c)
+		}
+		c = apply(feed(t, lines(start,
+			`{"type":"compaction_start","reason":"threshold"}`,
+			`{"type":"compaction_end","reason":"threshold","aborted":false,"errorMessage":"sin cupo"}`)))
+		if c.Compacting || len(c.Items) != 1 || c.Items[0].Kind != chat.KindNotice || !strings.Contains(c.Items[0].Text, "sin cupo") {
+			t.Errorf("failed compaction: %+v", c)
+		}
+	})
+
+	t.Run("only LF cuts a record", func(t *testing.T) {
+		text := "uno\u2028dos\u2029tres"
+		// written raw, as Pi may: they are valid inside a JSON string
+		raw := `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"` + text + `"}}`
+		c := apply(feed(t, strings.NewReader(start+"\r\n"+message+"\r\n"+raw+"\r\n"+settled)))
+		if got := texts(c); !reflect.DeepEqual(got, []string{text}) || c.Turn.Result != chat.Done {
+			t.Errorf("texts = %q, turn = %+v", got, c.Turn)
+		}
+	})
+
+	t.Run("a line over the limit is dropped and reading goes on", func(t *testing.T) {
+		huge := delta(strings.Repeat("x", maxLine))
+		c := apply(feed(t, lines(start, message, huge, delta("sigue"), settled)))
+		if len(c.Items) != 2 || c.Items[0].Kind != chat.KindNotice || c.Items[0].Level != "warning" || c.Items[1].Text != "sigue" {
+			t.Errorf("items = %d, turn = %+v", len(c.Items), c.Turn)
+		}
+		var sizes []int
+		dropped := 0
+		in := append(bytes.Repeat([]byte("a"), maxLine), '\r', '\n')
+		in = append(in, bytes.Repeat([]byte("b"), maxLine+1)...)
+		err := readLines(bytes.NewReader(in),
+			func(line []byte) { sizes = append(sizes, len(line)) },
+			func() { dropped++ })
+		if err != nil || !reflect.DeepEqual(sizes, []int{maxLine}) || dropped != 1 {
+			t.Errorf("sizes = %v, dropped = %d, err = %v", sizes, dropped, err)
+		}
+	})
+
+	t.Run("broken and unknown records are ignored", func(t *testing.T) {
+		got := feed(t, lines(`{"type":"message_update",`, `no es JSON`, ``, `null`,
+			`{"type":"algo_nuevo"}`, `{"type":"message_update"}`, `{"type":"message_end"}`,
+			`{"type":"tool_execution_start","toolCallId":5}`))
+		if len(got) != 0 {
+			t.Errorf("events = %+v", got)
+		}
+	})
+}

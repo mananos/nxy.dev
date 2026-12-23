@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-// TreeSpec describes a process run by RunTree.
+// TreeSpec describes a process run by RunTree or StartTree. StartTree ignores
+// Stdin and Keep: it hands out the pipes instead.
 type TreeSpec struct {
 	Dir   string
 	Argv  []string

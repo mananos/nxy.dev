@@ -1,0 +1,100 @@
+package pi
+
+import (
+	"slices"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+)
+
+// stopGrace is how long Pi has to settle before its tree is killed.
+const stopGrace = 5 * time.Second
+
+// stopping is a stop under way.
+type stopping struct {
+	replies []chan chat.Pending
+	held    []sendRequest    // messages sent meanwhile, for after it
+	late    <-chan time.Time // the end of the grace
+	clear   string           // id of its clear_queue
+	cleared bool             // which Pi answered
+	queue   chat.Pending     // what the stop gives back
+}
+
+// Stop ends the running turn and the message being sent, and returns what was
+// waiting in the queue. It takes a few seconds at most: a Pi that does not
+// settle is killed, and the next Send launches it again in the same session.
+// Without a turn or a message on its way it does nothing.
+func (s *Session) Stop() chat.Pending {
+	reply := make(chan chat.Pending, 1)
+	select {
+	case s.stops <- reply:
+	case <-s.done:
+		return chat.Pending{}
+	}
+	return <-reply // the loop answers every request it took
+}
+
+func (s *Session) stop(reply chan chat.Pending) {
+	s.cancelAsked() // before the abort: an extension that waits would hold it back
+	switch {
+	case s.stopping != nil:
+		s.stopping.replies = append(s.stopping.replies, reply)
+	case !s.running && len(s.pending) == 0:
+		reply <- chat.Pending{}
+	default:
+		s.stopping = &stopping{
+			replies: []chan chat.Pending{reply},
+			late:    time.After(s.opts.grace),
+			queue:   s.queue,
+		}
+		// Both at once: a Pi that does not answer the first still gets the second.
+		s.stopping.clear = s.write(command{Type: "clear_queue"})
+		s.write(command{Type: "abort"})
+	}
+}
+
+// cleared takes the answer to clear_queue.
+func (s *Session) cleared(r envelope) {
+	s.stopping.cleared = true
+	if r.Success {
+		s.stopping.queue = chat.Pending{Steering: r.Data.Steering, FollowUp: r.Data.FollowUp}
+	}
+}
+
+// stopIfDone ends the stop once Pi has nothing left going.
+func (s *Session) stopIfDone() {
+	if st := s.stopping; st != nil && st.cleared && !s.running && len(s.pending) == 0 {
+		s.finishStop()
+	}
+}
+
+// kill ends by force a stop that Pi did not honor in time.
+func (s *Session) kill() {
+	p := s.proc
+	p.tree.Kill()
+	p.in.close()
+	select { // so that nothing of the tree is left when Stop returns
+	case <-p.tree.Done:
+	case <-time.After(closeGrace):
+	}
+	s.proc = nil // what it still says is of an earlier process
+	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Stopped}, ErrStopped)
+	s.finishStop()
+}
+
+// finishStop answers the Stop calls and sends what was held.
+func (s *Session) finishStop() {
+	st := s.stopping
+	s.stopping = nil
+	for _, reply := range st.replies {
+		reply <- chat.Pending{Steering: slices.Clone(st.queue.Steering), FollowUp: slices.Clone(st.queue.FollowUp)}
+	}
+	for _, req := range st.held {
+		select {
+		case <-s.quit:
+			req.reply <- ErrClosed
+		default:
+			s.send(req)
+		}
+	}
+}

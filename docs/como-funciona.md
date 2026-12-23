@@ -65,9 +65,11 @@ internal/
   scout/ repomap/ searchscope/ setup/ configedit/ worktree/ repos/ ask/  # búsqueda, instalación, config, worktrees
   app/                   # los casos de uso: hooks, stats, trend, memoria, review...
   sessionlog/            # los datos de una sesión (llamadas, subagentes, caché del statusline), sin host
+  chat/                  # los eventos de una charla con un agente y la foto que suman, sin motor
   host/claudecode/       # lo específico de Claude Code: transcripts, settings, formato de los hooks
+  host/pi/               # el adaptador de Pi (1.10.0 o mayor): lo busca en NXY_PI (su cli.js o el ejecutable pi) o en el PATH; todavía no lo usa ningún comando
   store/sqlite/          # la base ~/.nxy/nxy.db y sus migraciones
-  platform/              # archivos, git, config, rutas, shell
+  platform/              # archivos, git, config, rutas, shell y árboles de procesos (sin dejar nietos)
   tools/                 # rtk, rg, codegraph, d2
   probe/                 # prueba que los comandos de un Accept existan en el shell que lo corre
   views/                 # las pantallas como datos, para quien las dibuje
@@ -85,6 +87,8 @@ internal/
 - Los adaptadores (`store/sqlite`, `host/claudecode`, `tools`...) y los de apoyo (`platform`, `views`) no se importan entre sí: sólo `cmd/nxy` los conecta. La excepción es un adaptador anidado en la ruta de otro: `host/claudecode/transcript` (el parser del transcript) es un adaptador que sólo usan `host/claudecode` y `cmd/nxy`; los demás consumen sus datos como tipos de `sessionlog`.
 
 `internal/app` usa nombres neutros: los roles de agente (`planner`, `reviewer`...), los eventos (fin de turno, fin de agente), la herramienta de preguntas y los comandos (`feature`, `change`, `setup`...) no llevan nada de Claude Code. La traducción la hace el host (`internal/host/claudecode`): decodifica eventos, herramientas y roles a los nombres neutros, y le pasa a `app` los prefijos (`app.HostNames`) con los que se arman los textos visibles, como `/nxy:change`. Un host sin prefijo de comandos no reconoce ninguno.
+
+**El motor de charlas** (base de una app propia; el plugin no lo usa, y nada de lo que hacés hoy cambia) son tres piezas. `internal/chat` define los eventos neutros de una charla (turno, texto, herramientas, preguntas, cola, gasto) y la foto que resulta de aplicarlos; no conoce ningún motor. `platform.StartTree` lanza un proceso que se puede matar con todos sus descendientes. `internal/host/pi` corre Pi en modo RPC sobre eso y traduce sus registros a los eventos de `chat`; si Pi se cae, el mensaje siguiente lo relanza en la misma sesión. Frenar manda `clear_queue` y `abort` juntos y devuelve lo que estaba en la cola; si a los 5 s Pi no se asentó, mata el árbol y cierra el turno igual. Las pruebas usan un Pi falso; la prueba contra el real gasta tokens y sólo corre a pedido: con `NXY_PI_REAL=1` y el modelo en `NXY_PI_REAL_MODEL`, `go test ./internal/host/pi/ -run TestRealPi -v`.
 
 Consecuencia práctica: una regla de negocio nueva va en un paquete puro y se prueba sin tocar disco; la parte que toca archivos, git o la base va en un adaptador y se cablea en `cmd/nxy`. Soportar otro agente de código es escribir otro adaptador en `internal/host/`, sin tocar los casos de uso.
 

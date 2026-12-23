@@ -37,6 +37,9 @@ func TestCheck(t *testing.T) {
 		{"host imports its nested transcript", Pkg{ImportPath: m("internal/host/claudecode"), Imports: []string{m("internal/host/claudecode/transcript")}}, false},
 		{"sqlite imports transcript", Pkg{ImportPath: m("internal/store/sqlite"), Imports: []string{m("internal/host/claudecode/transcript")}}, true},
 		{"report imports sessionlog", Pkg{ImportPath: m("internal/report"), Imports: []string{m("internal/sessionlog")}, Deps: []string{m("internal/sessionlog")}}, false},
+		{"chat imports host/pi", Pkg{ImportPath: m("internal/chat"), Imports: []string{m("internal/host/pi")}, Deps: []string{m("internal/host/pi")}}, true},
+		{"host/pi imports chat and platform", Pkg{ImportPath: m("internal/host/pi"), Imports: []string{m("internal/chat"), m("internal/platform")}}, false},
+		{"host/pi imports host/claudecode", Pkg{ImportPath: m("internal/host/pi"), Imports: []string{m("internal/host/claudecode")}}, true},
 		{"cmd/nxy imports everything", Pkg{ImportPath: m("cmd/nxy"), Imports: []string{
 			m("internal/store/sqlite"), m("internal/host/claudecode"), m("internal/runner"),
 			m("internal/tools"), m("internal/update"), m("internal/app"), m("internal/platform"),
