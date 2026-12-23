@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,9 +28,19 @@ const (
 	// of permissions: "ausente" leaves it out of get_commands and "rota" ends
 	// the fake as Pi ends on an extension it cannot load. No file, nothing.
 	fakeExtensionVar = "NXY_FAKE_PI_EXTENSION"
+	// fakeProbeVar makes the fake run rg by its bare name when it starts, and
+	// then log probed. plantedMark is what a planted rg leaves in its folder.
+	fakeProbeVar = "NXY_FAKE_PI_PROBE"
+	probed       = "sonda"
+	plantedMark  = "rg-ejecutado"
 )
 
 func TestMain(m *testing.M) {
+	// a copy of the test binary planted in a folder as rg.exe leaves a mark
+	if strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") == "rg" {
+		_ = os.WriteFile(plantedMark, nil, 0o644)
+		return
+	}
 	switch os.Getenv(fakeVar) {
 	case "":
 	case "sleep": // the grandchild of the fake
@@ -111,6 +122,10 @@ var fakeModels = []struct {
 
 func fakePi() {
 	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS")})
+	if os.Getenv(fakeProbeVar) != "" { // as Pi probes for a program it needs
+		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
+		fakeLog(fakeEntry{Type: probed})
+	}
 	models := fakeModels
 	switch os.Getenv(fakeModeVar) {
 	case "sin modelos":

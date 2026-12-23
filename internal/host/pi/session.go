@@ -351,7 +351,10 @@ func (s *Session) launch() error {
 	}
 	// the extension was written in the folder of nxy: <home>/pi/<sum>/nxy.ts
 	s.home = filepath.Dir(filepath.Dir(filepath.Dir(extension)))
-	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home))
+	// on Windows a bare name is looked for in the folder of the child before
+	// PATH: without this a rg.exe or fd.exe of the project would run unasked
+	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home),
+		"NoDefaultCurrentDirectoryInExePath=1")
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
 		return fmt.Errorf("no pude lanzar Pi: %w", err)
