@@ -1,0 +1,196 @@
+package render
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+)
+
+// View is what there is to draw.
+type View struct {
+	Chat   chat.Chat
+	Text   string // of the box
+	Cursor int    // byte of Text the cursor is before
+	Width  int    // cells of the terminal
+	Height int    // rows of the terminal
+	NoAsk  bool   // tools run without asking
+	Hint   string // a line of whoever runs the shell, above the box
+}
+
+// bottom is what goes below the conversation, never more than a row short of the
+// screen, and where the cursor is in it.
+func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol int) {
+	room := max(v.Height-1, 1)
+
+	foot := wrap(footerLine(v), v.Width, noColor)
+	if len(foot) > max(v.Height/4, 1) {
+		l := footerLine(v)
+		l.cut = true
+		foot = wrap(l, v.Width, noColor)
+	}
+	if len(foot) >= room {
+		foot = foot[:room-1]
+	}
+
+	above := []row{{}}
+	for _, l := range statusLines(v) {
+		above = append(above, wrap(l, v.Width, noColor)...)
+	}
+
+	box, at, col := boxRows(v.Text, v.Cursor, v.Width, noColor)
+	// a box taller than its room shows the rows around the cursor
+	if most := max(room-len(foot)-len(above), min(room-len(foot), 3)); len(box) > most {
+		from := min(max(at-most+1, 0), len(box)-most)
+		box, at = box[from:from+most], at-from
+	}
+	if over := len(above) + len(box) + len(foot) - room; over > 0 {
+		above = above[min(over, len(above)):]
+	}
+	out = append(append(above, box...), foot...)
+	return out, len(above) + at, col
+}
+
+// statusLines is what is going on: retrying, compacting, the queue and the hint.
+func statusLines(v View) []line {
+	c := v.Chat
+	var out []line
+	if c.Retry != nil {
+		out = append(out, retryLine(*c.Retry))
+	}
+	if c.Compacting {
+		out = append(out, text("Compactando la charla…", dim))
+	}
+	if len(out) == 0 && c.Turn.Running {
+		out = append(out, text("Trabajando…", dim))
+	}
+	for _, queued := range [][]string{c.Queue.Steering, c.Queue.FollowUp} {
+		for _, m := range queued {
+			out = append(out, line{spans: []span{{"en cola: " + oneLine(m), dim}}, cut: true})
+		}
+	}
+	if v.Hint != "" {
+		out = append(out, text(oneLine(v.Hint), attention))
+	}
+	return out
+}
+
+func retryLine(a chat.Attempt) line {
+	s := fmt.Sprintf("Reintento %d", a.Number)
+	if a.Max > 0 {
+		s += fmt.Sprintf(" de %d", a.Max)
+	}
+	if a.DelayMS > 0 {
+		s += fmt.Sprintf(" en %ds", (a.DelayMS+999)/1000)
+	}
+	words := troubleWords(a.Trouble)
+	first, n := utf8.DecodeRuneInString(words)
+	s += ": " + strings.ToLower(string(first)) + words[n:]
+	if why := oneLine(a.Error); why != "" {
+		s += " (" + why + ")"
+	}
+	return text(s, attention)
+}
+
+// boxRows draws the message being written, and finds the cursor in it. It cuts
+// by character, so that the cursor is exact.
+func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, cursorCol int) {
+	width = max(width, 4)
+	cursor = min(max(cursor, 0), len(s))
+	var cur []cell
+	used := 0
+	start := func(lead string) {
+		cur, used = []cell{{lead, 2, bold}}, 2
+	}
+	end := func() { out = append(out, draw(cur, noColor)) }
+	add := func(part string) {
+		for part != "" {
+			g, w := cluster(part)
+			part = part[len(g):]
+			switch {
+			case g == "\n":
+				end()
+				start("  ")
+				continue
+			case used+w > width:
+				end()
+				start("  ")
+			}
+			cur, used = append(cur, cell{g: g, w: w}), used+w
+		}
+	}
+	start("> ")
+	add(Clean(s[:cursor]))
+	after := Clean(s[cursor:])
+	if used >= width { // the cursor goes to the next row
+		end()
+		start("  ")
+	}
+	cursorRow, cursorCol = len(out), used
+	add(after)
+	end()
+	return out, cursorRow, cursorCol
+}
+
+// footerLine says who answers, how full the conversation is and what it spent.
+// What is not known is said, never shown as 0.
+func footerLine(v View) line {
+	c := v.Chat
+	provider, model, found := strings.Cut(oneLine(c.Model), "/")
+	who := provider
+	switch {
+	case found:
+		who += " · " + model
+	case who == "":
+		who = "modelo sin informar"
+	}
+	effort := "effort sin informar"
+	if c.Effort != "" {
+		effort = "effort " + oneLine(c.Effort)
+	}
+	l := text(strings.Join([]string{who, effort, contextWords(c.Context), spentWords(c.Usage)}, " · "), dim)
+	if v.NoAsk {
+		l.spans = append([]span{{"no pide permisos", attention}, {" · ", dim}}, l.spans...)
+	}
+	return l
+}
+
+func contextWords(u *chat.ContextUse) string {
+	switch {
+	case u == nil || u.Used == nil && u.Window == nil:
+		return "contexto sin informar"
+	case u.Used == nil:
+		return "contexto sin informar (máx. " + tokens(*u.Window) + ")"
+	case u.Window == nil || *u.Window <= 0:
+		return "contexto " + tokens(*u.Used)
+	}
+	return fmt.Sprintf("contexto %s/%s (%d%%)", tokens(*u.Used), tokens(*u.Window), *u.Used*100 / *u.Window)
+}
+
+func tokens(n int) string {
+	short := func(f float64) string { return strings.TrimSuffix(strconv.FormatFloat(f, 'f', 1, 64), ".0") }
+	switch {
+	case n >= 1_000_000:
+		return short(float64(n)/1e6) + "M"
+	case n >= 1000:
+		return short(float64(n)/1e3) + "k"
+	}
+	return strconv.Itoa(n)
+}
+
+func spentWords(s chat.Spend) string {
+	if s.Cost == nil {
+		return "gasto sin informar"
+	}
+	decimals := 2
+	if *s.Cost > 0 && *s.Cost < 0.01 {
+		decimals = 4
+	}
+	words := "$" + strconv.FormatFloat(*s.Cost, 'f', decimals, 64)
+	if s.Partial {
+		return "gasto al menos " + words
+	}
+	return "gasto " + words
+}

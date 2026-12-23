@@ -1,0 +1,375 @@
+package render
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+)
+
+// screen is a terminal that only knows what the painter is allowed to send. Rows
+// that scrolled off cannot be reached again, and anything else is a failure.
+type screen struct {
+	t             *testing.T
+	width, height int
+	rows          [][]string
+	row, col      int
+	noWrap        bool
+}
+
+func newScreen(t *testing.T, width, height int) *screen {
+	return &screen{t: t, width: width, height: height, rows: [][]string{nil}}
+}
+
+func (s *screen) top() int { return max(0, len(s.rows)-s.height) }
+
+func (s *screen) newline() {
+	s.row++
+	if s.row == len(s.rows) {
+		s.rows = append(s.rows, nil)
+	}
+}
+
+func (s *screen) write(out string) {
+	s.t.Helper()
+	for i := 0; i < len(out); {
+		switch c := out[i]; {
+		case c == '\r':
+			s.col = 0
+			i++
+		case c == '\n':
+			s.newline()
+			i++
+		case c == 0x1b:
+			j := i + 2
+			for j < len(out) && (out[j] < 0x40 || out[j] > 0x7e) {
+				j++
+			}
+			if out[i+1] != '[' || j >= len(out) {
+				s.t.Fatalf("unknown escape in %q", out[i:])
+			}
+			arg, final := out[i+2:j], out[j]
+			n, _ := strconv.Atoi(arg)
+			switch {
+			case final == 'm':
+			case final == 'A':
+				if s.row-n < s.top() {
+					s.t.Fatalf("moves up into the scrollback")
+				}
+				s.row -= n
+			case final == 'C':
+				s.col += n
+			case final == 'J':
+				s.rows = s.rows[:s.row+1]
+				s.rows[s.row] = s.rows[s.row][:min(s.col, len(s.rows[s.row]))]
+			case arg == "?7" && (final == 'l' || final == 'h'):
+				s.noWrap = final == 'l'
+			default:
+				s.t.Fatalf("unknown sequence %q%c", arg, final)
+			}
+			i = j + 1
+		default:
+			r, size := utf8.DecodeRuneInString(out[i:])
+			if r < 0x20 || r >= 0x7f && r < 0xa0 {
+				s.t.Fatalf("control %U reaches the terminal", r)
+			}
+			s.put(out[i : i+size])
+			i += size
+		}
+	}
+}
+
+func (s *screen) put(g string) {
+	w := Width(g)
+	if w == 0 {
+		if s.col > 0 && s.col <= len(s.rows[s.row]) {
+			s.rows[s.row][s.col-1] += g
+		}
+		return
+	}
+	if s.col+w > s.width {
+		if s.noWrap {
+			return
+		}
+		s.col = 0
+		s.newline()
+	}
+	for len(s.rows[s.row]) < s.col+w {
+		s.rows[s.row] = append(s.rows[s.row], " ")
+	}
+	s.rows[s.row][s.col] = g
+	for k := 1; k < w; k++ {
+		s.rows[s.row][s.col+k] = ""
+	}
+	s.col += w
+}
+
+func (s *screen) text() string {
+	var out []string
+	for _, r := range s.rows {
+		out = append(out, strings.TrimRight(strings.Join(r, ""), " "))
+	}
+	return strings.TrimRight(strings.Join(out, "\n"), "\n")
+}
+
+func apply(c *chat.Chat, events ...chat.Event) {
+	for _, e := range events {
+		c.Apply(e)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func mustContain(t *testing.T, got string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in:\n%s", w, got)
+		}
+	}
+}
+
+func TestRender(t *testing.T) {
+	var c chat.Chat
+	apply(&c,
+		chat.Event{Type: chat.TurnStarted},
+		chat.Event{Type: chat.User, Text: "hola"},
+		chat.Event{Type: chat.Text, ID: "1.0", Text: "# Título\n\n- uno **fuerte** y `x := 1`\n* dos\n\n```go\nfunc main() {}\n```\nfin **a medio"},
+		chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Input: json.RawMessage(`{"command":"ls\n-la"}`)},
+		chat.Event{Type: chat.ToolEnded, ID: "t", Text: "1\n2\n3\n4\n5\n6\n7\n8\n9\n"},
+		chat.Event{Type: chat.TurnEnded, Result: chat.Done},
+	)
+
+	t.Run("screen", func(t *testing.T) {
+		s := newScreen(t, 60, 100)
+		p := &Painter{}
+		s.write(p.Paint(View{Chat: c, Width: 60, Height: 100}))
+		want := `
+> hola
+
+Título
+
+• uno fuerte y x := 1
+• dos
+
+  func main() {}
+fin **a medio
+
+● bash ls -la ✓
+  … 4 líneas antes
+  5
+  6
+  7
+  8
+  9
+
+>
+modelo sin informar · effort sin informar · contexto sin
+informar · gasto sin informar`
+		if got := s.text(); got != strings.TrimPrefix(want, "\n") {
+			t.Errorf("got:\n%s", got)
+		}
+	})
+
+	t.Run("narrow", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.Text, ID: "1.0", Text: "- alfa beta gamma delta\n漢字漢字漢字漢字\nabcdefghijklmnopqrstuvwxyz"},
+			chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		s := newScreen(t, 12, 100)
+		p := &Painter{}
+		s.write(p.Paint(View{Chat: c, Width: 12, Height: 100}))
+		mustContain(t, s.text(), "• alfa beta\n  gamma\n  delta\n漢字漢字漢字\n漢字\nabcdefghijkl\nmnopqrstuvwx\nyz\n")
+	})
+
+	t.Run("footer", func(t *testing.T) {
+		f := chat.Chat{Model: "casa/otro/chico", Effort: "low",
+			Context: &chat.ContextUse{Used: ptr(12000), Window: ptr(200000)},
+			Usage:   chat.Spend{Cost: ptr(0.5)}}
+		draw := func(c chat.Chat) string {
+			s := newScreen(t, 120, 100)
+			s.write((&Painter{}).Paint(View{Chat: c, Width: 120, Height: 100}))
+			return s.text()
+		}
+		mustContain(t, draw(f), "casa · otro/chico · effort low · contexto 12k/200k (6%) · gasto $0.50")
+		f.Usage.Partial = true
+		f.Context = &chat.ContextUse{Window: ptr(200000)}
+		mustContain(t, draw(f), "contexto sin informar (máx. 200k)", "gasto al menos $0.50")
+		f.Usage = chat.Spend{Cost: ptr(0.0)}
+		mustContain(t, draw(f), "gasto $0.00")
+	})
+
+	t.Run("states", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.User, Text: "x"},
+			chat.Event{Type: chat.Notice, Level: "warning", Text: "ojo"},
+			chat.Event{Type: chat.Compacted, Text: "resumen"},
+			chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "edit", Input: json.RawMessage(`{"path":"a.go"}`)},
+			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: "a.go", Tool: "t"}},
+			chat.Event{Type: chat.Retry, Retry: &chat.Attempt{Number: 2, Max: 3, DelayMS: 4000, Trouble: chat.TroubleServer, Error: "overloaded"}},
+			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después esto"}}})
+		s := newScreen(t, 80, 100)
+		p := &Painter{}
+		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1}))
+		mustContain(t, s.text(), "ojo", "Se compactó la charla", "● edit a.go", "Permiso para edit", "Reintento 2 de 3",
+			"falló el proveedor", "en cola: después esto", "una pista", "> uno\n  dos", "no pide permisos")
+		if row := strings.Join(s.rows[s.row], ""); row != "> uno" || s.col != 3 {
+			t.Errorf("cursor at %q col %d", row, s.col)
+		}
+		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false), Value: "no quiero"}},
+			chat.Event{Type: chat.Compacting})
+		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
+		mustContain(t, s.text(), "no: no quiero", "Compactando")
+	})
+
+	t.Run("troubles", func(t *testing.T) {
+		words := map[chat.Trouble]string{
+			chat.TroubleLimit: "Límite de uso", chat.TroubleLogin: "Login", chat.TroubleServer: "Falló el proveedor",
+			chat.TroubleCut: "Se cortó", chat.TroubleTooLong: "Demasiado largo", chat.TroubleOther: "Error", "": "Error",
+		}
+		for trouble, word := range words {
+			var c chat.Chat
+			apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "x"},
+				chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: "detalle", Trouble: trouble})
+			s := newScreen(t, 80, 100)
+			p := &Painter{}
+			s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
+			s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
+			mustContain(t, s.text(), word, "detalle")
+			if n := strings.Count(s.text(), "detalle"); n != 1 {
+				t.Errorf("%s: the error is drawn %d times", trouble, n)
+			}
+		}
+	})
+}
+
+func TestPainter(t *testing.T) {
+	t.Run("streaming", func(t *testing.T) {
+		var c chat.Chat
+		s := newScreen(t, 40, 8)
+		p := &Painter{}
+		paint := func(width int) {
+			s.width = width
+			s.write(p.Paint(View{Chat: c, Width: width, Height: 8, Text: "borrador", Cursor: 8}))
+		}
+		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "contá"})
+		paint(40)
+		for i := 1; i <= 30; i++ {
+			apply(&c, chat.Event{Type: chat.Text, ID: "1.0", Delta: fmt.Sprintf("renglón %d\n", i)})
+			paint(40)
+		}
+		// what no longer fits is already in the history
+		mustContain(t, s.text(), "> contá", "renglón 1\n", "renglón 30", "> borrador")
+		apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		paint(40)
+		paint(30)
+		got := s.text()
+		for i := 1; i <= 30; i++ {
+			if n := strings.Count(got+"\n", fmt.Sprintf("renglón %d\n", i)); n != 1 {
+				t.Fatalf("line %d is drawn %d times:\n%s", i, n, got)
+			}
+		}
+		if strings.Count(got, "> borrador") != 1 || strings.Count(got, "> contá") != 1 {
+			t.Errorf("redraw leaves copies:\n%s", got)
+		}
+	})
+
+	t.Run("a line longer than the screen", func(t *testing.T) {
+		var c chat.Chat
+		s := newScreen(t, 20, 6)
+		p := &Painter{}
+		apply(&c, chat.Event{Type: chat.TurnStarted})
+		for range 40 {
+			apply(&c, chat.Event{Type: chat.Text, ID: "1.0", Delta: "palabra "})
+			s.write(p.Paint(View{Chat: c, Width: 20, Height: 6, Text: strings.Repeat("a\n", 20), Cursor: 0}))
+		}
+		apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		s.write(p.Paint(View{Chat: c, Width: 20, Height: 6}))
+		if n := strings.Count(s.text(), "palabra"); n != 40 {
+			t.Errorf("%d words:\n%s", n, s.text())
+		}
+	})
+
+	t.Run("close and reset", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Text, ID: "1.0", Text: "a medias"})
+		s := newScreen(t, 40, 20)
+		p := &Painter{}
+		s.write(p.Paint(View{Chat: c, Width: 40, Height: 20}))
+		s.write(p.Close(c, 40))
+		if got := strings.Trim(s.text(), "\n"); got != "a medias" || s.col != 0 {
+			t.Errorf("got %q at col %d", got, s.col)
+		}
+		p.Reset()
+		s.write(p.Paint(View{Chat: c, Width: 40, Height: 20}))
+		if strings.Count(s.text(), "a medias") != 2 {
+			t.Errorf("after Reset:\n%s", s.text())
+		}
+	})
+
+	t.Run("NO_COLOR", func(t *testing.T) {
+		c := chat.Chat{Items: []chat.Item{{Kind: chat.KindText, Text: "# t\n`c`"}, {Kind: chat.KindNotice, Level: "error", Text: "mal"}}}
+		color := (&Painter{}).Paint(View{Chat: c, Width: 40, Height: 20, NoAsk: true})
+		plain := (&Painter{NoColor: true}).Paint(View{Chat: c, Width: 40, Height: 20, NoAsk: true})
+		if !strings.Contains(color, "\x1b[33m") {
+			t.Errorf("no yellow in %q", color)
+		}
+		for _, code := range []string{"\x1b[33m", "\x1b[36m", ";33", ";36"} {
+			if strings.Contains(plain, code) {
+				t.Errorf("color %q in %q", code, plain)
+			}
+		}
+	})
+}
+
+func TestClean(t *testing.T) {
+	cases := map[string]string{
+		"a\x1b[2Jb":                 "ab",
+		"a\x1b[31;1mrojo\x1b[0m":    "arojo",
+		"a\x1b]0;título\ab":         "ab",
+		"a\x1b]52;c;eHg=\x1b\\b":    "ab",
+		"a\x1bP1$r\x1b\\b":          "ab",
+		"a\x1bcb":                   "ab",
+		"a\x1b(0b":                  "ab",
+		"a\u009b2Jb":                "a2Jb",
+		"a\x9bb":                    "a\ufffdb",
+		"uno\r\ndos\rtres\tx":       "uno\ndos\ntres    x",
+		"a\b\a\x00\x7f\v\fb":        "ab",
+		"a\u202eb\u2066c":           "abc",
+		"sin terminar \x1b]0;x\nya": "sin terminar 0;x\nya",
+		"cortado \x1b[":             "cortado ",
+		"ñ 👩‍💻 漢":                   "ñ 👩‍💻 漢",
+	}
+	for in, want := range cases {
+		if got := Clean(in); got != want {
+			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	const evil = "x\x1b[2J\x1b[H\x1b]0;t\a\u009b3A\r\b\x07y"
+	raw, _ := json.Marshal(map[string]string{"command": evil})
+	var c chat.Chat
+	apply(&c, chat.Event{Type: chat.TurnStarted},
+		chat.Event{Type: chat.User, Text: evil},
+		chat.Event{Type: chat.Text, ID: "1.0", Text: evil + "\n```" + evil + "\n" + evil},
+		chat.Event{Type: chat.Thinking, ID: "1.1", Text: evil},
+		chat.Event{Type: chat.ToolStarted, ID: "t", Tool: evil, Input: raw},
+		chat.Event{Type: chat.ToolOutput, ID: "t", Text: evil},
+		chat.Event{Type: chat.Notice, Text: evil},
+		chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskSelect, Title: evil, Message: evil, Options: []string{evil}, Placeholder: evil}},
+		chat.Event{Type: chat.Retry, Retry: &chat.Attempt{Number: 1, Error: evil}},
+		chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: []string{evil}}},
+		chat.Event{Type: chat.Model, Model: evil + "/" + evil},
+		chat.Event{Type: chat.Effort, Effort: evil})
+	s := newScreen(t, 30, 200) // fails on any order it does not expect from the painter
+	p := &Painter{}
+	s.write(p.Paint(View{Chat: c, Width: 30, Height: 200, Text: evil, Cursor: 3, Hint: evil}))
+	apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: evil})
+	s.write(p.Paint(View{Chat: c, Width: 30, Height: 200}))
+	s.write(p.Close(c, 30))
+}
