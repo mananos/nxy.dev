@@ -123,7 +123,15 @@ func (s *Session) answered(c *call, r envelope) {
 	delete(s.calls, r.ID)
 	c.timer.Stop()
 	if !r.Success {
-		c.reply <- callResult{err: &chat.Problem{Trouble: trouble(r.Error), Err: fmt.Errorf("Pi no aceptó el cambio: %s", r.Error)}}
+		kind, why := trouble(r.Error), r.Error
+		if kind == chat.TroubleLogin {
+			model := s.opts.Model
+			if c.cmd.Provider != "" { // of set_model: the one that was asked for
+				model = c.cmd.Provider + "/" + c.cmd.ModelID
+			}
+			why = withLogin(why, model, s.home)
+		}
+		c.reply <- callResult{err: &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi no aceptó el cambio: %s", why)}}
 		return
 	}
 	if c.cmd.Type == "set_model" {

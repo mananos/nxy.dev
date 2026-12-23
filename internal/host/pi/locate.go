@@ -1,12 +1,14 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/version"
@@ -20,10 +22,41 @@ var (
 	ErrNoPi   = errors.New("no encontré Pi")
 	ErrNoNode = errors.New("no encontré node, que Pi necesita para correr")
 	ErrOldPi  = errors.New("la versión de Pi es vieja")
+	// ErrOldNode is a node older than the one Pi says it needs.
+	ErrOldNode = errors.New("la versión de node es vieja")
 )
 
-// lookPath is swapped by the tests.
-var lookPath = exec.LookPath
+// lookPath and nodeVersion are swapped by the tests.
+var (
+	lookPath    = exec.LookPath
+	nodeVersion = realNodeVersion
+)
+
+func realNodeVersion(node string) (string, error) {
+	out, err := exec.Command(node, "--version").Output()
+	return string(out), err
+}
+
+// atLeast is the only form of engines.node that is checked: ">=X.Y.Z".
+var atLeast = regexp.MustCompile(`^\s*>=\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$`)
+
+// checkNode compares node with what Pi asks of it, when it can be read.
+func checkNode(node, engines string) error {
+	m := atLeast.FindStringSubmatch(engines)
+	if m == nil {
+		return nil
+	}
+	min := cmp.Or(m[1], "0") + "." + cmp.Or(m[2], "0") + "." + cmp.Or(m[3], "0")
+	out, err := nodeVersion(node)
+	if err != nil {
+		return fmt.Errorf("%w: no pude correrlo: %v", ErrNoNode, err)
+	}
+	have, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(out), "v"), "-")
+	if version.Compare(have, min) < 0 {
+		return fmt.Errorf("%w: tenés %s y Pi pide %s o mayor", ErrOldNode, have, min)
+	}
+	return nil
+}
 
 // Install is a Pi ready to be launched.
 type Install struct {
@@ -42,7 +75,7 @@ func Locate() (Install, error) {
 	if err != nil {
 		return Install{}, err
 	}
-	v, err := packageVersion(cli)
+	v, engines, err := packageVersion(cli)
 	if err != nil {
 		return Install{}, err
 	}
@@ -52,6 +85,9 @@ func Locate() (Install, error) {
 	node, err := lookPath("node")
 	if err != nil {
 		return Install{}, fmt.Errorf("%w: %v", ErrNoNode, err)
+	}
+	if err := checkNode(node, engines); err != nil {
+		return Install{}, err
 	}
 	return Install{Node: node, CLI: cli, Version: v}, nil
 }
@@ -91,21 +127,25 @@ func findCLI(override string) (string, error) {
 
 func isJS(path string) bool { return strings.EqualFold(filepath.Ext(path), ".js") }
 
-// packageVersion reads the package.json two folders above dist/bundle.
-func packageVersion(cli string) (string, error) {
+// packageVersion reads, of the package.json two folders above dist/bundle, the
+// version of Pi and the node it asks for.
+func packageVersion(cli string) (v, node string, err error) {
 	path := filepath.Join(filepath.Dir(cli), "..", "..", "package.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("%w: no pude leer su package.json: %v", ErrNoPi, err)
+		return "", "", fmt.Errorf("%w: no pude leer su package.json: %v", ErrNoPi, err)
 	}
 	var pkg struct {
 		Version string `json:"version"`
+		Engines struct {
+			Node string `json:"node"`
+		} `json:"engines"`
 	}
 	if err := json.Unmarshal(data, &pkg); err != nil {
-		return "", fmt.Errorf("%w: no pude leer %s: %v", ErrNoPi, path, err)
+		return "", "", fmt.Errorf("%w: no pude leer %s: %v", ErrNoPi, path, err)
 	}
 	if pkg.Version == "" {
-		return "", fmt.Errorf("%w: %s no dice la versión", ErrNoPi, path)
+		return "", "", fmt.Errorf("%w: %s no dice la versión", ErrNoPi, path)
 	}
-	return pkg.Version, nil
+	return pkg.Version, pkg.Engines.Node, nil
 }

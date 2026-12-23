@@ -1,0 +1,125 @@
+package pi
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/version"
+)
+
+// notices is the text of every notice seen.
+func (c *client) notices() []string {
+	var out []string
+	for _, e := range c.events {
+		if e.Type == chat.Notice {
+			out = append(out, e.Text)
+		}
+	}
+	return out
+}
+
+func TestProviders(t *testing.T) {
+	bridged := []string{fakeModeVar + "=puente"}
+	ownDir := filepath.Join(os.Getenv("NXY_HOME"), "pi", "claude")
+
+	t.Run("the folder is only of the bridge", func(t *testing.T) {
+		var got map[string]map[string]string
+		c := open(t, Options{})
+		if err := c.s.Ready(); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(c.received()[0].Providers), &got); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]map[string]string{"claude-bridge": {"CLAUDE_CONFIG_DIR": ownDir}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("providers = %v", got)
+		}
+	})
+
+	t.Run("the notice of personal use is only of the bridge", func(t *testing.T) {
+		c := open(t, Options{Env: bridged})
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		if got := c.notices(); len(got) != 0 {
+			t.Fatalf("notices = %q", got)
+		}
+		if err := c.s.SetModel("claude-bridge", "opus"); err != nil {
+			t.Fatal(err)
+		}
+		c.until(ofType(chat.Notice))
+		if got := c.notices(); len(got) != 1 || !strings.Contains(got[0], "uso propio") {
+			t.Fatalf("notices = %q", got)
+		}
+	})
+
+	t.Run("a login error says how to log in", func(t *testing.T) {
+		for model, want := range map[string]string{
+			"anthropic/sonnet":   "pi auth login anthropic",
+			"claude-bridge/opus": "claude auth login",
+		} {
+			c := open(t, Options{Model: model, Env: bridged})
+			err := c.s.Send("sin cuenta")
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("%s: err = %v", model, err)
+			}
+			if own := strings.Contains(err.Error(), ownDir); own != strings.HasPrefix(model, "claude-bridge/") {
+				t.Errorf("%s: err = %v", model, err)
+			}
+			c.until(func(e chat.Event) bool { return e.Type == chat.Notice && e.Trouble == chat.TroubleLogin })
+			if got := c.events[len(c.events)-1].Text; strings.Count(got, want) != 1 {
+				t.Errorf("%s: notice = %q", model, got)
+			}
+		}
+	})
+
+	t.Run("the extension sets it only while the provider is chosen", func(t *testing.T) {
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Skip("sin node")
+		}
+		v, err := exec.Command(node, "--version").Output()
+		if err != nil || version.Compare(strings.TrimPrefix(strings.TrimSpace(string(v)), "v"), "22.19.0") < 0 {
+			t.Skipf("node %s no lee TypeScript", v)
+		}
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "nxy.mts"), string(extensionSource))
+		writeFile(t, filepath.Join(dir, "probar.mjs"), `
+const handlers = {};
+(await import("./nxy.mts")).default({ registerCommand() {}, on: (name, h) => (handlers[name] = h) });
+const seen = [];
+const see = () => seen.push(process.env.CLAUDE_CONFIG_DIR ?? null);
+for (const before of ["mía", undefined]) {
+	if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+	else process.env.CLAUDE_CONFIG_DIR = before;
+	await handlers.session_start({}, { model: { provider: "otro" } }); see();
+	await handlers.model_select({ model: { provider: "claude-bridge" } }); see();
+	await handlers.model_select({ model: { provider: "claude-bridge" } }); see();
+	await handlers.model_select({ model: { provider: "otro" } }); see();
+}
+await handlers.session_start({}, { model: { provider: "claude-bridge" } }); see();
+console.log(JSON.stringify(seen));
+`)
+		cmd := exec.Command(node, filepath.Join(dir, "probar.mjs"))
+		cmd.Env = append(os.Environ(), providersVar+"="+providerEnv(os.Getenv("NXY_HOME")))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []*string
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		mine := "mía"
+		want := []*string{&mine, &ownDir, &ownDir, &mine, nil, &ownDir, &ownDir, nil, &ownDir}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("seen = %s", out)
+		}
+	})
+}

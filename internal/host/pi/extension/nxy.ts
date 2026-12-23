@@ -5,6 +5,24 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const free = new Set(["read", "grep", "find", "ls"]);
 
 export default function (pi: ExtensionAPI) {
+	// The environment of each provider comes from nxy, by its name. It is set
+	// only while that provider is the chosen one, and undone on leaving it.
+	const own: Record<string, Record<string, string>> = JSON.parse(process.env.NXY_PROVIDERS || "{}");
+	const before = new Map<string, string | undefined>();
+	const choose = (provider: string | undefined) => {
+		for (const [name, value] of before) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+		before.clear();
+		for (const [name, value] of Object.entries(own[provider ?? ""] ?? {})) {
+			before.set(name, process.env[name]);
+			process.env[name] = value;
+		}
+	};
+	pi.on("session_start", (_event, ctx) => choose(ctx.model?.provider));
+	pi.on("model_select", (event) => choose(event.model.provider));
+
 	// Pi lists it in get_commands: that is how nxy knows this file loaded.
 	pi.registerCommand("nxy-permisos", {
 		description: "nxy pide permiso antes de cada herramienta que no sea leer o buscar",

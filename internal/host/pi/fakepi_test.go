@@ -53,6 +53,7 @@ func TestMain(m *testing.M) {
 // fakeEntry is one line of the log of the fake.
 type fakeEntry struct {
 	Argv          []string `json:"argv,omitempty"`
+	Providers     string   `json:"providers,omitempty"` // NXY_PROVIDERS
 	Type          string   `json:"type,omitempty"`
 	Message       string   `json:"message,omitempty"`
 	StreamingMode string   `json:"streamingBehavior,omitempty"`
@@ -108,7 +109,16 @@ var fakeModels = []struct {
 }
 
 func fakePi() {
-	fakeLog(fakeEntry{Argv: os.Args[1:]})
+	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS")})
+	models := fakeModels
+	switch os.Getenv(fakeModeVar) {
+	case "sin modelos":
+		models = models[:0]
+	case "puente":
+		bridged := models[0]
+		bridged.Provider = "claude-bridge"
+		models = append(models, bridged)
+	}
 	sessionFile := "/sesiones/uno.jsonl"
 	if f := os.Getenv(fakeSessionVar); f != "" {
 		sessionFile = f
@@ -154,19 +164,23 @@ func fakePi() {
 			continue
 		case "get_state":
 			if os.Getenv(fakeModeVar) != "mudo" {
+				var model any // null without any configured
+				if chosen < len(models) {
+					model = models[chosen]
+				}
 				respond(c.ID, map[string]any{
-					"model":         fakeModels[chosen],
+					"model":         model,
 					"thinkingLevel": level,
 					"sessionFile":   sessionFile,
 				})
 			}
 			continue
 		case "get_available_models":
-			respond(c.ID, map[string]any{"models": fakeModels})
+			respond(c.ID, map[string]any{"models": models})
 			continue
 		case "set_model":
 			found := false
-			for i, m := range fakeModels {
+			for i, m := range models {
 				if m.Provider == c.Provider && m.ID == c.ModelID {
 					chosen, found = i, true
 				}
@@ -175,7 +189,7 @@ func fakePi() {
 				say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"Model not found"}`)
 				continue
 			}
-			respond(c.ID, fakeModels[chosen])
+			respond(c.ID, models[chosen])
 			continue
 		case "set_thinking_level":
 			if c.Level != level {
@@ -185,7 +199,7 @@ func fakePi() {
 			respond(c.ID, nil)
 			continue
 		case "get_available_thinking_levels":
-			respond(c.ID, map[string]any{"levels": fakeModels[chosen].levels})
+			respond(c.ID, map[string]any{"levels": models[chosen].levels})
 			continue
 		case "get_session_stats":
 			respond(c.ID, map[string]any{"contextUsage": usage})
@@ -260,6 +274,8 @@ func fakePi() {
 				settled)
 		case strings.HasPrefix(text, "/"):
 			disposition(c.ID, "handled")
+		case text == "sin cuenta":
+			say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"401 authentication_error"}`)
 		case text == "rechazado":
 			say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"no hay modelo"}`)
 		case text == "herramienta":

@@ -85,6 +85,8 @@ type Session struct {
 	reported   string       // session file of the last Session event
 	calls      map[string]*call
 	grants     grants // what was allowed for the whole Session
+	home       string // folder of nxy
+	provider   string // of the last Model event
 
 	// Of the preparation of the process, and what waits for its end.
 	preparing bool
@@ -176,7 +178,7 @@ func Open(o Options) (*Session, error) {
 	if len(o.argv) == 0 {
 		install, err := Locate()
 		if err != nil {
-			return nil, err
+			return nil, notInstalled(err)
 		}
 		o.argv = install.Argv()
 	}
@@ -337,7 +339,10 @@ func (s *Session) launch() error {
 	if s.opts.Session != "" {
 		argv = append(argv, "--session", s.opts.Session)
 	}
-	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: s.opts.Env})
+	// the extension was written in the folder of nxy: <home>/pi/<sum>/nxy.ts
+	s.home = filepath.Dir(filepath.Dir(filepath.Dir(extension)))
+	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home))
+	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
 		return fmt.Errorf("no pude lanzar Pi: %w", err)
 	}
@@ -520,7 +525,11 @@ func (s *Session) response(r envelope) {
 		return
 	}
 	if !r.Success {
-		no := &chat.Problem{Trouble: trouble(r.Error), Err: fmt.Errorf("Pi rechazó el mensaje: %s", r.Error)}
+		kind, why := trouble(r.Error), r.Error
+		if kind == chat.TroubleLogin {
+			why = withLogin(why, s.opts.Model, s.home)
+		}
+		no := &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi rechazó el mensaje: %s", why)}
 		// an event too: a rejected message stays in the session with its kind
 		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
 		s.resolve(r.ID, no)
@@ -572,7 +581,16 @@ func (s *Session) emit(e chat.Event) {
 	case chat.Effort:
 		s.opts.Effort = e.Effort
 	}
+	if e.Trouble == chat.TroubleLogin {
+		e.Text = withLogin(e.Text, s.opts.Model, s.home)
+	}
 	s.out.push(e)
+	if e.Type == chat.Model && providerOf(e.Model) != s.provider {
+		s.provider = providerOf(e.Model)
+		if notice := providers[s.provider].notice; notice != "" {
+			s.emit(chat.Event{Type: chat.Notice, Level: "warning", Text: notice})
+		}
+	}
 }
 
 // gone ends what the process that left had going. The next Send launches again.
