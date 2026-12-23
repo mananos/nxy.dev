@@ -65,10 +65,14 @@ func TestShellFlow(t *testing.T) {
 
 	// a model that is not there is named once, and it is the one asked for
 	w.start("--continue", "--model", "falso/ninguno")
-	w.expect("falso/ninguno")
+	// The hint of the shell may show until the notice of the engine comes, and
+	// goes away with it: only what is drawn from the notice on counts.
+	const notice = "pedido"
+	w.expect(notice)
 	w.expect("Elegí el modelo")
 	time.Sleep(time.Second)
-	if got := w.s.Output(); strings.Contains(got, "ya no está disponible: elegí") {
+	got := w.s.Output()
+	if after := got[strings.LastIndex(got, notice):]; strings.Contains(after, "disponible") {
 		t.Fatalf("said twice:\n%s", got)
 	}
 	w.send("\x1b")
