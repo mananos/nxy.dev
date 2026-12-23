@@ -211,6 +211,9 @@ func TestTerminal(t *testing.T) {
 	t.Run("restored after a panic", func(t *testing.T) {
 		s := start(t, "panic")
 		expect(t, s, "raw=true;restored=true;")
+		if raw := s.Raw(); !strings.Contains(raw, pasteOn) || !strings.Contains(raw, pasteOff) {
+			t.Fatalf("bracketed paste not turned on and off: %q", raw)
+		}
 		send(t, s, "abc")
 		expect(t, s, "abc")
 		send(t, s, "\r")

@@ -188,7 +188,8 @@ var troubles = map[chat.Trouble]string{
 	chat.TroubleTooLong: "Demasiado largo: la charla o la respuesta no entran",
 }
 
-func troubleWords(t chat.Trouble) string {
+// TroubleWords names a kind of failure.
+func TroubleWords(t chat.Trouble) string {
 	if words, ok := troubles[t]; ok {
 		return words
 	}
@@ -201,7 +202,7 @@ func endLines(t chat.Turn) []line {
 	case chat.Stopped:
 		return []line{{}, text("Frenado.", dim)}
 	case chat.Failed:
-		out := []line{{}, text(troubleWords(t.Trouble), attention)}
+		out := []line{{}, text(TroubleWords(t.Trouble), attention)}
 		for _, l := range lines(t.Error) {
 			out = append(out, line{spans: []span{{"  " + l, plain}}, hang: 2})
 		}

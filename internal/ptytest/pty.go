@@ -44,6 +44,13 @@ func (s *screen) Output() string {
 	return clean(s.raw)
 }
 
+// Raw is everything the program wrote so far, sequences included.
+func (s *screen) Raw() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return string(s.raw)
+}
+
 func (s *screen) found(text string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

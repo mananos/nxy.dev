@@ -31,6 +31,7 @@ var commands = map[string]command{
 	"plan":       runPlan,
 	"review":     runReview,
 	"setup":      runSetup,
+	"shell":      runShell,
 	"stats":      runStats,
 	"status":     runStatus,
 	"statusline": runStatusline,

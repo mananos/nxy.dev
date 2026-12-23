@@ -1,0 +1,190 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/ptytest"
+)
+
+const shellWait = 30 * time.Second
+
+type shellWorld struct {
+	t          *testing.T
+	s          *ptytest.Session
+	home, lock string
+}
+
+// newShellWorld is an empty folder, home of nxy and fake Pi.
+func newShellWorld(t *testing.T) *shellWorld {
+	t.Helper()
+	w := &shellWorld{t: t, home: t.TempDir(), lock: installFakePi(t)}
+	t.Setenv("NXY_HOME", w.home)
+	t.Chdir(t.TempDir())
+	return w
+}
+
+func (w *shellWorld) open(args ...string) {
+	w.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	s, err := ptytest.Start(append([]string{self, "shell"}, args...), []string{shellTestVar + "=1"}, 120, 30)
+	if errors.Is(err, ptytest.ErrUnsupported) {
+		w.t.Skip(err)
+	}
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(s.Close)
+	w.s = s
+	w.expect("falso") // the line below is there
+}
+
+func (w *shellWorld) expect(text string) {
+	w.t.Helper()
+	if err := w.s.Expect(text, shellWait); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *shellWorld) send(text string) {
+	w.t.Helper()
+	if err := w.s.Send(text); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// quit leaves with Ctrl+C twice and checks that Pi is gone.
+func (w *shellWorld) quit() {
+	w.t.Helper()
+	w.send("\x03")
+	w.expect("otra")
+	w.send("\x03")
+	if code, err := w.s.Wait(shellWait); err != nil || code != 0 {
+		w.t.Fatalf("exit %d, %v\n%s", code, err, w.s.Output())
+	}
+	lock, err := platform.TryLock(w.lock)
+	if err != nil {
+		w.t.Fatalf("Pi is still alive: %v", err)
+	}
+	_ = lock.Unlock()
+}
+
+func (w *shellWorld) saved() int {
+	w.t.Helper()
+	files, err := filepath.Glob(filepath.Join(w.home, "sessions", "*", "*.jsonl"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return len(files)
+}
+
+func TestShell(t *testing.T) {
+	t.Run("message, answer and exit", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open()
+		w.send("hola\r")
+		w.expect("eco:hola")
+		w.quit()
+		if n := w.saved(); n != 1 {
+			t.Fatalf("%d sessions saved", n)
+		}
+	})
+
+	t.Run("a paste of several lines is not sent until Enter", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open()
+		if !strings.Contains(w.s.Raw(), "\x1b[?2004h") {
+			t.Fatalf("bracketed paste is not asked for: %q", w.s.Raw())
+		}
+		w.send("\x1b[200~alfa\rbeta\x1b[201~")
+		w.expect("beta")
+		w.send("\r")
+		w.expect("eco:alfa|beta")
+		w.quit()
+		for end := time.Now().Add(shellWait); !strings.Contains(w.s.Raw(), "\x1b[?2004l"); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("bracketed paste is left on: %q", w.s.Raw())
+			}
+		}
+	})
+
+	t.Run("esc stops and gives back what was queued", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open()
+		w.send("largo\r")
+		w.expect("trabajando")
+		w.send("encolado\r")
+		w.expect("encolado")
+		w.send("\x1b")
+		w.expect("Frenado.")
+		w.send("\r")
+		w.expect("eco:encolado")
+		w.quit()
+	})
+
+	t.Run("leaves with a Pi that does not answer", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open()
+		w.send("colgado\r")
+		w.expect("colgadisimo")
+		w.quit()
+	})
+
+	t.Run("an empty conversation is not kept", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open("--no-ask")
+		if !strings.Contains(w.s.Output(), "permisos") { // on the same line, before the model
+			t.Fatalf("it does not say that it will not ask: %q", w.s.Output())
+		}
+		w.quit()
+		if n := w.saved(); n != 0 {
+			t.Fatalf("%d sessions saved", n)
+		}
+	})
+
+	t.Run("without a terminal it says so and does not hang", func(t *testing.T) {
+		w := newShellWorld(t)
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), shellWait)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, self, "shell")
+		cmd.Env = append(os.Environ(), shellTestVar+"=1")
+		cmd.Stdin = strings.NewReader("hola\n")
+		var out, errb bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err = cmd.Run()
+		var exit *exec.ExitError
+		if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Fatalf("run: %v (%v), stderr %q", err, ctx.Err(), errb.String())
+		}
+		if !strings.Contains(errb.String(), "terminal") || out.Len() != 0 {
+			t.Fatalf("stdout %q, stderr %q", out.String(), errb.String())
+		}
+		if _, err := os.Stat(w.lock); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("Pi was launched")
+		}
+	})
+
+	t.Run("not in the help", func(t *testing.T) {
+		if _, ok := commands["shell"]; !ok {
+			t.Fatal("shell is not registered")
+		}
+		if strings.Contains(usage, "shell") {
+			t.Fatalf("usage names shell: %q", usage)
+		}
+	})
+}

@@ -85,7 +85,7 @@ func retryLine(a chat.Attempt) line {
 	if a.DelayMS > 0 {
 		s += fmt.Sprintf(" en %ds", (a.DelayMS+999)/1000)
 	}
-	words := troubleWords(a.Trouble)
+	words := TroubleWords(a.Trouble)
 	first, n := utf8.DecodeRuneInString(words)
 	s += ": " + strings.ToLower(string(first)) + words[n:]
 	if why := oneLine(a.Error); why != "" {

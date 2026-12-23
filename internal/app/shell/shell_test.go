@@ -1,0 +1,303 @@
+package shell
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+)
+
+const wait = 10 * time.Second
+
+var sequences = regexp.MustCompile("\x1b\\[[0-9;?]*[@-~]")
+
+// screen is a terminal that only keeps what was written to it.
+type screen struct {
+	input chan []byte
+	mu    sync.Mutex
+	out   []byte
+	seen  int
+}
+
+func (s *screen) Input() <-chan []byte    { return s.input }
+func (s *screen) Size() (int, int, error) { return 100, 30, nil }
+
+func (s *screen) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.out = append(s.out, p...)
+	return len(p), nil
+}
+
+func (s *screen) text() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return sequences.ReplaceAllString(string(s.out), "")
+}
+
+// engine is a conversation whose answers the test decides.
+type engine struct {
+	records chan session.Record
+	sent    chan string   // every message given to Send
+	results chan error    // what each Send returns, once the test says so
+	stops   chan struct{} // one per Stop call
+	stopped chan chat.Pending
+	n       int
+}
+
+func (e *engine) Snapshot() (chat.Chat, int)                        { return chat.Chat{}, 0 }
+func (e *engine) Follow(context.Context, int) <-chan session.Record { return e.records }
+
+func (e *engine) Send(text string) error {
+	e.sent <- text
+	return <-e.results
+}
+
+func (e *engine) Stop() chat.Pending {
+	e.stops <- struct{}{}
+	return <-e.stopped
+}
+
+type world struct {
+	t      *testing.T
+	screen *screen
+	engine *engine
+	done   chan error
+}
+
+func start(t *testing.T) *world {
+	t.Helper()
+	w := &world{
+		t:      t,
+		screen: &screen{input: make(chan []byte)},
+		engine: &engine{
+			records: make(chan session.Record),
+			sent:    make(chan string, 10),
+			results: make(chan error),
+			stops:   make(chan struct{}, 10),
+			stopped: make(chan chat.Pending),
+		},
+		done: make(chan error, 1),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { w.done <- Run(ctx, Config{Screen: w.screen, Chat: w.engine, NoColor: true}) }()
+	return w
+}
+
+func (w *world) type_(keys string) {
+	w.t.Helper()
+	select {
+	case w.screen.input <- []byte(keys):
+	case <-time.After(wait):
+		w.t.Fatalf("the shell does not read keys:\n%s", w.screen.text())
+	}
+}
+
+func (w *world) happen(events ...chat.Event) {
+	w.t.Helper()
+	for _, e := range events {
+		w.engine.n++
+		select {
+		case w.engine.records <- session.Record{N: w.engine.n, Event: &e}:
+		case <-time.After(wait):
+			w.t.Fatalf("the shell does not read records:\n%s", w.screen.text())
+		}
+	}
+}
+
+// expect waits for text to show up after the last one expected.
+func (w *world) expect(text string) {
+	w.t.Helper()
+	for end := time.Now().Add(wait); ; time.Sleep(5 * time.Millisecond) {
+		all := w.screen.text()
+		if i := strings.Index(all[w.screen.seen:], text); i >= 0 {
+			w.screen.seen += i + len(text)
+			return
+		}
+		if time.Now().After(end) {
+			w.t.Fatalf("%q not seen:\n%s", text, all)
+		}
+	}
+}
+
+func (w *world) gets(text string) {
+	w.t.Helper()
+	select {
+	case got := <-w.engine.sent:
+		if got != text {
+			w.t.Fatalf("sent %q, want %q", got, text)
+		}
+	case <-time.After(wait):
+		w.t.Fatalf("%q was not sent:\n%s", text, w.screen.text())
+	}
+}
+
+func (w *world) nothingSent() {
+	w.t.Helper()
+	select {
+	case got := <-w.engine.sent:
+		w.t.Fatalf("sent %q too soon", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func (w *world) accept(err error) {
+	w.t.Helper()
+	select {
+	case w.engine.results <- err:
+	case <-time.After(wait):
+		w.t.Fatal("no Send waits")
+	}
+}
+
+func (w *world) asked() {
+	w.t.Helper()
+	select {
+	case <-w.engine.stops:
+	case <-time.After(wait):
+		w.t.Fatalf("Stop was not called:\n%s", w.screen.text())
+	}
+}
+
+func (w *world) leaves() {
+	w.t.Helper()
+	select {
+	case err := <-w.done:
+		if err != nil {
+			w.t.Fatal(err)
+		}
+	case <-time.After(wait):
+		w.t.Fatalf("the shell did not leave:\n%s", w.screen.text())
+	}
+}
+
+func (w *world) stays() {
+	w.t.Helper()
+	select {
+	case err := <-w.done:
+		w.t.Fatalf("the shell left: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestShell(t *testing.T) {
+	t.Run("the answer shows as it arrives", func(t *testing.T) {
+		w := start(t)
+		w.type_("hola\r")
+		w.gets("hola")
+		w.accept(nil)
+		w.happen(chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, ID: "u", Text: "hola"},
+			chat.Event{Type: chat.Text, ID: "t", Delta: "Primera"})
+		w.expect("Primera")
+		w.happen(chat.Event{Type: chat.Text, ID: "t", Delta: " y segunda"})
+		w.expect("Primera y segunda")
+		w.happen(chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		w.type_("\x03\x03")
+		w.leaves()
+		if strings.Contains(w.screen.text(), "\x1b[?1049h") {
+			t.Fatal("full screen")
+		}
+	})
+
+	t.Run("what is written while it works waits in view, in order", func(t *testing.T) {
+		w := start(t)
+		w.type_("uno\r")
+		w.gets("uno")
+		w.type_("dos\r")
+		w.expect("en cola: dos")
+		w.nothingSent()
+		w.accept(nil)
+		w.gets("dos")
+		w.accept(nil)
+		w.happen(chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: []string{"tres"}}})
+		w.expect("en cola: tres")
+	})
+
+	t.Run("esc stops and gives the queue back to the box", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: []string{"del motor"}}})
+		w.type_("enviando\r")
+		w.gets("enviando")
+		w.type_("esperando\r")
+		w.expect("en cola: esperando")
+		w.type_("\x1b")
+		w.asked()
+		w.accept(errors.New("se frenó antes"))
+		w.engine.stopped <- chat.Pending{Steering: []string{"del motor"}}
+		w.expect("> del motor")
+		w.happen(chat.Event{Type: chat.Queue}, chat.Event{Type: chat.TurnEnded, Result: chat.Stopped})
+		w.expect("Frenado.")
+		w.nothingSent()
+		w.type_("\r")
+		w.gets("del motor\nenviando\nesperando")
+		w.accept(nil)
+		if strings.Contains(w.screen.text(), "se frenó antes") {
+			t.Fatal("the message of a stop is not an error")
+		}
+	})
+
+	t.Run("a dead engine is told by its kind", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Trouble: chat.TroubleCut, Text: "Pi se cayó"})
+		w.expect("Se cortó la conexión o el motor")
+		w.expect("Pi se cayó")
+	})
+
+	t.Run("a message that fails says why and comes back", func(t *testing.T) {
+		w := start(t)
+		w.type_("caro\r")
+		w.gets("caro")
+		w.accept(&chat.Problem{Trouble: chat.TroubleLimit, Err: errors.New("sin cupo")})
+		w.expect("Límite de uso: sin cupo")
+		w.type_("\r")
+		w.gets("caro")
+		w.accept(nil)
+	})
+
+	t.Run("a conversation that cannot be saved", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted})
+		w.expect("Trabajando")
+		close(w.engine.records)
+		w.expect("no se guarda")
+		w.type_("otra\r")
+		w.gets("otra")
+		w.accept(errors.New("no pude guardar la charla: disco lleno"))
+		w.expect("disco lleno")
+		w.type_("\x03\x03")
+		w.leaves()
+	})
+
+	t.Run("ctrl+c warns once and leaves the second time", func(t *testing.T) {
+		w := start(t)
+		w.type_("\x03")
+		w.expect("Ctrl+C otra vez")
+		w.stays()
+		w.type_("a")
+		w.type_("\x03")
+		w.stays()
+		w.type_("\x03")
+		w.leaves()
+	})
+
+	t.Run("leaves even if the engine does not answer", func(t *testing.T) {
+		w := start(t)
+		w.type_("colgado\r")
+		w.gets("colgado")
+		w.type_("\x1b")
+		w.asked()
+		w.type_("\x03")
+		w.type_("\x03")
+		w.leaves()
+	})
+}

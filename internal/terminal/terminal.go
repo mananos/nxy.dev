@@ -25,6 +25,19 @@ type Terminal struct {
 	closeErr error
 }
 
+// The sequences that ask for pasted text to come between marks, and stop asking.
+const (
+	pasteOn  = "\x1b[?2004h"
+	pasteOff = "\x1b[?2004l"
+)
+
+// Check reports, changing nothing, whether Open can work with in and out:
+// ErrNotTerminal if they are not a terminal.
+func Check(in, out *os.File) error {
+	_, err := save(in, out)
+	return err
+}
+
 // Open puts the terminal made of in and out in raw mode and starts reading it.
 // It changes nothing when it fails.
 func Open(in, out *os.File) (*Terminal, error) {
@@ -38,6 +51,11 @@ func Open(in, out *os.File) (*Terminal, error) {
 		return nil, err
 	}
 	if err := makeRaw(in, out, before); err != nil {
+		r.close()
+		return nil, errors.Join(err, restore(in, out, before))
+	}
+	// so that pasting several lines does not press Enter at each one
+	if _, err := out.WriteString(pasteOn); err != nil {
 		r.close()
 		return nil, errors.Join(err, restore(in, out, before))
 	}
@@ -80,6 +98,7 @@ func (t *Terminal) Close() error {
 		close(t.stop)
 		t.reader.wake()
 		<-t.done
+		_, _ = t.out.WriteString(pasteOff) // fails only if the terminal is gone
 		t.closeErr = restore(t.reader.in, t.out, t.before)
 		t.reader.close()
 	})
