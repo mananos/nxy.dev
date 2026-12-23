@@ -266,15 +266,20 @@ informar · gasto sin informar`
 
 	t.Run("every kind of failure says what to do", func(t *testing.T) {
 		for trouble, todo := range map[chat.Trouble]string{
-			chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /modelo",
+			chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /model.",
 			chat.TroubleServer:  "Mandá el mensaje de nuevo",
 			chat.TroubleCut:     "Mandá el mensaje de nuevo",
-			chat.TroubleTooLong: "empezá otra charla",
+			chat.TroubleTooLong: "empezá otra charla: salí con /exit",
 			chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo",
-			chat.TroubleOther:   "/modelo",
+			chat.TroubleOther:   "/model",
 		} {
 			for where, c := range failed(trouble, "se rompió") {
 				got := (&Painter{}).Paint(View{Chat: c, Width: 200, Height: 100})
+				for _, old := range []string{"/modelo", "/ayuda", "/sesiones", "/titulo", "/salir"} {
+					if strings.Contains(got, old) {
+						t.Errorf("%s, %s: %s is named in %q", trouble, where, old, got)
+					}
+				}
 				for _, want := range []string{TroubleWords(trouble), "se rompió", todo} {
 					if n := strings.Count(got, want); n != 1 {
 						t.Errorf("%s, %s: %q is %d times in %q", trouble, where, want, n, got)
@@ -285,9 +290,9 @@ informar · gasto sin informar`
 	})
 
 	t.Run("one that brings its own instructions gets no other", func(t *testing.T) {
-		for where, c := range failed(chat.TroubleOther, "falta el modelo.\nElegí otro con /modelo.") {
+		for where, c := range failed(chat.TroubleOther, "falta el modelo.\nElegí otro con /model.") {
 			got := (&Painter{}).Paint(View{Chat: c, Width: 200, Height: 100})
-			if strings.Count(got, "/modelo") != 1 || strings.Contains(got, "Mandá") {
+			if strings.Count(got, "/model") != 1 || strings.Contains(got, "Mandá") {
 				t.Errorf("%s: %q", where, got)
 			}
 		}

@@ -86,7 +86,7 @@ type shell struct {
 	last      int                   // number of the last record taken
 	switching bool                  // another conversation is being opened
 	before    string                // to be written before the next frame
-	quitting  bool                  // /salir was asked for
+	quitting  bool                  // /exit was asked for
 }
 
 // Run shows the conversation and takes what is typed until the person leaves,

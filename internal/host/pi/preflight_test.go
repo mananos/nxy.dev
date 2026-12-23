@@ -94,7 +94,7 @@ func TestPreflight(t *testing.T) {
 
 	t.Run("no reply", func(t *testing.T) {
 		c := open(t, Options{timeout: 2 * time.Second})
-		says(t, c.s.Send("mudo"), ErrNoReply, "nxy shell --continue")
+		says(t, c.s.Send("mudo"), ErrNoReply, "salí con /exit", "nxy shell --continue")
 	})
 
 	t.Run("no provider", func(t *testing.T) {

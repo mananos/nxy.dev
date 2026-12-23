@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +111,7 @@ func TestShellCommands(t *testing.T) {
 	t.Run("lists the models by provider and changes the one chosen", func(t *testing.T) {
 		w, c := startCatalog(t, 30)
 		w.happen(chat.Event{Type: chat.Model, Model: "alfa/chico"}, chat.Event{Type: chat.TurnStarted})
-		w.type_("/modelo\r")
+		w.type_("/model\r")
 		w.expect("Elegí el modelo")
 		w.expect("alfa")
 		w.expect("chico")
@@ -129,7 +132,7 @@ func TestShellCommands(t *testing.T) {
 
 	t.Run("filters as it is written", func(t *testing.T) {
 		w, c := startCatalog(t, 30)
-		w.type_("/modelo\r")
+		w.type_("/model\r")
 		w.expect("mediano")
 		w.type_("media")
 		w.expect("Elegí el modelo: media")
@@ -144,7 +147,7 @@ func TestShellCommands(t *testing.T) {
 	t.Run("esc closes the list without stopping", func(t *testing.T) {
 		w, c := startCatalog(t, 30)
 		w.happen(chat.Event{Type: chat.TurnStarted})
-		w.type_("/modelo\r")
+		w.type_("/model\r")
 		w.expect("mediano")
 		w.type_("\x1b")
 		w.expect("Trabajando")
@@ -160,13 +163,13 @@ func TestShellCommands(t *testing.T) {
 
 	t.Run("a model given whole changes without a list", func(t *testing.T) {
 		w, c := startCatalog(t, 30)
-		w.type_("/modelo beta/mediano\r")
+		w.type_("/model beta/mediano\r")
 		c.chose(t, "beta/mediano", nil)
 	})
 
 	t.Run("a message waits for the change and comes back if it fails", func(t *testing.T) {
 		w, c := startCatalog(t, 30)
-		w.type_("/modelo beta/mediano\r")
+		w.type_("/model beta/mediano\r")
 		w.type_("con el nuevo\r")
 		w.nothingSent()
 		c.chose(t, "beta/mediano", errors.New("sin credenciales"))
@@ -178,7 +181,7 @@ func TestShellCommands(t *testing.T) {
 
 	t.Run("a list that does not fit scrolls", func(t *testing.T) {
 		w, c := startCatalog(t, 7)
-		w.type_("/modelo\r")
+		w.type_("/model\r")
 		w.expect("chico")
 		w.type_(down + down)
 		w.expect("beta")
@@ -221,6 +224,33 @@ func TestShellCommands(t *testing.T) {
 		w.nothingSent()
 	})
 
+	t.Run("the old names are not commands any more", func(t *testing.T) {
+		for _, text := range []string{
+			"/modelo", "/modelo beta/mediano",
+			"/ayuda", "/ayuda teclas",
+			"/sesiones", "/sesiones primera",
+			"/titulo", "/titulo otro",
+			"/salir", "/salir ya",
+		} {
+			t.Run(text, func(t *testing.T) {
+				w, c := startCatalog(t, 30)
+				w.type_(text + "\r")
+				name, _, _ := strings.Cut(text, " ")
+				w.expect("No conozco " + name + ". /help muestra los comandos.")
+				w.nothingSent()
+				w.stays()
+				c.choseNothing(t)
+				frame := w.frame()
+				if !strings.Contains(frame, "> "+text) {
+					t.Fatalf("not in the box:\n%s", frame)
+				}
+				if strings.Contains(frame, "Elegí") || strings.Contains(frame, "Ayuda") {
+					t.Fatalf("a list is open:\n%s", frame)
+				}
+			})
+		}
+	})
+
 	t.Run("a command of the engine goes as a message", func(t *testing.T) {
 		w, _ := startCatalog(t, 30)
 		w.type_("/revisar esto\r")
@@ -235,11 +265,29 @@ func TestShellCommands(t *testing.T) {
 
 	t.Run("help explains keys and commands", func(t *testing.T) {
 		w, _ := startCatalog(t, 40)
-		w.type_("/ayuda\r")
-		for _, text := range []string{"Ayuda", "Enter", "Ctrl+J", "Esc", "Ctrl+C", "/modelo", "/effort", "/ayuda"} {
+		w.type_("/help\r")
+		for _, text := range []string{"Ayuda", "Enter", "Ctrl+J", "Esc", "Ctrl+C", "/model ", "/effort", "/help", "--resume"} {
 			w.expect(text)
 		}
-		all := strings.ToLower(w.screen.text())
+		shown := w.screen.text()
+		names := []string{"effort", "exit", "help", "model", "rename", "sessions"}
+		if got := slices.Sorted(maps.Keys(own)); !slices.Equal(got, names) {
+			t.Fatalf("own = %q", got)
+		}
+		for name := range own {
+			if !regexp.MustCompile(`\s/` + name + `\s`).MatchString(shown) {
+				t.Errorf("/%s is not in the help:\n%s", name, shown)
+			}
+		}
+		if old := regexp.MustCompile(`(^|\s)/(modelo|ayuda|sesiones|titulo|salir)\b`).FindString(shown); old != "" {
+			t.Errorf("the help names %q:\n%s", old, shown)
+		}
+		for _, text := range []string{"elige el modelo", "elige otra charla", "le pone nombre", "sale", "esta explicación"} {
+			if !strings.Contains(shown, text) {
+				t.Errorf("%q is not in the help:\n%s", text, shown)
+			}
+		}
+		all := strings.ToLower(shown)
 		for _, provider := range []string{"claude", "anthropic", "openai", "gemini"} {
 			if strings.Contains(all, provider) {
 				t.Fatalf("a provider is named: %s", all)
@@ -259,7 +307,7 @@ func TestShellCommands(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				w, _ := startCatalog(t, 40)
-				w.type_("/ayuda\r")
+				w.type_("/help\r")
 				w.expect("escribir")
 				w.type_(keys)
 				w.expect("> hola a todos")
@@ -273,7 +321,7 @@ func TestShellCommands(t *testing.T) {
 	t.Run("enter and esc only close the help", func(t *testing.T) {
 		w, _ := startCatalog(t, 40)
 		for i, key := range []string{"\r", "\x1b"} {
-			w.type_("/ayuda\r")
+			w.type_("/help\r")
 			w.expect("Ayuda")
 			w.type_(key)
 			w.expect("> ")

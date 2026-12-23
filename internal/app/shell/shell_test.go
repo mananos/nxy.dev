@@ -324,7 +324,7 @@ func TestShell(t *testing.T) {
 		const why = "Pi no aceptó el cambio: sin cupo"
 		w.happen(chat.Event{Type: chat.Notice, Level: "error", Trouble: chat.TroubleLimit, Text: why})
 		w.expect(why)
-		w.type_("/modelo beta/mediano\r")
+		w.type_("/model beta/mediano\r")
 		w.type_("hola\r")
 		c.chose(t, "beta/mediano", &chat.Problem{Trouble: chat.TroubleLimit, Err: errors.New(why)})
 		w.expect("volvió a la caja")

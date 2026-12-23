@@ -303,7 +303,7 @@ func TestShellAsk(t *testing.T) {
 	t.Run("a command written there does not eat what follows", func(t *testing.T) {
 		w := start(t)
 		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
-		w.type_("/modelo\r")
+		w.type_("/model\r")
 		w.type_("hola\r")
 		queued(w, "hola")
 		w.type_("1\r")

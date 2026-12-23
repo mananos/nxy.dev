@@ -276,7 +276,7 @@ func TestShellSearchTools(t *testing.T) {
 	w.start()
 	w.expect("(find)")
 	told()
-	w.send("/sesiones primera\r")
+	w.send("/sessions primera\r")
 	w.expect("Elegí")
 	time.Sleep(time.Second)
 	w.send("\r")

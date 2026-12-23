@@ -38,7 +38,7 @@ func TestShellFlow(t *testing.T) {
 	w.send("\r") // what was queued is back in the box
 	w.expect("eco:encolado")
 
-	w.send("/modelo otro/dos\r")
+	w.send("/model otro/dos\r")
 	w.expect("otro")
 
 	w.send("limite\r")

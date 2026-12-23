@@ -159,7 +159,7 @@ func TestShellSessions(t *testing.T) {
 		s := newShelf(entry("ahora", ""), entry("a", "Arreglar el login"), entry("b", "Otra cosa"))
 		s.open["b"] = func() (Opened, error) { return Opened{ID: "b", Chat: saved{other, said("otra", 1)}}, nil }
 		w := startWith(t, current, Config{Sessions: s, ID: "ahora"})
-		w.type_("/sesiones\r")
+		w.type_("/sessions\r")
 		w.expect("Elegí la charla")
 		w.expect("Arreglar el login")
 		w.expect("Otra cosa")
@@ -190,7 +190,7 @@ func TestShellSessions(t *testing.T) {
 
 	t.Run("a folder without conversations says so", func(t *testing.T) {
 		w := startWith(t, newEngine(), Config{Sessions: newShelf(entry("ahora", "")), ID: "ahora"})
-		w.type_("/sesiones\r")
+		w.type_("/sessions\r")
 		w.expect("No hay nada para elegir")
 	})
 
@@ -216,7 +216,7 @@ func TestShellSessions(t *testing.T) {
 			s.open["a"] = func() (Opened, error) { return Opened{}, errors.New(why) }
 			w := startWith(t, e, Config{Sessions: s, ID: "ahora"})
 			w.happen(chat.Event{Type: chat.Notice, Text: "lo de antes"})
-			w.type_("/sesiones\r")
+			w.type_("/sessions\r")
 			w.expect("Elegí la charla")
 			if name == "damaged" {
 				w.expect("no se puede leer")
@@ -237,7 +237,7 @@ func TestShellSessions(t *testing.T) {
 		s := newShelf(entry("a", "La otra"))
 		w := startWith(t, newEngine(), Config{Sessions: s, ID: "ahora"})
 		w.happen(chat.Event{Type: chat.TurnStarted})
-		w.type_("/sesiones\r")
+		w.type_("/sessions\r")
 		w.expect("La otra")
 		w.type_("\r")
 		w.expect("frenalo")
@@ -252,7 +252,7 @@ func TestShellSessions(t *testing.T) {
 		n := named{newEngine(), make(chan string, 10), make(chan error, 10)}
 		w := startWith(t, n.engine, Config{Chat: n})
 		n.refusal <- nil
-		w.type_("/titulo Lo del login\r")
+		w.type_("/rename Lo del login\r")
 		select {
 		case got := <-n.titles:
 			if got != "Lo del login" {
@@ -263,24 +263,42 @@ func TestShellSessions(t *testing.T) {
 		}
 		w.expect("se llama «Lo del login»")
 		n.refusal <- errors.New("disco lleno")
-		w.type_("/titulo otro\r")
+		w.type_("/rename otro\r")
 		w.expect("disco lleno")
-		w.type_("/titulo\r")
-		w.expect("/titulo nombre")
+		w.type_("/rename\r")
+		w.expect("Escribí el nombre: /rename nombre")
 		w.nothingSent()
 	})
 
-	t.Run("salir leaves", func(t *testing.T) {
+	t.Run("exit leaves", func(t *testing.T) {
 		w := startWith(t, newEngine(), Config{})
-		w.type_("/salir\r")
+		w.type_("/exit\r")
+		w.leaves()
+		w.nothingSent()
+	})
+
+	t.Run("exit leaves while another one is opening", func(t *testing.T) {
+		s := newShelf(entry("a", "La otra"))
+		opening := make(chan struct{})
+		t.Cleanup(func() { close(opening) })
+		s.open["a"] = func() (Opened, error) {
+			<-opening
+			return Opened{}, errors.New("tarde")
+		}
+		w := startWith(t, newEngine(), Config{Sessions: s, ID: "ahora"})
+		w.type_("/sessions\r")
+		w.expect("La otra")
+		w.type_("\r")
+		s.chose(t, "a")
+		w.type_("/exit\r")
 		w.leaves()
 		w.nothingSent()
 	})
 
 	t.Run("help names the commands of sessions", func(t *testing.T) {
 		w := startWith(t, newEngine(), Config{})
-		w.type_("/ayuda\r")
-		for _, text := range []string{"/sesiones", "/titulo", "/salir", "--continue", "--resume"} {
+		w.type_("/help\r")
+		for _, text := range []string{"/sessions", "/rename", "/exit", "--continue", "--resume"} {
 			w.expect(text)
 		}
 		w.type_("\x1b")
@@ -337,7 +355,7 @@ func TestShellSessions(t *testing.T) {
 			return Opened{ID: "a", Chat: snapshotted{c, was}, Missing: true}, nil
 		}
 		w := startWith(t, newEngine(), Config{Sessions: s, ID: "ahora"})
-		w.type_("/sesiones\r")
+		w.type_("/sessions\r")
 		w.expect("La vieja")
 		w.type_("\r")
 		s.chose(t, "a")

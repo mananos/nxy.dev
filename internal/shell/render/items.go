@@ -263,11 +263,11 @@ func TroubleWords(t chat.Trouble) string {
 }
 
 var todos = map[chat.Trouble]string{
-	chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /modelo.",
+	chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /model.",
 	chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo.",
-	chat.TroubleServer:  "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /modelo.",
+	chat.TroubleServer:  "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /model.",
 	chat.TroubleCut:     "Mandá el mensaje de nuevo.",
-	chat.TroubleTooLong: "Achicá lo que pediste, o empezá otra charla: salí con /salir y abrí nxy shell.",
+	chat.TroubleTooLong: "Achicá lo que pediste, o empezá otra charla: salí con /exit y abrí nxy shell.",
 }
 
 // todo says what to do about a failure told with why. One of no known kind that
@@ -279,7 +279,7 @@ func todo(t chat.Trouble, why string) string {
 	if len(lines(why)) > 1 {
 		return ""
 	}
-	return "Mandá el mensaje de nuevo; si se repite, probá otro modelo con /modelo."
+	return "Mandá el mensaje de nuevo; si se repite, probá otro modelo con /model."
 }
 
 // Explain is a failure told in a text: what happened and what to do.

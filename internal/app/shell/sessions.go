@@ -94,7 +94,7 @@ func (s *shell) follow(from int) {
 // title names the conversation.
 func (s *shell) title(arg string) {
 	if arg == "" {
-		s.hint = "Escribí el nombre: /titulo nombre"
+		s.hint = "Escribí el nombre: /rename nombre"
 		return
 	}
 	engine := s.Chat

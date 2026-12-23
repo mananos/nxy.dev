@@ -27,12 +27,12 @@ func command(text string) (name, arg string, ok bool) {
 
 // own are the commands of the shell.
 var own = map[string]func(*shell, string){
-	"modelo":   (*shell).models,
+	"model":    (*shell).models,
 	"effort":   (*shell).efforts,
-	"ayuda":    (*shell).help,
-	"sesiones": (*shell).sessions,
-	"titulo":   (*shell).title,
-	"salir":    (*shell).quit,
+	"help":     (*shell).help,
+	"sessions": (*shell).sessions,
+	"rename":   (*shell).title,
+	"exit":     (*shell).quit,
 }
 
 // submit takes a message of the box: a command of the shell runs at once, and
@@ -40,7 +40,7 @@ var own = map[string]func(*shell, string){
 func (s *shell) submit(text string) {
 	s.hint = ""
 	if name, arg, ok := command(text); ok && own[name] != nil && !strings.Contains(text, "\n") {
-		if s.switching && name != "salir" {
+		if s.switching && name != "exit" {
 			s.box.Restore([]string{text})
 			s.hint = "Abriendo la charla…"
 			return
@@ -80,7 +80,7 @@ func (s *shell) checked(o offered) {
 		go func() { s.sent <- engine.Send(m.text) }()
 	default:
 		s.sending = nil
-		s.hint = "No conozco /" + name + ". /ayuda muestra los comandos."
+		s.hint = "No conozco /" + name + ". /help muestra los comandos."
 		s.restore(m.text)
 	}
 }
@@ -102,12 +102,12 @@ var helpText = []string{
 	"  Ctrl+C dos veces sale",
 	"  ↑↓ mueven el cursor y recorren lo ya enviado",
 	"Comandos",
-	"  /modelo [proveedor/modelo]  elige el modelo",
+	"  /model [proveedor/modelo]  elige el modelo",
 	"  /effort [nivel]  elige cuánto razona",
-	"  /sesiones  elige otra charla de esta carpeta",
-	"  /titulo nombre  le pone nombre a la charla",
-	"  /salir  sale",
-	"  /ayuda  esta explicación",
+	"  /sessions  elige otra charla de esta carpeta",
+	"  /rename nombre  le pone nombre a la charla",
+	"  /exit  sale",
+	"  /help  esta explicación",
 	"  Los demás comandos del motor se mandan como mensaje",
 	"Al abrir: nxy shell [--model proveedor/modelo] [--effort nivel] [--no-ask]",
 	"  --continue sigue la última charla de la carpeta, --resume [id] la elige",
