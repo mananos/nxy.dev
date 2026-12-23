@@ -297,6 +297,10 @@ func fakePi() {
 			disposition(c.ID, "started")
 			say(start, `{"type":"extension_ui_request","id":"t1","method":"input","title":"Ya","timeout":200}`)
 			stopping = "obediente"
+		case text == "no termina": // a tool that runs until it is stopped
+			disposition(c.ID, "started")
+			say(start, `{"type":"tool_execution_start","toolCallId":"h1","toolName":"bash","args":{"command":"sleep"}}`)
+			stopping = "con herramienta"
 		case text == "espera respuesta":
 			disposition(c.ID, "started")
 			say(start, `{"type":"extension_ui_request","id":"w1","method":"confirm","title":"¿Seguimos?"}`)
@@ -401,6 +405,10 @@ func fakeStop(scenario, prompt string, c fakeEntry) string {
 		}
 		say(`{"type":"queue_update","steering":[],"followUp":[]}`)
 		respond(c.ID, queue)
+	case scenario == "con herramienta" && c.Type == "abort": // ends it failed
+		say(`{"type":"tool_execution_end","toolCallId":"h1","result":{"content":"cortada"},"isError":true}`, aborted)
+		respond(c.ID, nil)
+		return ""
 	case scenario == "obediente":
 		say(aborted)
 		respond(c.ID, nil)

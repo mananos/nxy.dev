@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -41,6 +42,14 @@ func (p *Painter) From(n int) { p.done, p.left = n, n }
 func (p *Painter) Paint(v View) string {
 	c := v.Chat
 	p.follow(c)
+	current := ""
+	if asked(v) != nil {
+		current = v.Ask.ID
+	}
+	asking := slices.IndexFunc(c.Items, func(it chat.Item) bool {
+		return it.Kind == chat.KindQuestion && it.Open && it.ID == current
+	})
+	v.inHistory = asking >= 0 && p.asked[asking]
 	foot, cursorRow, cursorAt := bottom(v, p.NoColor)
 	room := max(v.Height-1, 1) - len(foot)
 
@@ -50,32 +59,53 @@ func (p *Painter) Paint(v View) string {
 		p.left = 0
 	}
 	for p.done < len(c.Items) && final(c, p.done) {
-		history = append(history, p.commit(c, v.Width)...)
+		history = append(history, p.commit(c, current, v.Width)...)
 	}
-	// a question that does not fit goes whole to the history, to be read there
+	// a question that does not fit goes whole to the history, to be read there:
+	// of the permissions, only the one that is asked
 	for i := p.done; i < len(c.Items); i++ {
-		if it := c.Items[i]; it.Kind != chat.KindQuestion || !it.Open || p.asked[i] {
+		it := c.Items[i]
+		if it.Kind != chat.KindQuestion || !it.Open || p.asked[i] {
 			continue
 		}
-		if rows := p.rows(itemLines(c, i, false), v.Width); len(rows) > room {
-			history = append(history, rows...)
+		permission := it.Question != nil && it.Question.Kind == chat.AskPermission
+		if permission && i != asking {
+			continue
+		}
+		whole := p.rows(itemLines(c, i, current, false), v.Width)
+		needed := len(whole)
+		// in place of its tool, what follows the tool takes room from it too
+		if host := toolOf(c, i); permission && host >= 0 {
+			whole = p.rows(itemLines(c, host, current, false), v.Width)
+			needed = len(p.rows(itemLines(c, host, current, false), v.Width))
+			for k := host + 1; k < len(c.Items); k++ {
+				needed += len(p.rows(itemLines(c, k, current, false), v.Width))
+			}
+		}
+		if needed > room {
+			history = append(history, whole...)
 			if p.asked == nil {
 				p.asked = map[int]bool{}
 			}
 			p.asked[i] = true
+			if i == asking { // the line that names it takes room of its own
+				v.inHistory = true
+				foot, cursorRow, cursorAt = bottom(v, p.NoColor)
+				room = max(v.Height-1, 1) - len(foot)
+			}
 		}
 	}
 
-	live := p.rest(c, v.Width)
+	live := p.rest(c, current, v.Width)
 	// what does not fit and will not change goes to the history
 	for len(live) > room && p.done < len(c.Items) && c.Items[p.done].Kind == chat.KindText {
-		l := itemLines(c, p.done, false)
+		l := itemLines(c, p.done, current, false)
 		if p.skip >= len(l)-1 {
 			break
 		}
 		history = append(history, p.rows(l[p.skip:p.skip+1], v.Width)...)
 		p.skip++
-		live = p.rest(c, v.Width)
+		live = p.rest(c, current, v.Width)
 	}
 	if end := p.end(c); end != nil {
 		if p.done == len(c.Items) {
@@ -101,7 +131,7 @@ func (p *Painter) Close(c chat.Chat, width int) string {
 	p.follow(c)
 	var history []row
 	for p.done < len(c.Items) {
-		history = append(history, p.commit(c, width)...)
+		history = append(history, p.commit(c, "", width)...)
 	}
 	if end := p.end(c); end != nil {
 		history = append(history, p.rows(end, width)...)
@@ -130,18 +160,27 @@ func (p *Painter) end(c chat.Chat) []line {
 }
 
 // commit gives what is left of item done, and takes it as drawn.
-func (p *Painter) commit(c chat.Chat, width int) []row {
-	l := itemLines(c, p.done, p.asked[p.done])
+func (p *Painter) commit(c chat.Chat, current string, width int) []row {
+	l := p.item(c, p.done, current)
 	out := p.rows(l[min(p.skip, len(l)):], width)
 	p.done, p.skip = p.done+1, 0
 	return out
 }
 
+// item draws item i, knowing what of it is already in the history.
+func (p *Painter) item(c chat.Chat, i int, current string) []line {
+	question := i
+	if c.Items[i].Kind == chat.KindTool {
+		question = permissionOf(c, i)
+	}
+	return itemLines(c, i, current, p.asked[question])
+}
+
 // rest draws the items that are not in the history.
-func (p *Painter) rest(c chat.Chat, width int) []row {
+func (p *Painter) rest(c chat.Chat, current string, width int) []row {
 	var out []row
 	for i := p.done; i < len(c.Items); i++ {
-		l := itemLines(c, i, p.asked[i])
+		l := p.item(c, i, current)
 		if i == p.done {
 			l = l[min(p.skip, len(l)):]
 		}

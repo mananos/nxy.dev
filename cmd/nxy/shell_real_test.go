@@ -52,6 +52,7 @@ func TestShellRealPi(t *testing.T) {
 	write("negada.txt", "3\r")
 	w.expect("Motivo")
 	w.send("ZAFIRO\r")
+	w.expect("no lo permitiste")
 	w.expect("resultado:")
 	if _, err := os.Stat(filepath.Join(dir, "negada.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the tool ran: %v", err)

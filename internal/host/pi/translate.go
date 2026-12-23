@@ -61,6 +61,7 @@ type result struct {
 	Content json.RawMessage `json:"content"`
 	Summary string          `json:"summary"`
 	Usage   *usage          `json:"usage"`
+	Details json.RawMessage `json:"details"` // of a shape of each tool
 }
 
 type usage struct {
@@ -102,11 +103,15 @@ func (t *translator) translate(line []byte) []chat.Event {
 	case "message_end":
 		return t.ended(r.Message)
 	case "tool_execution_start":
-		return one(chat.Event{Type: chat.ToolStarted, ID: r.ToolCallID, Tool: r.ToolName, Input: r.Args})
+		return one(chat.Event{Type: chat.ToolStarted, ID: r.ToolCallID, Tool: r.ToolName, Input: r.Args, Action: actionOf(r.ToolName)})
 	case "tool_execution_update":
 		return one(chat.Event{Type: chat.ToolOutput, ID: r.ToolCallID, Text: r.PartialResult.text()})
 	case "tool_execution_end":
-		return one(chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError})
+		e := chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError}
+		if r.ToolName == "edit" && !r.IsError {
+			e.Lines = r.Result.edited()
+		}
+		return one(e)
 	case "queue_update":
 		return one(chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: r.Steering, FollowUp: r.FollowUp}})
 	case "auto_retry_start":
@@ -124,6 +129,42 @@ func (t *translator) translate(line []byte) []chat.Event {
 		return one(chat.Event{Type: chat.Effort, Effort: r.Level})
 	}
 	return nil
+}
+
+// actionOf is what a tool of Pi does.
+func actionOf(tool string) chat.Action {
+	switch tool {
+	case "read", "ls":
+		return chat.ActionRead
+	case "grep", "find":
+		return chat.ActionSearch
+	case "edit", "write":
+		return chat.ActionEdit
+	case "bash":
+		return chat.ActionRun
+	}
+	return ""
+}
+
+// edited counts the lines of the diff Pi shows of an edit: each one starts with
+// "+", "-" or a space. It is nil without one.
+func (r *result) edited() *chat.Lines {
+	var details struct {
+		Diff string `json:"diff"`
+	}
+	if r == nil || json.Unmarshal(r.Details, &details) != nil || details.Diff == "" {
+		return nil
+	}
+	n := &chat.Lines{}
+	for _, l := range strings.Split(details.Diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "+"):
+			n.Added++
+		case strings.HasPrefix(l, "-"):
+			n.Removed++
+		}
+	}
+	return n
 }
 
 func one(e chat.Event) []chat.Event { return []chat.Event{e} }

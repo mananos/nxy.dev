@@ -26,6 +26,8 @@ type Item struct {
 	Open      bool            `json:"open,omitempty"`
 	Tool      string          `json:"tool,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
+	Action    Action          `json:"action,omitempty"`
+	Lines     *Lines          `json:"lines,omitempty"`
 	Failed    bool            `json:"failed,omitempty"`
 	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
@@ -165,7 +167,7 @@ func (c *Chat) tool(e Event) int {
 		if i >= 0 {
 			return len(c.Items)
 		}
-		return c.add(Item{Kind: KindTool, ID: e.ID, Tool: e.Tool, Input: e.Input, Open: true})
+		return c.add(Item{Kind: KindTool, ID: e.ID, Tool: e.Tool, Input: e.Input, Action: e.Action, Open: true})
 	}
 	if i < 0 {
 		return len(c.Items)
@@ -173,7 +175,7 @@ func (c *Chat) tool(e Event) int {
 	it := &c.Items[i]
 	changed := it.put(e)
 	if e.Type == ToolEnded {
-		it.Open, it.Failed, it.Blocked = false, e.Failed, e.Blocked
+		it.Open, it.Failed, it.Blocked, it.Lines = false, e.Failed, e.Blocked, e.Lines
 		changed = true
 	}
 	if !changed {

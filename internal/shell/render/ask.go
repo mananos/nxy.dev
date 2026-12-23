@@ -100,8 +100,8 @@ func askLines(v View) []line {
 			out = append(out, line{spans: []span{{fmt.Sprintf("Elegida: %d. %s", n, oneLine(choices[n-1])), bold}}, cut: true})
 		}
 	default:
-		if q.Kind == chat.AskPermission {
-			// which one is asked about: there may be several waiting
+		if q.Kind == chat.AskPermission && v.inHistory {
+			// it is up in the history: which one is asked about
 			out = append(out, line{spans: []span{{"¿Permitir " + oneLine(q.Title) + " " + about(*q) + "?", attention}}, cut: true})
 		}
 		if q.Secret != "" {

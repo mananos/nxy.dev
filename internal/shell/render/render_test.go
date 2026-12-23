@@ -215,8 +215,9 @@ informar · gasto sin informar`
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después esto"}}})
 		s := newScreen(t, 80, 100)
 		p := &Painter{}
-		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1}))
-		mustContain(t, s.text(), "ojo", "Se compactó la charla", "● edit a.go", "Permiso para edit", "Reintento 2 de 3",
+		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
+			Ask: &AskView{ID: "q"}}))
+		mustContain(t, s.text(), "ojo", "Se compactó la charla", "Permiso para edit", "Reintento 2 de 3",
 			"falló el proveedor", "en cola: después esto", "una pista", "> uno\n  dos", "no pide permisos")
 		if row := strings.Join(s.rows[s.row], ""); row != "> uno" || s.col != 3 {
 			t.Errorf("cursor at %q col %d", row, s.col)
@@ -224,7 +225,112 @@ informar · gasto sin informar`
 		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false), Value: "no quiero"}},
 			chat.Event{Type: chat.Compacting})
 		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
-		mustContain(t, s.text(), "no: no quiero", "Compactando")
+		mustContain(t, s.text(), "● edit a.go ✗ no lo permitiste\n  no quiero", "Compactando")
+		if strings.Contains(s.text(), "Permiso para") {
+			t.Errorf("an answered permission stays:\n%s", s.text())
+		}
+	})
+
+	// tool starts a call and permit asks for its permission.
+	tool := func(id string, action chat.Action, name, input string) chat.Event {
+		return chat.Event{Type: chat.ToolStarted, ID: id, Tool: name, Action: action, Input: json.RawMessage(input)}
+	}
+	permit := func(id, call string) chat.Event {
+		return chat.Event{Type: chat.Question, ID: id, Question: &chat.Ask{
+			Kind: chat.AskPermission, Title: "bash", Message: "rm " + call, Tool: call, Covers: chat.CoversCommand}}
+	}
+	answered := func(id string, a chat.Answer) chat.Event {
+		return chat.Event{Type: chat.Answered, ID: id, Answer: &a}
+	}
+	paint := func(c chat.Chat, current string) string {
+		v := View{Chat: c, Width: 80, Height: 100}
+		if current != "" {
+			v.Ask = &AskView{ID: current}
+		}
+		s := newScreen(t, 80, 100)
+		s.write((&Painter{}).Paint(v))
+		out, _, _ := strings.Cut(s.text(), "\nmodelo sin informar")
+		return out
+	}
+	lacks := func(t *testing.T, got string, not ...string) {
+		t.Helper()
+		for _, n := range not {
+			if strings.Contains(got, n) {
+				t.Errorf("%q is in:\n%s", n, got)
+			}
+		}
+	}
+
+	t.Run("permissions", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "x"},
+			tool("a", chat.ActionRun, "bash", `{"command":"rm a"}`),
+			tool("b", chat.ActionRun, "bash", `{"command":"rm b"}`),
+			permit("qa", "a"), permit("qb", "b"))
+
+		// waiting: in place of the row of its tool, once
+		got := paint(c, "qa")
+		mustContain(t, got, "> x\n\nPermiso para bash\n  rm a\n\n● bash rm b …", "1. sí")
+		lacks(t, got, "● bash rm a", "Permiso para bash\n  rm b", "Trabajando", "¿Permitir")
+		if n := strings.Count(got, "rm a"); n != 1 {
+			t.Errorf("the command is %d times:\n%s", n, got)
+		}
+
+		// allowed: only the row of the tool, and the next one is asked
+		apply(&c, answered("qa", chat.Answer{Confirmed: ptr(true)}))
+		got = paint(c, "qb")
+		mustContain(t, got, "● bash rm a …\n\nPermiso para bash\n  rm b")
+		lacks(t, got, "→", "● bash rm b", "Trabajando")
+
+		apply(&c, answered("qb", chat.Answer{Confirmed: ptr(false), Value: "es peligroso"}),
+			chat.Event{Type: chat.ToolEnded, ID: "a", Text: "listo"},
+			chat.Event{Type: chat.ToolEnded, ID: "b", Text: "La persona no dio permiso", Failed: true})
+		got = paint(c, "")
+		mustContain(t, got, "● bash rm a ✓\n  listo", "● bash rm b ✗ no lo permitiste\n  es peligroso", "Trabajando")
+		lacks(t, got, "falló", "Permiso", "no dio permiso")
+	})
+
+	t.Run("a stopped tool says it was cancelled", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted},
+			tool("a", chat.ActionRun, "bash", `{"command":"rm a"}`), permit("qa", "a"),
+			answered("qa", chat.Answer{Cancelled: true}),
+			chat.Event{Type: chat.ToolEnded, ID: "a", Text: "La persona no dio permiso", Failed: true},
+			chat.Event{Type: chat.TurnEnded, Result: chat.Stopped})
+		got := paint(c, "")
+		mustContain(t, got, "● bash rm a cancelada")
+		lacks(t, got, "falló", "Permiso", "no dio permiso")
+	})
+
+	t.Run("a permission without a tool to show", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted}, permit("qa", "a"))
+		mustContain(t, paint(c, "qa"), "Permiso para bash\n  rm a")
+		apply(&c, answered("qa", chat.Answer{Confirmed: ptr(true)}))
+		mustContain(t, paint(c, ""), "Permiso para bash\n  rm a\n  → sí")
+	})
+
+	t.Run("output and lines", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted},
+			tool("1", chat.ActionRead, "read", `{"path":"a.go"}`),
+			chat.Event{Type: chat.ToolEnded, ID: "1", Text: "CONTENIDO"},
+			tool("2", chat.ActionSearch, "grep", `{"pattern":"x"}`),
+			chat.Event{Type: chat.ToolEnded, ID: "2", Text: "HALLADO"},
+			tool("3", chat.ActionRead, "read", `{"path":"no.go"}`),
+			chat.Event{Type: chat.ToolEnded, ID: "3", Text: "no existe", Failed: true},
+			tool("4", chat.ActionEdit, "edit", `{"path":"a.go"}`),
+			chat.Event{Type: chat.ToolEnded, ID: "4", Text: "EDITADO", Lines: &chat.Lines{Added: 3, Removed: 1}},
+			tool("5", chat.ActionEdit, "write", `{"path":"b.go"}`),
+			chat.Event{Type: chat.ToolEnded, ID: "5", Text: "ESCRITO"},
+			tool("6", "", "edit", `{"path":"vieja.go"}`),
+			chat.Event{Type: chat.ToolEnded, ID: "6", Text: "de una sesión vieja"},
+			tool("7", chat.ActionRead, "read", `{"path":"c.go"}`),
+			chat.Event{Type: chat.ToolOutput, ID: "7", Text: "A MEDIAS"})
+		got := paint(c, "")
+		mustContain(t, got, "● read a.go ✓\n\n● grep x ✓\n\n● read no.go ✗ falló\n  no existe",
+			"● edit a.go ✓ +3 −1\n\n● write b.go ✓\n\n● edit vieja.go ✓\n  de una sesión vieja")
+		lacks(t, got, "CONTENIDO", "HALLADO", "EDITADO", "ESCRITO", "A MEDIAS")
 	})
 
 	t.Run("troubles", func(t *testing.T) {
@@ -388,6 +494,39 @@ func TestPainter(t *testing.T) {
 		s.write(p.Paint(View{Chat: c, Width: 20, Height: 6}))
 		if n := strings.Count(s.text(), "palabra"); n != 40 {
 			t.Errorf("%d words:\n%s", n, s.text())
+		}
+	})
+
+	t.Run("a permission that does not fit", func(t *testing.T) {
+		var c chat.Chat
+		var command []string
+		for i := range 30 {
+			command = append(command, fmt.Sprintf("paso %d", i))
+		}
+		apply(&c, chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Action: chat.ActionRun, Input: json.RawMessage(`{"command":"largo"}`)},
+			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{
+				Kind: chat.AskPermission, Title: "bash", Message: strings.Join(command, "\n"), Tool: "t", Covers: chat.CoversCommand}})
+		s := newScreen(t, 60, 14)
+		p := &Painter{}
+		view := func(current string) {
+			v := View{Chat: c, Width: 60, Height: 14}
+			if current != "" {
+				v.Ask = &AskView{ID: current}
+			}
+			s.write(p.Paint(v))
+		}
+		view("q")
+		view("q")
+		mustContain(t, s.text(), "Permiso para bash", "paso 0\n", "paso 29", "¿Permitir bash paso 0?")
+		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(true)}})
+		view("")
+		apply(&c, chat.Event{Type: chat.ToolEnded, ID: "t"}, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		view("")
+		got := s.text()
+		mustContain(t, got, "● bash largo ✓")
+		if strings.Count(got, "Permiso para bash") != 1 || strings.Count(got, "paso 29") != 1 || strings.Contains(got, "→") {
+			t.Errorf("the permission is repeated:\n%s", got)
 		}
 	})
 

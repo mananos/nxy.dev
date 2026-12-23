@@ -136,10 +136,11 @@ func (s *Session) permission(r uiRequest) {
 		return
 	}
 	if read && s.stopping == nil && secret == "" && (reads(p.Tool) || s.grants.all || s.grants.covered(covers)) {
+		s.count(p)
 		s.decide(r.ID, verdict{Allow: true})
 		return
 	}
-	q := &question{id: r.ID, kind: chat.AskPermission, reach: covers}
+	q := &question{id: r.ID, kind: chat.AskPermission, reach: covers, call: p}
 	message := string(p.Input)
 	if command, ok := commandOf(p.Tool, p.Input); ok {
 		message = command

@@ -44,6 +44,7 @@ type question struct {
 	// of a permission: what a yes for the whole Session covers, as it was when
 	// asked
 	reach reach
+	call  permissionRequest // as far as it could be read
 }
 
 type answerRequest struct {
@@ -148,6 +149,9 @@ func (s *Session) reply(q *question, a chat.Answer) {
 			s.grants.add(q.reach)
 		}
 		a = chat.Answer{Confirmed: &yes, Always: always, Value: reason}
+		if yes {
+			s.count(q.call)
+		}
 		r.Value = encodeVerdict(verdict{Allow: yes, Reason: reason})
 	default:
 		a = chat.Answer{Value: a.Value}

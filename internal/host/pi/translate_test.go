@@ -58,6 +58,44 @@ func texts(c chat.Chat) []string {
 }
 
 func TestTranslate(t *testing.T) {
+	t.Run("what a tool does and the lines of an edit", func(t *testing.T) {
+		var tr translator
+		event := func(line string) chat.Event {
+			t.Helper()
+			out := tr.translate([]byte(line))
+			if len(out) != 1 {
+				t.Fatalf("%s: %+v", line, out)
+			}
+			return out[0]
+		}
+		for tool, want := range map[string]chat.Action{
+			"read": chat.ActionRead, "ls": chat.ActionRead, "grep": chat.ActionSearch, "find": chat.ActionSearch,
+			"edit": chat.ActionEdit, "write": chat.ActionEdit, "bash": chat.ActionRun, "otra": "",
+		} {
+			if e := event(`{"type":"tool_execution_start","toolCallId":"c","toolName":"` + tool + `","args":{}}`); e.Action != want {
+				t.Errorf("%s: action %q, want %q", tool, e.Action, want)
+			}
+		}
+		const diff = `" 1 a\n-2 b\n+2 c\n+3 d\n     ..."`
+		end := func(tool, rest string) chat.Event {
+			t.Helper()
+			return event(`{"type":"tool_execution_end","toolCallId":"c","toolName":"` + tool + `",` + rest + `}`)
+		}
+		e := end("edit", `"result":{"content":"ok","details":{"diff":`+diff+`}},"isError":false`)
+		if e.Lines == nil || *e.Lines != (chat.Lines{Added: 2, Removed: 1}) {
+			t.Errorf("lines = %+v", e.Lines)
+		}
+		for _, e := range []chat.Event{
+			end("edit", `"result":{"content":"no"},"isError":true`),
+			end("edit", `"result":{"content":"ok","details":"otra cosa"},"isError":false`),
+			end("bash", `"result":{"content":"ok","details":{"diff":`+diff+`}},"isError":false`),
+		} {
+			if e.Lines != nil || e.Text == "" {
+				t.Errorf("ended = %+v", e)
+			}
+		}
+	})
+
 	t.Run("a whole turn", func(t *testing.T) {
 		f, err := os.Open("testdata/turn.jsonl")
 		if err != nil {
@@ -71,7 +109,7 @@ func TestTranslate(t *testing.T) {
 				{Kind: chat.KindUser, Text: "listá los archivos"},
 				{Kind: chat.KindThinking, ID: "2.0", Text: "hay que mirar la carpeta"},
 				{Kind: chat.KindText, ID: "2.1", Text: "Voy a mirar."},
-				{Kind: chat.KindTool, ID: "call_1", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`), Text: "a.go\nb.go\n"},
+				{Kind: chat.KindTool, ID: "call_1", Tool: "bash", Action: chat.ActionRun, Input: json.RawMessage(`{"command":"ls"}`), Text: "a.go\nb.go\n"},
 				{Kind: chat.KindText, ID: "3.0", Text: "Hay dos archivos."},
 			},
 			Turn: chat.Turn{Result: chat.Done},

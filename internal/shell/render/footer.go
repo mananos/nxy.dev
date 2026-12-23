@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +21,10 @@ type View struct {
 	Hint   string // a line of whoever runs the shell, above the box
 	Ask    *AskView
 	Menu   *Menu // nil if there is none
+
+	// inHistory: the permission that is asked did not fit, and the painter left
+	// it whole in the history
+	inHistory bool
 }
 
 // bottom is what goes below the conversation, never more than a row short of the
@@ -77,7 +82,9 @@ func statusLines(v View) []line {
 	if c.Compacting {
 		out = append(out, text("Compactando la charla…", dim))
 	}
-	if len(out) == 0 && c.Turn.Running {
+	// while a question is open it is the person who is awaited
+	waits := slices.ContainsFunc(c.Items, func(it chat.Item) bool { return it.Kind == chat.KindQuestion && it.Open })
+	if len(out) == 0 && c.Turn.Running && !waits {
 		out = append(out, text("Trabajando…", dim))
 	}
 	for _, queued := range [][]string{c.Queue.Steering, c.Queue.FollowUp} {

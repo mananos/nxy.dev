@@ -281,3 +281,17 @@ func TestChat(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyKeepsWhatAToolDoes(t *testing.T) {
+	var c Chat
+	for _, e := range []Event{
+		{Type: TurnStarted},
+		{Type: ToolStarted, ID: "t", Tool: "edit", Action: ActionEdit},
+		{Type: ToolEnded, ID: "t", Lines: &Lines{Added: 2}},
+	} {
+		c.Apply(e)
+	}
+	if it := c.Items[0]; it.Action != ActionEdit || it.Lines == nil || *it.Lines != (Lines{Added: 2}) {
+		t.Errorf("item = %+v", it)
+	}
+}

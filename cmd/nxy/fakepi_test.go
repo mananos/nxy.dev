@@ -143,6 +143,8 @@ func fakeShellPi() {
 			if !verdict.Allow {
 				said = "no:" + verdict.Reason
 			}
+			say(map[string]any{"type": "tool_execution_end", "toolCallId": "t", "toolName": "bash",
+				"result": map[string]any{"content": "salida"}, "isError": !verdict.Allow})
 			answer(fmt.Sprintf("fin%d:%s", asked, said))
 			say(map[string]any{"type": "agent_settled", "aborted": false})
 		case "get_commands":
@@ -188,6 +190,8 @@ func fakeShellPi() {
 				// "corre:x" asks permission for the command x, as the extension does
 				if command, ok := strings.CutPrefix(c.Message, "corre:"); ok {
 					asked++
+					say(map[string]any{"type": "tool_execution_start", "toolCallId": "t", "toolName": "bash",
+						"args": map[string]string{"command": command}})
 					call, _ := json.Marshal(map[string]any{"id": "t", "tool": "bash", "input": map[string]string{"command": command}})
 					say(map[string]any{"type": "extension_ui_request", "id": fmt.Sprintf("q%d", asked), "method": "input",
 						"title": "nxy:permiso", "placeholder": string(call)})

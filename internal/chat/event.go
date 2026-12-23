@@ -63,6 +63,24 @@ func (p *Problem) Error() string { return p.Err.Error() }
 // Unwrap gives the cause.
 func (p *Problem) Unwrap() error { return p.Err }
 
+// Action is what a tool does, whatever the engine calls it. An empty one is of
+// a tool of another kind, or of a conversation saved before it was told.
+type Action string
+
+// What a tool does.
+const (
+	ActionRead   Action = "read"
+	ActionSearch Action = "search"
+	ActionEdit   Action = "edit"
+	ActionRun    Action = "run"
+)
+
+// Lines is how many lines an edit added and removed.
+type Lines struct {
+	Added   int `json:"added"`
+	Removed int `json:"removed"`
+}
+
 // Event is one thing that happened in a conversation. Type says which of the
 // other fields are meaningful.
 type Event struct {
@@ -78,6 +96,8 @@ type Event struct {
 	Input    json.RawMessage `json:"input,omitempty"`
 	Failed   bool            `json:"failed,omitempty"`
 	Blocked  bool            `json:"blocked,omitempty"` // of a tool that ended: nxy did not let it run
+	Action   Action          `json:"action,omitempty"`  // of a tool that started
+	Lines    *Lines          `json:"lines,omitempty"`   // of an edit that ended; nil if not counted
 	Level    string          `json:"level,omitempty"`   // of a notice
 	Question *Ask            `json:"question,omitempty"`
 	Answer   *Answer         `json:"answer,omitempty"`

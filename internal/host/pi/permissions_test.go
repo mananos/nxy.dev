@@ -335,6 +335,63 @@ func TestPermissions(t *testing.T) {
 		}
 	})
 
+	for name, noAsk := range map[string]bool{"asking": false, "without asking": true} {
+		t.Run("a write counts its lines, "+name, func(t *testing.T) {
+			c := open(t, Options{NoAsk: noAsk})
+			write := func(file, content string) *chat.Lines {
+				t.Helper()
+				input, _ := json.Marshal(map[string]string{"path": file, "content": content})
+				c.send("corre write " + string(input))
+				if !noAsk {
+					c.until(ofType(chat.Question))
+					c.answer(c.lastQuestion(), chat.Answer{Confirmed: &yes})
+				}
+				c.turn()
+				for _, e := range slices.Backward(c.events) {
+					if e.Type == chat.ToolEnded {
+						return e.Lines
+					}
+				}
+				t.Fatalf("no tool ended: %+v", c.events)
+				return nil
+			}
+			put := func(file, content string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(c.s.opts.Dir, file), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := func(got *chat.Lines, added, removed int) {
+				t.Helper()
+				if got == nil || *got != (chat.Lines{Added: added, Removed: removed}) {
+					t.Errorf("lines = %+v, want +%d -%d", got, added, removed)
+				}
+			}
+			want(write("nuevo", "a\nb\n"), 2, 0)
+			put("viejo", "a\nb\n")
+			want(write("viejo", "a\nc\nd\n"), 2, 1)
+			put("binario", "a\x00b")
+			put("enorme", strings.Repeat("a\n", 1<<20))
+			for _, file := range []string{"binario", "enorme"} {
+				if got := write(file, "a\n"); got != nil {
+					t.Errorf("%s: lines = %+v", file, got)
+				}
+			}
+		})
+	}
+
+	t.Run("a tool that fails while stopping ends cancelled", func(t *testing.T) {
+		c := open(t, Options{grace: testWait})
+		c.send("no termina")
+		c.until(ofType(chat.ToolStarted))
+		c.stop()
+		c.stopped()
+		i := slices.IndexFunc(c.chat.Items, func(it chat.Item) bool { return it.Kind == chat.KindTool })
+		if it := c.chat.Items[i]; !it.Cancelled || it.Failed || it.Text != "cortada" {
+			t.Errorf("tool = %+v", it)
+		}
+	})
+
 	t.Run("the output of grep hides the files with keys", func(t *testing.T) {
 		c := open(t, Options{NoAsk: true})
 		put(t, c, ".env")

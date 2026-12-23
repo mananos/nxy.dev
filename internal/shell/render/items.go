@@ -27,9 +27,43 @@ func final(c chat.Chat, i int) bool {
 		})
 }
 
-// itemLines draws an item. brief is for a question whose whole text is already
-// in the history.
-func itemLines(c chat.Chat, i int, brief bool) []line {
+// permissionOf is the index of the question that asked permission for the tool
+// at i, or -1. Engines repeat the ids of calls: the search ends at the next one.
+func permissionOf(c chat.Chat, i int) int {
+	id := c.Items[i].ID
+	for k := i + 1; k < len(c.Items); k++ {
+		switch it := c.Items[k]; {
+		case it.Kind == chat.KindTool && it.ID == id:
+			return -1
+		case it.Kind == chat.KindQuestion && asksFor(it, id):
+			return k
+		}
+	}
+	return -1
+}
+
+// toolOf is the index of the tool the question at i asks permission for, or -1.
+func toolOf(c chat.Chat, i int) int {
+	q := c.Items[i]
+	if q.Question == nil {
+		return -1
+	}
+	for k := i - 1; k >= 0; k-- {
+		if it := c.Items[k]; it.Kind == chat.KindTool && asksFor(q, it.ID) {
+			return k
+		}
+	}
+	return -1
+}
+
+func asksFor(q chat.Item, tool string) bool {
+	return tool != "" && q.Question != nil && q.Question.Kind == chat.AskPermission && q.Question.Tool == tool
+}
+
+// itemLines draws an item. current is the id of the question that is being
+// answered, and brief is for a question, at i or of the tool at i, whose whole
+// text is already in the history.
+func itemLines(c chat.Chat, i int, current string, brief bool) []line {
 	it := c.Items[i]
 	var out []line
 	switch it.Kind {
@@ -48,9 +82,24 @@ func itemLines(c chat.Chat, i int, brief bool) []line {
 			out = []line{{spans: []span{{"pensando: " + l[len(l)-1], dim}}, cut: true}}
 		}
 	case chat.KindTool:
-		out = toolLines(it)
+		k := permissionOf(c, i)
+		switch {
+		case k < 0:
+			out = toolLines(it, nil)
+		case c.Items[k].Open && c.Items[k].ID == current: // in place of the row
+			if !brief {
+				out = questionLines(c.Items[k], false)
+			}
+		default:
+			out = toolLines(it, &c.Items[k])
+		}
 	case chat.KindQuestion:
-		out = questionLines(it, brief)
+		switch {
+		case it.Question == nil || it.Question.Kind != chat.AskPermission:
+			out = questionLines(it, brief)
+		case toolOf(c, i) < 0 && (!it.Open || it.ID == current):
+			out = questionLines(it, brief)
+		}
 	case chat.KindNotice:
 		st := plain
 		if it.Level == "warning" || it.Level == "error" {
@@ -77,15 +126,31 @@ func lines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-func toolLines(it chat.Item) []line {
+// toolLines draws a tool. permission is the question asked for it, nil if none
+// was.
+func toolLines(it chat.Item, permission *chat.Item) []line {
+	var answer chat.Answer
+	cancelled := it.Cancelled
+	if permission != nil {
+		if a := permission.Answer; a != nil {
+			answer = *a
+		}
+		cancelled = cancelled || permission.Cancelled || answer.Cancelled
+	}
+	denied := !answer.Cancelled && answer.Confirmed != nil && !*answer.Confirmed
+
 	status := span{" …", dim}
 	switch {
-	case it.Cancelled:
+	case denied:
+		status = span{" ✗ no lo permitiste", attention}
+	case cancelled:
 		status = span{" cancelada", dim}
 	case it.Blocked: // it did not run, so it did not fail
 		status = span{" ✗ bloqueada", attention}
 	case it.Failed:
 		status = span{" ✗ falló", attention}
+	case !it.Open && it.Lines != nil:
+		status = span{fmt.Sprintf(" ✓ +%d −%d", it.Lines.Added, it.Lines.Removed), plain}
 	case !it.Open:
 		status = span{" ✓", plain}
 	}
@@ -95,14 +160,27 @@ func toolLines(it chat.Item) []line {
 	}
 	// the status is at the start of a long line, where the cut does not reach it
 	out := []line{{spans: []span{{head, plain}, status}, hang: 2}}
+
+	// what a tool that never ran says is for the model
 	printed := lines(it.Text)
-	if hidden := len(printed) - outputLines; hidden > 0 {
+	switch {
+	case denied:
+		printed = lines(answer.Value)
+	case answer.Cancelled:
+		printed = nil
+	case it.Action == chat.ActionRead || it.Action == chat.ActionSearch || it.Action == chat.ActionEdit:
+		if !it.Failed && !it.Blocked || cancelled {
+			printed = nil
+		}
+	}
+	// why it did not run is read whole
+	whole := denied || it.Blocked
+	if hidden := len(printed) - outputLines; hidden > 0 && !denied {
 		out = append(out, text("  … "+count(hidden, "línea", "líneas")+" antes", dim))
 		printed = printed[hidden:]
 	}
 	for _, l := range printed {
-		// why it was blocked is read whole
-		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, cut: !it.Blocked})
+		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, cut: !whole})
 	}
 	return out
 }

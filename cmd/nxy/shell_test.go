@@ -191,6 +191,7 @@ func TestShellAsk(t *testing.T) {
 		}
 	}
 	turn("uno", "3\r", "peligroso\r")
+	w.expect("no lo permitiste")
 	w.expect("fin1:no:peligroso")
 	turn("uno", "1\r")
 	w.expect("fin2:si")
