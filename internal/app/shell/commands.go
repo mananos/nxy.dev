@@ -85,10 +85,13 @@ func (s *shell) checked(o offered) {
 	}
 }
 
-// restore puts back in the box what was not sent, with what waited behind it.
-func (s *shell) restore(first ...string) {
-	s.box.Restore(append(first, s.waiting...))
+// restore puts back in the box what was not sent, with what waited behind it,
+// and reports whether there was any.
+func (s *shell) restore(first ...string) bool {
+	all := append(first, s.waiting...)
+	s.box.Restore(all)
 	s.waiting = nil
+	return len(all) > 0
 }
 
 var helpText = []string{

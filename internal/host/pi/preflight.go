@@ -18,6 +18,9 @@ var fixes = []struct {
 	{ErrNoPi, "Pi es el motor con el que nxy habla con tu proveedor. Instalalo con: npm i -g @earendil-works/pi-coding-agent"},
 	{ErrOldPi, "Actualizalo con: npm i -g @earendil-works/pi-coding-agent@latest"},
 	{ErrNoProvider, "Un proveedor es el servicio de modelos que vas a usar. Configurá uno con: pi auth login <proveedor>, o poné su clave en el entorno. nxy no guarda claves."},
+	{ErrNoPermissions, "Sin los permisos no se manda nada. Actualizá Pi con: npm i -g @earendil-works/pi-coding-agent@latest, y comprobá que se pueda escribir en la carpeta de nxy."},
+	{ErrNoReply, "Probá de nuevo; si sigue sin contestar, salí con /salir y volvé con: nxy shell --continue"},
+	{ErrNoSession, "Esa charla no se puede retomar: abrí una nueva con nxy shell, o elegí otra con nxy shell --resume"},
 }
 
 // explain adds to an error how what is missing is solved. errors.Is still

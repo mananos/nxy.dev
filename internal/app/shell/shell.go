@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -52,6 +53,7 @@ type shell struct {
 	keys    input.Decoder
 	painter render.Painter
 	hint    string // of the last failure
+	echo    echo   // of hint, while the conversation may come to say it too
 
 	cols, rows int
 
@@ -204,18 +206,57 @@ func (s *shell) delivered(err error) {
 	case m.stopped: // not a failure: the stop gives it back with the rest
 		s.held = append([]string{m.text}, s.held...)
 	default:
-		s.hint = failure(err)
-		s.restore(m.text)
+		s.failed(err, s.restore(m.text))
 	}
 }
 
-// failure says why a message could not be sent, by its kind.
+// failure says why something could not be done, by its kind.
 func failure(err error) string {
 	var p *chat.Problem
 	if errors.As(err, &p) {
-		return render.TroubleWords(p.Trouble) + ": " + err.Error()
+		return render.Explain(p.Trouble, err.Error())
 	}
 	return err.Error()
+}
+
+// backNotice is all that is left to say of a failure the conversation already
+// tells.
+const backNotice = "El mensaje volvió a la caja."
+
+// echo is a hint that says what a notice or the end of a turn may say too.
+type echo struct {
+	hint  string // the one it is of: another one has no echo
+	said  string // what the conversation says of it
+	named bool   // a notice that has said in it is enough
+	left  string // of the hint, once the conversation says it
+}
+
+// failed shows why something was not done. restored: a message went back to the
+// box.
+func (s *shell) failed(err error, restored bool) {
+	s.hint = failure(err)
+	s.echo = echo{hint: s.hint, said: err.Error()}
+	if restored {
+		s.echo.left = backNotice
+	}
+}
+
+// hush takes out of the hint what the conversation already says since the last
+// message it took.
+func (s *shell) hush() {
+	e := s.echo
+	if e.said == "" || s.hint != e.hint {
+		return
+	}
+	told := s.chat.Turn.Result == chat.Failed && s.chat.Turn.Error == e.said
+	for i := len(s.chat.Items) - 1; i >= 0 && !told && s.chat.Items[i].Kind != chat.KindUser; i-- {
+		it := s.chat.Items[i]
+		told = it.Kind == chat.KindNotice && it.Level == "error" &&
+			(it.Text == e.said || e.named && strings.Contains(it.Text, e.said))
+	}
+	if told {
+		s.hint, s.echo = e.left, echo{}
+	}
 }
 
 // unsaved tells that no more of the conversation will come.
@@ -268,6 +309,7 @@ func (s *shell) arrived(m *message) bool {
 }
 
 func (s *shell) paint() error {
+	s.hush()
 	frame := s.before + s.painter.Paint(s.view())
 	s.before = ""
 	_, err := io.WriteString(s.Screen, frame)

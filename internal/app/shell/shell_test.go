@@ -127,6 +127,14 @@ func (w *world) happen(events ...chat.Event) {
 	}
 }
 
+// frame is what the last repaint wrote.
+func (w *world) frame() string {
+	w.screen.mu.Lock()
+	defer w.screen.mu.Unlock()
+	all := string(w.screen.out)
+	return sequences.ReplaceAllString(all[strings.LastIndex(all, "\x1b[J")+1:], "")
+}
+
 // expect waits for text to show up after the last one expected.
 func (w *world) expect(text string) {
 	w.t.Helper()
@@ -277,6 +285,52 @@ func TestShell(t *testing.T) {
 		w.type_("\r")
 		w.gets("caro")
 		w.accept(nil)
+	})
+
+	for name, early := range map[string]bool{"before": true, "after": false} {
+		t.Run("a rejected message is told once, with its notice "+name+" Send returns", func(t *testing.T) {
+			w := start(t)
+			w.type_("caro\r")
+			w.gets("caro")
+			const why = "Pi rechazó el mensaje: sin cupo"
+			notice := chat.Event{Type: chat.Notice, Level: "error", Trouble: chat.TroubleLimit, Text: why}
+			if early {
+				w.happen(notice)
+				w.expect(why)
+			}
+			w.accept(&chat.Problem{Trouble: chat.TroubleLimit, Err: errors.New(why)})
+			if !early {
+				w.expect(why)
+				w.happen(notice)
+			}
+			w.expect("volvió a la caja")
+			want := 1 // the notice, in this frame
+			if early {
+				want = 0 // it was already in the history
+			}
+			if got := w.frame(); strings.Count(got, why) != want {
+				t.Fatalf("frame:\n%s", got)
+			}
+			if got := w.screen.text(); early && strings.Count(got, why) != 1 {
+				t.Fatalf("said again:\n%s", got)
+			}
+		})
+	}
+
+	t.Run("a rejected change is told once", func(t *testing.T) {
+		c := &catalog{engine: newEngine(), models: []chat.ModelInfo{{Provider: "beta", ID: "mediano"}},
+			chosen: make(chan string, 10), refusal: make(chan error, 10)}
+		w := startWith(t, c.engine, Config{Chat: c})
+		const why = "Pi no aceptó el cambio: sin cupo"
+		w.happen(chat.Event{Type: chat.Notice, Level: "error", Trouble: chat.TroubleLimit, Text: why})
+		w.expect(why)
+		w.type_("/modelo beta/mediano\r")
+		w.type_("hola\r")
+		c.chose(t, "beta/mediano", &chat.Problem{Trouble: chat.TroubleLimit, Err: errors.New(why)})
+		w.expect("volvió a la caja")
+		if got := w.screen.text(); strings.Count(got, why) != 1 {
+			t.Fatalf("said again:\n%s", got)
+		}
 	})
 
 	t.Run("a conversation that cannot be saved", func(t *testing.T) {

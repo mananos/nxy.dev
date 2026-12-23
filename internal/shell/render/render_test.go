@@ -198,9 +198,101 @@ informar · gasto sin informar`
 		mustContain(t, draw(f), "casa · otro/chico · effort low · contexto 12k/200k (6%) · gasto $0.50")
 		f.Usage.Partial = true
 		f.Context = &chat.ContextUse{Window: ptr(200000)}
+		mustContain(t, draw(f), "contexto máx. 200k · gasto al menos $0.50")
+		f.Items = []chat.Item{{Kind: chat.KindText, Text: "hola"}}
 		mustContain(t, draw(f), "contexto sin informar (máx. 200k)", "gasto al menos $0.50")
 		f.Usage = chat.Spend{Cost: ptr(0.0)}
 		mustContain(t, draw(f), "gasto $0.00")
+	})
+
+	t.Run("the footer says only what is known", func(t *testing.T) {
+		draw := func(noAsk bool, model string, events ...chat.Event) string {
+			c := chat.Chat{Model: model}
+			apply(&c, events...)
+			s := newScreen(t, 120, 100)
+			s.write((&Painter{}).Paint(View{Chat: c, Width: 120, Height: 100, NoAsk: noAsk}))
+			return s.text()
+		}
+		started := chat.Event{Type: chat.TurnStarted}
+		done := chat.Event{Type: chat.TurnEnded, Result: chat.Done}
+		said := chat.Event{Type: chat.Text, ID: "1.0", Text: "hola"}
+
+		if got := draw(false, ""); got != "\n>" {
+			t.Errorf("on opening: %q", got)
+		}
+		if got := draw(true, ""); got != "\n>\nno pide permisos" {
+			t.Errorf("on opening without asking: %q", got)
+		}
+		if got := draw(false, "casa/chico"); got != "\n>\ncasa · chico" {
+			t.Errorf("only the model: %q", got)
+		}
+		if got := draw(false, "casa/chico", started, said); strings.Contains(got, "sin informar") {
+			t.Errorf("while the first answer goes on:\n%s", got)
+		}
+		mustContain(t, draw(false, "casa/chico", started, said, done),
+			"\ncasa · chico · effort sin informar · contexto sin informar · gasto sin informar")
+		mustContain(t, draw(false, "", started,
+			chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)}, done),
+			"\nmodelo sin informar · effort sin informar · contexto sin informar · gasto sin informar")
+		failed := draw(false, "casa/chico", started, chat.Event{Type: chat.User, Text: "x"},
+			chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: "mal"})
+		if strings.Contains(failed, "sin informar") || !strings.HasSuffix(failed, "\ncasa · chico") {
+			t.Errorf("after a turn that failed:\n%s", failed)
+		}
+	})
+
+	t.Run("notices", func(t *testing.T) {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.Notice, Level: "note", Text: "uso propio"},
+			chat.Event{Type: chat.Notice, Level: "warning", Text: "ojo"},
+			chat.Event{Type: chat.Notice, Level: "error", Text: "mal"})
+		got := (&Painter{}).Paint(View{Chat: c, Width: 80, Height: 100})
+		mustContain(t, got, "\x1b[2muso propio\x1b[0m", "\x1b[33mojo\x1b[0m", "\x1b[33mmal\x1b[0m")
+	})
+
+	// failed is a turn that ended with a failure, and the notice of one.
+	failed := func(trouble chat.Trouble, why string) map[string]chat.Chat {
+		var end, notice chat.Chat
+		apply(&end, chat.Event{Type: chat.TurnStarted},
+			chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Trouble: trouble, Text: why})
+		apply(&notice, chat.Event{Type: chat.Notice, Level: "error", Trouble: trouble, Text: why})
+		return map[string]chat.Chat{"end of turn": end, "notice": notice}
+	}
+
+	t.Run("every kind of failure says what to do", func(t *testing.T) {
+		for trouble, todo := range map[chat.Trouble]string{
+			chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /modelo",
+			chat.TroubleServer:  "Mandá el mensaje de nuevo",
+			chat.TroubleCut:     "Mandá el mensaje de nuevo",
+			chat.TroubleTooLong: "empezá otra charla",
+			chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo",
+			chat.TroubleOther:   "/modelo",
+		} {
+			for where, c := range failed(trouble, "se rompió") {
+				got := (&Painter{}).Paint(View{Chat: c, Width: 200, Height: 100})
+				for _, want := range []string{TroubleWords(trouble), "se rompió", todo} {
+					if n := strings.Count(got, want); n != 1 {
+						t.Errorf("%s, %s: %q is %d times in %q", trouble, where, want, n, got)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("a command to run is one row, however long", func(t *testing.T) {
+		command := "VARIABLE='/una carpeta/" + strings.Repeat("larga ", 20) + "' entrar"
+		for where, c := range failed(chat.TroubleLogin, "sin cuenta\n\t"+command) {
+			got := (&Painter{}).Paint(View{Chat: c, Width: 30, Height: 100})
+			if !strings.Contains(got, "\r\n"+command+"\r\n") {
+				t.Errorf("%s: %q", where, got)
+			}
+		}
+	})
+
+	t.Run("a hint of many lines", func(t *testing.T) {
+		s := newScreen(t, 80, 100)
+		s.write((&Painter{}).Paint(View{Width: 80, Height: 100, Hint: "no anduvo\n\tentrar ya\nprobá de nuevo"}))
+		mustContain(t, s.text(), "no anduvo\nentrar ya\nprobá de nuevo")
 	})
 
 	t.Run("states", func(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPreflight(t *testing.T) {
@@ -80,6 +81,20 @@ func TestPreflight(t *testing.T) {
 				t.Errorf("%s: %v", v, err)
 			}
 		}
+	})
+
+	t.Run("no permissions", func(t *testing.T) {
+		says(t, noPermissions("no cargó"), ErrNoPermissions, "no cargó", "npm i -g @earendil-works/pi-coding-agent@latest")
+	})
+
+	t.Run("no session file", func(t *testing.T) {
+		_, err := Open(Options{Dir: t.TempDir(), Session: "no-esta.jsonl"})
+		says(t, err, ErrNoSession, "no-esta.jsonl", "nxy shell --resume")
+	})
+
+	t.Run("no reply", func(t *testing.T) {
+		c := open(t, Options{timeout: 2 * time.Second})
+		says(t, c.s.Send("mudo"), ErrNoReply, "nxy shell --continue")
 	})
 
 	t.Run("no provider", func(t *testing.T) {

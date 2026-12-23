@@ -1,9 +1,12 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"strings"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
 )
 
 // What belongs to one provider is here and nowhere else, and it only applies
@@ -17,8 +20,9 @@ type providerTraits struct {
 	env func(home string) map[string]string
 	// notice is told to the person when the provider is chosen.
 	notice string
-	// login says what to run outside to log in; home as above.
-	login func(home string) string
+	// login is the command to run outside to log in; home as above, on the
+	// system goos.
+	login func(home, goos string) string
 }
 
 var providers = map[string]providerTraits{
@@ -29,8 +33,8 @@ var providers = map[string]providerTraits{
 			return map[string]string{"CLAUDE_CONFIG_DIR": bridgeDir(home)}
 		},
 		notice: "Con una suscripción de Claude, este puente es sólo para uso propio; para otras personas hace falta una API key.",
-		login: func(home string) string {
-			return "claude auth login, con la variable CLAUDE_CONFIG_DIR puesta en " + bridgeDir(home)
+		login: func(home, goos string) string {
+			return withVariable(goos, "CLAUDE_CONFIG_DIR", bridgeDir(home), "claude auth login")
 		},
 	},
 }
@@ -55,24 +59,33 @@ func providerEnv(home string) string {
 	return string(b)
 }
 
-// withLogin adds to the error of a login how to log in to the provider of model.
-func withLogin(text, model, home string) string {
-	name := providerOf(model)
-	var how string
-	switch p := providers[name]; {
-	case p.login != nil:
-		how = p.login(home)
-	case name == "":
-		how = "pi auth login <proveedor>, o poné su clave en el entorno"
-	default:
-		how = "pi auth login " + name + ", o poné su clave en el entorno"
+// withVariable is command run with a variable that is not left set, as the
+// shells of the system goos take it.
+func withVariable(goos, name, value, command string) string {
+	if goos == "windows" { // the same in PowerShell and in cmd
+		value = strings.NewReplacer("^", "^^", "&", "^&", "|", "^|", "<", "^<", ">", "^>").Replace(value)
+		return `cmd /c "set ` + name + "=" + value + "&& " + command + `"`
 	}
-	hint := "Para entrar, corré afuera: " + how
-	switch {
-	case strings.Contains(text, hint):
+	return name + "='" + strings.ReplaceAll(value, "'", `'\''`) + "' " + command
+}
+
+// loginHead starts what is said of how to log in.
+const loginHead = "Para entrar, corré afuera"
+
+// withLogin adds to the error of a login how to log in to the provider of model,
+// on the system goos, unless it already says how.
+func withLogin(text, model, home, goos string) string {
+	if strings.Contains(text, loginHead) {
 		return text
-	case text == "":
+	}
+	name := providerOf(model)
+	head, command := loginHead+" (o poné su clave en el entorno):", "pi auth login "+cmp.Or(name, "<proveedor>")
+	if p := providers[name]; p.login != nil {
+		head, command = loginHead+":", p.login(home, goos)
+	}
+	hint := head + "\n" + chat.Command + command
+	if text == "" {
 		return hint
 	}
-	return text + ". " + hint
+	return text + "\n" + hint
 }

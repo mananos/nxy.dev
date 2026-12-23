@@ -305,6 +305,31 @@ func TestShellSessions(t *testing.T) {
 		c.chose(t, "beta/mediano", nil)
 	})
 
+	// the engine also says why, in a notice
+	unusable := chat.Event{Type: chat.Notice, Level: "error", Text: "no puedo usar alfa/retirado; elegí otro"}
+
+	t.Run("a missing model the conversation already tells is not told again", func(t *testing.T) {
+		c, was := gone()
+		was.Apply(unusable)
+		w := startWith(t, c.engine, Config{Chat: snapshotted{c, was}, Resumed: true, Choose: true})
+		w.expect("Elegí el modelo")
+		w.expect("mediano")
+		if got := w.screen.text(); strings.Contains(got, "ya no está disponible") {
+			t.Fatalf("said twice:\n%s", got)
+		}
+	})
+
+	t.Run("nor when it is told afterwards", func(t *testing.T) {
+		c, was := gone()
+		w := startWith(t, c.engine, Config{Chat: snapshotted{c, was}, Resumed: true, Choose: true})
+		w.expect("mediano")
+		w.happen(unusable)
+		w.expect(unusable.Text)
+		if got := w.frame(); strings.Contains(got, "ya no está disponible") || !strings.Contains(got, "Elegí el modelo") {
+			t.Fatalf("frame:\n%s", got)
+		}
+	})
+
 	t.Run("also when switching to it", func(t *testing.T) {
 		c, was := gone()
 		s := newShelf(entry("a", "La vieja"))

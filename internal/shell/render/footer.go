@@ -32,11 +32,13 @@ type View struct {
 func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol int) {
 	room := max(v.Height-1, 1)
 
-	foot := wrap(footerLine(v), v.Width, noColor)
-	if len(foot) > max(v.Height/4, 1) {
-		l := footerLine(v)
-		l.cut = true
+	var foot []row
+	if l := footerLine(v); len(l.spans) > 0 { // with nothing to say it takes no row
 		foot = wrap(l, v.Width, noColor)
+		if len(foot) > max(v.Height/4, 1) {
+			l.cut = true
+			foot = wrap(l, v.Width, noColor)
+		}
 	}
 	if len(foot) >= room {
 		foot = foot[:room-1]
@@ -92,8 +94,10 @@ func statusLines(v View) []line {
 			out = append(out, line{spans: []span{{"en cola: " + oneLine(m), dim}}, cut: true})
 		}
 	}
-	if v.Hint != "" {
-		out = append(out, text(oneLine(v.Hint), attention))
+	for _, l := range strings.Split(v.Hint, "\n") {
+		if words := oneLine(strings.TrimPrefix(l, chat.Command)); words != "" {
+			out = append(out, text(words, attention))
+		}
 	}
 	return out
 }
@@ -155,34 +159,69 @@ func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, c
 	return out, cursorRow, cursorCol
 }
 
-// footerLine says who answers, how full the conversation is and what it spent.
-// What is not known is said, never shown as 0.
+// footerLine says who answers, how full the conversation is and what it spent,
+// as far as it is known. What did not come with an answer is said to be missing,
+// never shown as 0. It has no spans when there is nothing to say.
 func footerLine(v View) line {
 	c := v.Chat
+	missed := responded(c)
+	// unknown is what is said of a datum that is not known
+	unknown := func(words string) string {
+		if missed {
+			return words
+		}
+		return ""
+	}
 	provider, model, found := strings.Cut(oneLine(c.Model), "/")
 	who := provider
 	switch {
 	case found:
 		who += " · " + model
 	case who == "":
-		who = "modelo sin informar"
+		who = unknown("modelo sin informar")
 	}
-	effort := "effort sin informar"
+	effort := unknown("effort sin informar")
 	if c.Effort != "" {
 		effort = "effort " + oneLine(c.Effort)
 	}
-	l := text(strings.Join([]string{who, effort, contextWords(c.Context), spentWords(c.Usage)}, " · "), dim)
+	said := slices.DeleteFunc([]string{who, effort, contextWords(c.Context, missed), spentWords(c.Usage, missed)},
+		func(s string) bool { return s == "" })
+	var l line
+	if len(said) > 0 {
+		l = text(strings.Join(said, " · "), dim)
+	}
 	if v.NoAsk {
-		l.spans = append([]span{{"no pide permisos", attention}, {" · ", dim}}, l.spans...)
+		lead := []span{{"no pide permisos", attention}}
+		if len(said) > 0 {
+			lead = append(lead, span{" · ", dim})
+		}
+		l.spans = append(lead, l.spans...)
 	}
 	return l
 }
 
-func contextWords(u *chat.ContextUse) string {
+// responded reports whether the model already answered: with a tool, or with a
+// text that is whole. While the first one comes nothing is missing yet.
+func responded(c chat.Chat) bool {
+	for i, it := range c.Items {
+		if it.Kind == chat.KindTool || it.Kind == chat.KindText && final(c, i) {
+			return true
+		}
+	}
+	return false
+}
+
+func contextWords(u *chat.ContextUse, missed bool) string {
 	switch {
 	case u == nil || u.Used == nil && u.Window == nil:
+		if !missed {
+			return ""
+		}
 		return "contexto sin informar"
 	case u.Used == nil:
+		if !missed {
+			return "contexto máx. " + tokens(*u.Window)
+		}
 		return "contexto sin informar (máx. " + tokens(*u.Window) + ")"
 	case u.Window == nil || *u.Window <= 0:
 		return "contexto " + tokens(*u.Used)
@@ -201,8 +240,11 @@ func tokens(n int) string {
 	return strconv.Itoa(n)
 }
 
-func spentWords(s chat.Spend) string {
+func spentWords(s chat.Spend, missed bool) string {
 	if s.Cost == nil {
+		if !missed {
+			return ""
+		}
 		return "gasto sin informar"
 	}
 	decimals := 2

@@ -25,7 +25,7 @@ type MenuEntry struct {
 func menuRows(m Menu, width, most int, noColor bool) (out []row, cursorCol int) {
 	title, help := m.Title, "Escribí para filtrar · ↑↓ y Enter · Esc cierra"
 	if m.Info {
-		help = "↑↓ · Esc o Enter cierran"
+		help = "↑↓ · Esc, Enter o escribir cierran"
 	} else {
 		title += ": " + oneLine(m.Filter)
 	}

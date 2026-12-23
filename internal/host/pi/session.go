@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -175,7 +176,7 @@ type envelope struct {
 func Open(o Options) (*Session, error) {
 	if o.Session != "" {
 		if _, err := os.Stat(o.Session); errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%w: %s", ErrNoSession, o.Session)
+			return nil, explain(fmt.Errorf("%w: %s", ErrNoSession, o.Session))
 		}
 	}
 	if len(o.argv) == 0 {
@@ -431,12 +432,12 @@ func (s *Session) expire(id string) {
 	case p != nil && wait:
 		p.timer.Reset(s.opts.timeout)
 	case p != nil:
-		s.resolve(id, ErrNoReply)
+		s.resolve(id, explain(ErrNoReply))
 	case c != nil && wait:
 		c.timer.Reset(s.opts.timeout)
 	case c != nil:
 		delete(s.calls, id)
-		c.reply <- callResult{err: ErrNoReply}
+		c.reply <- callResult{err: explain(ErrNoReply)}
 	}
 }
 
@@ -545,7 +546,7 @@ func (s *Session) response(r envelope) {
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error
 		if kind == chat.TroubleLogin {
-			why = withLogin(why, s.opts.Model, s.home)
+			why = withLogin(why, s.opts.Model, s.home, runtime.GOOS)
 		}
 		no := &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi rechazó el mensaje: %s", why)}
 		// an event too: a rejected message stays in the session with its kind
@@ -600,13 +601,13 @@ func (s *Session) emit(e chat.Event) {
 		s.opts.Effort = e.Effort
 	}
 	if e.Trouble == chat.TroubleLogin {
-		e.Text = withLogin(e.Text, s.opts.Model, s.home)
+		e.Text = withLogin(e.Text, s.opts.Model, s.home, runtime.GOOS)
 	}
 	s.out.push(e)
 	if e.Type == chat.Model && providerOf(e.Model) != s.provider {
 		s.provider = providerOf(e.Model)
 		if notice := providers[s.provider].notice; notice != "" {
-			s.emit(chat.Event{Type: chat.Notice, Level: "warning", Text: notice})
+			s.emit(chat.Event{Type: chat.Notice, Level: "note", Text: notice})
 		}
 	}
 }

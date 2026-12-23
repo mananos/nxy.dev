@@ -105,6 +105,9 @@ type line struct {
 	spans []span
 	hang  int  // indent of the rows after the first
 	cut   bool // one row, cut, instead of wrapped
+	// whole is one row in the history however long, with no cuts of its own, so
+	// that it is copied at once. What is drawn again wraps it.
+	whole bool
 }
 
 func text(s string, st style) line { return line{spans: []span{{s, st}}} }

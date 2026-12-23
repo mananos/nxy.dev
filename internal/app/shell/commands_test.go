@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -249,5 +250,39 @@ func TestShellCommands(t *testing.T) {
 		time.Sleep(4 * input.EscWait)
 		w.type_("hola\r")
 		w.gets("hola")
+	})
+
+	t.Run("what is written or pasted with the help open closes it and stays", func(t *testing.T) {
+		for name, keys := range map[string]string{
+			"written": "hola a todos",
+			"pasted":  "\x1b[200~hola a todos\x1b[201~",
+		} {
+			t.Run(name, func(t *testing.T) {
+				w, _ := startCatalog(t, 40)
+				w.type_("/ayuda\r")
+				w.expect("escribir")
+				w.type_(keys)
+				w.expect("> hola a todos")
+				w.nothingSent()
+				w.type_("\r")
+				w.gets("hola a todos")
+			})
+		}
+	})
+
+	t.Run("enter and esc only close the help", func(t *testing.T) {
+		w, _ := startCatalog(t, 40)
+		for i, key := range []string{"\r", "\x1b"} {
+			w.type_("/ayuda\r")
+			w.expect("Ayuda")
+			w.type_(key)
+			w.expect("> ")
+			time.Sleep(4 * input.EscWait)
+			w.nothingSent()
+			text := fmt.Sprintf("sigue %d", i)
+			w.type_(text + "\r")
+			w.gets(text)
+			w.accept(nil)
+		}
 	})
 }

@@ -102,8 +102,15 @@ func itemLines(c chat.Chat, i int, current string, brief bool) []line {
 		}
 	case chat.KindNotice:
 		st := plain
-		if it.Level == "warning" || it.Level == "error" {
+		switch it.Level {
+		case "warning", "error":
 			st = attention
+		case "note": // to be known, not to be looked at
+			st = dim
+		}
+		if it.Trouble != "" {
+			out = troubleLines(it.Trouble, it.Text)
+			break
 		}
 		for _, l := range lines(it.Text) {
 			out = append(out, text(l, st))
@@ -238,17 +245,68 @@ func TroubleWords(t chat.Trouble) string {
 	return "Error"
 }
 
+var todos = map[chat.Trouble]string{
+	chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /modelo.",
+	chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo.",
+	chat.TroubleServer:  "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /modelo.",
+	chat.TroubleCut:     "Mandá el mensaje de nuevo.",
+	chat.TroubleTooLong: "Achicá lo que pediste, o empezá otra charla: salí con /salir y abrí nxy shell.",
+}
+
+// todo says what to do about a failure told with why. One of no known kind that
+// takes more than a line brings its own instructions.
+func todo(t chat.Trouble, why string) string {
+	if words, ok := todos[t]; ok {
+		return words
+	}
+	if len(lines(why)) > 1 {
+		return ""
+	}
+	return "Mandá el mensaje de nuevo; si se repite, probá otro modelo con /modelo."
+}
+
+// Explain is a failure told in a text: what happened and what to do.
+func Explain(t chat.Trouble, why string) string {
+	out := TroubleWords(t) + ": " + why
+	if words := todo(t, why); words != "" {
+		out += "\n" + words
+	}
+	return out
+}
+
+// whyLines are those of the text of a failure, where a command goes by itself
+// and whole.
+func whyLines(why string, indent string) []line {
+	var out []line
+	for _, l := range strings.Split(strings.Trim(why, "\n"), "\n") {
+		if command, ok := strings.CutPrefix(l, chat.Command); ok {
+			out = append(out, line{spans: []span{{Clean(command), plain}}, whole: true})
+			continue
+		}
+		for _, part := range lines(l) {
+			out = append(out, line{spans: []span{{indent + part, plain}}, hang: len(indent)})
+		}
+	}
+	return out
+}
+
+// troubleLines draws a failure: what kind it is, what was said of it and what to
+// do.
+func troubleLines(t chat.Trouble, why string) []line {
+	out := append([]line{text(TroubleWords(t), attention)}, whyLines(why, "  ")...)
+	if words := todo(t, why); words != "" {
+		out = append(out, line{spans: []span{{words, attention}}})
+	}
+	return out
+}
+
 // endLines says how a turn that did not finish well ended.
 func endLines(t chat.Turn) []line {
 	switch t.Result {
 	case chat.Stopped:
 		return []line{{}, text("Frenado.", dim)}
 	case chat.Failed:
-		out := []line{{}, text(TroubleWords(t.Trouble), attention)}
-		for _, l := range lines(t.Error) {
-			out = append(out, line{spans: []span{{"  " + l, plain}}, hang: 2})
-		}
-		return out
+		return append([]line{{}}, troubleLines(t.Trouble, t.Error)...)
 	}
 	return nil
 }

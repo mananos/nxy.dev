@@ -3,6 +3,7 @@ package pi
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"time"
 
@@ -142,9 +143,13 @@ func (s *Session) answered(c *call, r envelope) {
 			if c.cmd.Provider != "" { // of set_model: the one that was asked for
 				model = c.cmd.Provider + "/" + c.cmd.ModelID
 			}
-			why = withLogin(why, model, s.home)
+			why = withLogin(why, model, s.home, runtime.GOOS)
 		}
-		c.reply <- callResult{err: &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi no aceptó el cambio: %s", why)}}
+		no := &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi no aceptó el cambio: %s", why)}
+		if c.cmd.Type == "set_model" { // it stays in the session, as a rejected message does
+			s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
+		}
+		c.reply <- callResult{err: no}
 		return
 	}
 	if c.cmd.Type == "set_model" {
@@ -286,7 +291,7 @@ func (s *Session) unready() {
 	}
 	s.destroy()
 	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed},
-		&chat.Problem{Trouble: chat.TroubleCut, Err: fmt.Errorf("%w: no terminó de arrancar", ErrNoReply)})
+		&chat.Problem{Trouble: chat.TroubleCut, Err: explain(fmt.Errorf("%w: no terminó de arrancar", ErrNoReply))})
 }
 
 // context reports what get_session_stats says of the context.

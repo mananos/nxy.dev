@@ -156,8 +156,7 @@ func (s *shell) changed(c change) {
 	}
 	switch {
 	case c.err != nil:
-		s.hint = failure(c.err)
-		s.restore()
+		s.failed(c.err, s.restore())
 	case c.missed != nil:
 		c.missed.current()
 		s.menu, s.hint = c.missed, c.why
@@ -213,6 +212,10 @@ func (s *shell) menuKey(k input.Key) bool {
 			s.apart(func() change { return change{err: chosen.set()} })
 		}
 	case input.Rune, input.Paste:
+		if p.info { // writing closes what is only read: the key goes on to the box
+			s.menu = nil
+			return false
+		}
 		p.narrow(p.filter + k.Text)
 	case input.Backspace:
 		_, n := utf8.DecodeLastRuneInString(p.filter)

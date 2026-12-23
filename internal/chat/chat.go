@@ -16,6 +16,10 @@ const (
 	KindCompacted Kind = "compacted"
 )
 
+// Command starts a line of the text of a failure that is a command to run
+// outside: it is shown whole, to be copied.
+const Command = "\t"
+
 // Item is one entry of the conversation, in the order it appeared.
 type Item struct {
 	Kind Kind   `json:"kind"`
@@ -32,6 +36,7 @@ type Item struct {
 	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
 	Level     string          `json:"level,omitempty"`
+	Trouble   Trouble         `json:"trouble,omitempty"` // of a notice of a failure
 	Question  *Ask            `json:"question,omitempty"`
 	Answer    *Answer         `json:"answer,omitempty"`
 }
@@ -102,7 +107,7 @@ func (c *Chat) Apply(e Event) int {
 		}
 		return c.add(Item{Kind: KindCompacted, Text: e.Text})
 	case Notice:
-		return c.add(Item{Kind: KindNotice, Text: e.Text, Level: e.Level})
+		return c.add(Item{Kind: KindNotice, Text: e.Text, Level: e.Level, Trouble: e.Trouble})
 	case Model:
 		c.Model = e.Model
 	case Effort:

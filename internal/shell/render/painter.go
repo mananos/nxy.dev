@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -109,7 +110,7 @@ func (p *Painter) Paint(v View) string {
 	}
 	if end := p.end(c); end != nil {
 		if p.done == len(c.Items) {
-			history = append(history, p.rows(end, v.Width)...)
+			history = append(history, p.kept(end, v.Width)...)
 			turn := c.Turn
 			p.ended = &turn
 		} else {
@@ -134,7 +135,7 @@ func (p *Painter) Close(c chat.Chat, width int) string {
 		history = append(history, p.commit(c, "", width)...)
 	}
 	if end := p.end(c); end != nil {
-		history = append(history, p.rows(end, width)...)
+		history = append(history, p.kept(end, width)...)
 		turn := c.Turn
 		p.ended = &turn
 	}
@@ -162,7 +163,7 @@ func (p *Painter) end(c chat.Chat) []line {
 // commit gives what is left of item done, and takes it as drawn.
 func (p *Painter) commit(c chat.Chat, current string, width int) []row {
 	l := p.item(c, p.done, current)
-	out := p.rows(l[min(p.skip, len(l)):], width)
+	out := p.kept(l[min(p.skip, len(l)):], width)
 	p.done, p.skip = p.done+1, 0
 	return out
 }
@@ -193,6 +194,19 @@ func (p *Painter) rows(lines []line, width int) []row {
 	var out []row
 	for _, l := range lines {
 		out = append(out, wrap(l, width, p.NoColor)...)
+	}
+	return out
+}
+
+// kept are the rows of lines that go to the history.
+func (p *Painter) kept(lines []line, width int) []row {
+	var out []row
+	for _, l := range lines {
+		w := width
+		if l.whole {
+			w = math.MaxInt
+		}
+		out = append(out, wrap(l, w, p.NoColor)...)
 	}
 	return out
 }

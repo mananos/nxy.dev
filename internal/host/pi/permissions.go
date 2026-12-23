@@ -80,7 +80,7 @@ func (s *Session) unguarded(why string) {
 }
 
 func noPermissions(why string) error {
-	return &chat.Problem{Trouble: chat.TroubleOther, Err: fmt.Errorf("%w: %s", ErrNoPermissions, why)}
+	return &chat.Problem{Trouble: chat.TroubleOther, Err: explain(fmt.Errorf("%w: %s", ErrNoPermissions, why))}
 }
 
 // permissionRequest is what the extension puts in the placeholder of its input.

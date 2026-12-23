@@ -128,7 +128,7 @@ func TestModels(t *testing.T) {
 		}
 		c.send("hola")
 		c.until(ofType(chat.TurnEnded))
-		if c.chat.Model != "anthropic/sonnet" || c.count(chat.Model) != 1 || c.count(chat.Notice) != 1 {
+		if c.chat.Model != "anthropic/sonnet" || c.count(chat.Model) != 1 || c.count(chat.Notice) != 2 { // the missing one and the refused change
 			t.Errorf("events = %+v", c.events)
 		}
 	})

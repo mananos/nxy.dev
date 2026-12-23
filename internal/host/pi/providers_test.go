@@ -2,6 +2,7 @@ package pi
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,10 @@ func TestProviders(t *testing.T) {
 		if got := c.notices(); len(got) != 1 || !strings.Contains(got[0], "uso propio") {
 			t.Fatalf("notices = %q", got)
 		}
+		// it asks for no attention: it is not a warning
+		if got := c.events[len(c.events)-1].Level; got != "note" {
+			t.Errorf("level = %q", got)
+		}
 	})
 
 	t.Run("a login error says how to log in", func(t *testing.T) {
@@ -76,6 +81,46 @@ func TestProviders(t *testing.T) {
 			if got := c.events[len(c.events)-1].Text; strings.Count(got, want) != 1 {
 				t.Errorf("%s: notice = %q", model, got)
 			}
+		}
+	})
+
+	t.Run("the command to log in is on its own line, as each system takes it", func(t *testing.T) {
+		home := filepath.Join("casa de Ana", "o'brien & co")
+		dir := filepath.Join(home, "pi", "claude")
+		unix := "CLAUDE_CONFIG_DIR='" + strings.ReplaceAll(dir, "'", `'\''`) + "' claude auth login"
+		for goos, command := range map[string]string{
+			"windows": `cmd /c "set CLAUDE_CONFIG_DIR=` + strings.ReplaceAll(dir, "&", "^&") + `&& claude auth login"`,
+			"linux":   unix,
+			"darwin":  unix,
+		} {
+			got := withLogin("no", "claude-bridge/opus", home, goos)
+			if want := "no\nPara entrar, corré afuera:\n\t" + command; got != want {
+				t.Errorf("%s: %q, want %q", goos, got, want)
+			}
+			if again := withLogin(got, "casa/chico", home, goos); again != got {
+				t.Errorf("%s: said twice: %q", goos, again)
+			}
+			want := "no\nPara entrar, corré afuera (o poné su clave en el entorno):\n\tpi auth login casa"
+			if got := withLogin("no", "casa/chico", home, goos); got != want {
+				t.Errorf("%s: %q, want %q", goos, got, want)
+			}
+		}
+	})
+
+	t.Run("a rejected change of model is also a notice of its kind", func(t *testing.T) {
+		c := open(t, Options{})
+		err := c.s.SetModel("casa", "no-existe")
+		if err == nil {
+			t.Fatal("it was taken")
+		}
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		var problem *chat.Problem
+		if !errors.As(err, &problem) {
+			t.Fatalf("err = %v", err)
+		}
+		if got := c.notices(); len(got) != 1 || got[0] != err.Error() {
+			t.Errorf("notices = %q, want %q", got, err)
 		}
 	})
 
