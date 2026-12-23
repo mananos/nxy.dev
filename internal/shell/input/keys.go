@@ -1,0 +1,278 @@
+package input
+
+import (
+	"bytes"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Kind is what a key does.
+type Kind int
+
+// The keys. Rune and Paste carry their text.
+const (
+	Rune Kind = iota
+	Paste
+	Enter
+	NewLine // Ctrl+J or Alt+Enter
+	Esc
+	Tab
+	Backspace
+	Delete
+	WordBackspace
+	WordDelete
+	Left
+	Right
+	Up
+	Down
+	WordLeft
+	WordRight
+	Home
+	End
+	KillToStart
+	KillToEnd
+	CtrlC
+	CtrlD
+)
+
+// Key is one key press, or one whole paste.
+type Key struct {
+	Kind Kind
+	Text string
+}
+
+// EscWait is how long a Pending decoder waits for the rest of a sequence before
+// Flush: an Esc alone and the start of an arrow are the same byte.
+const EscWait = 50 * time.Millisecond
+
+const esc = 0x1b
+
+var pasteEnd = []byte("\x1b[201~")
+
+var controls = map[byte]Kind{
+	'\r': Enter, '\n': NewLine, '\t': Tab,
+	0x7f: Backspace,
+	// Windows Terminal and most Linux terminals send 0x08 for Ctrl+Backspace.
+	0x08: WordBackspace,
+	0x17: WordBackspace,   // Ctrl+W
+	0x01: Home, 0x05: End, // Ctrl+A, Ctrl+E
+	0x02: Left, 0x06: Right, // Ctrl+B, Ctrl+F
+	0x10: Up, 0x0e: Down, // Ctrl+P, Ctrl+N
+	0x15: KillToStart, 0x0b: KillToEnd, // Ctrl+U, Ctrl+K
+	0x03: CtrlC, 0x04: CtrlD,
+}
+
+// Decoder reads keys from a byte stream that may be cut anywhere. The zero value
+// is ready to use.
+type Decoder struct {
+	buf     []byte // the start of a key not complete yet
+	paste   []byte
+	pasting bool
+}
+
+// Feed adds what was read and returns the keys completed by it.
+func (d *Decoder) Feed(b []byte) []Key {
+	d.buf = append(d.buf, b...)
+	var out []Key
+	for len(d.buf) > 0 {
+		if d.pasting {
+			if !d.readPaste(&out) {
+				break
+			}
+			continue
+		}
+		n := d.next(&out)
+		if n == 0 {
+			break
+		}
+		d.buf = d.buf[n:]
+	}
+	return out
+}
+
+// Pending reports that an escape is waiting for what follows it.
+func (d *Decoder) Pending() bool {
+	return !d.pasting && len(d.buf) > 0 && d.buf[0] == esc
+}
+
+// Flush ends the wait: an escape alone is the Esc key and an unfinished sequence
+// is dropped. An open paste and half a letter are kept.
+func (d *Decoder) Flush() []Key {
+	if !d.Pending() {
+		return nil
+	}
+	alone := len(d.buf) == 1
+	d.buf = d.buf[:0]
+	if alone {
+		return []Key{{Kind: Esc}}
+	}
+	return nil
+}
+
+// readPaste moves the buffer into the paste and, at the end mark, emits it.
+func (d *Decoder) readPaste(out *[]Key) bool {
+	from := max(0, len(d.paste)-len(pasteEnd)+1)
+	d.paste = append(d.paste, d.buf...)
+	d.buf = d.buf[:0]
+	i := bytes.Index(d.paste[from:], pasteEnd)
+	if i < 0 {
+		return false
+	}
+	i += from
+	d.buf = append(d.buf, d.paste[i+len(pasteEnd):]...)
+	if text := clean(string(d.paste[:i])); text != "" {
+		*out = append(*out, Key{Kind: Paste, Text: text})
+	}
+	d.paste, d.pasting = nil, false
+	return true
+}
+
+// clean leaves only text, new lines and tabs: a paste must not be able to drive
+// the terminal when it is drawn.
+func clean(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// next decodes the key at the start of the buffer and returns how many bytes it
+// took, 0 when more are needed.
+func (d *Decoder) next(out *[]Key) int {
+	c := d.buf[0]
+	switch {
+	case c == esc:
+		return d.escape(out)
+	case c < 0x20 || c == 0x7f:
+		if kind, ok := controls[c]; ok {
+			*out = append(*out, Key{Kind: kind})
+		}
+		return 1
+	}
+	if !utf8.FullRune(d.buf) {
+		return 0
+	}
+	r, n := utf8.DecodeRune(d.buf)
+	if !(r == utf8.RuneError && n == 1) && !unicode.IsControl(r) {
+		*out = append(*out, Key{Kind: Rune, Text: string(r)})
+	}
+	return n
+}
+
+// escape decodes a buffer that starts with ESC.
+func (d *Decoder) escape(out *[]Key) int {
+	if len(d.buf) < 2 {
+		return 0
+	}
+	emit := func(kind Kind) { *out = append(*out, Key{Kind: kind}) }
+	switch c := d.buf[1]; c {
+	case '[':
+		return d.csi(out)
+	case 'O':
+		if len(d.buf) < 3 {
+			return 0
+		}
+		if kind, ok := final(d.buf[2]); ok {
+			emit(kind)
+		}
+		return 3
+	case '\r', '\n':
+		emit(NewLine)
+	case 0x7f, 0x08:
+		emit(WordBackspace)
+	case 'b':
+		emit(WordLeft)
+	case 'f':
+		emit(WordRight)
+	case 'd':
+		emit(WordDelete)
+	default:
+		if c < 0x20 { // another key right after Esc
+			emit(Esc)
+			return 1
+		}
+		// Alt with a letter does nothing
+		if !utf8.FullRune(d.buf[1:]) {
+			return 0
+		}
+		_, n := utf8.DecodeRune(d.buf[1:])
+		return 1 + n
+	}
+	return 2
+}
+
+// csi decodes ESC [ parameters final.
+func (d *Decoder) csi(out *[]Key) int {
+	i := 2
+	for i < len(d.buf) && d.buf[i] >= 0x20 && d.buf[i] <= 0x3f {
+		i++
+	}
+	if i == len(d.buf) {
+		return 0
+	}
+	last := d.buf[i]
+	if last < 0x40 || last > 0x7e {
+		return i // broken: what follows is read on its own
+	}
+	first, mod, _ := strings.Cut(string(d.buf[2:i]), ";")
+	number, _ := strconv.Atoi(first)
+	// the modifier is 1 plus the bits shift 1, alt 2, ctrl 4
+	m, _ := strconv.Atoi(mod)
+	word := m > 0 && (m-1)&6 != 0
+
+	kind, ok := final(last)
+	if last == '~' {
+		switch number {
+		case 1, 7:
+			kind, ok = Home, true
+		case 4, 8:
+			kind, ok = End, true
+		case 3:
+			kind, ok = Delete, true
+		case 200:
+			d.pasting = true
+		}
+	}
+	if !ok {
+		return i + 1
+	}
+	if word {
+		switch kind {
+		case Left:
+			kind = WordLeft
+		case Right:
+			kind = WordRight
+		case Delete:
+			kind = WordDelete
+		}
+	}
+	*out = append(*out, Key{Kind: kind})
+	return i + 1
+}
+
+// final is the key named by the last byte of a CSI or SS3 sequence.
+func final(c byte) (Kind, bool) {
+	switch c {
+	case 'A':
+		return Up, true
+	case 'B':
+		return Down, true
+	case 'C':
+		return Right, true
+	case 'D':
+		return Left, true
+	case 'H':
+		return Home, true
+	case 'F':
+		return End, true
+	}
+	return 0, false
+}
