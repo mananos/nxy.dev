@@ -139,10 +139,15 @@ func (s *Session) answered(c *call, r envelope) {
 }
 
 // prepare starts on a new process what has to be done before its first message:
-// choosing the model and the effort, and then asking for its state.
+// seeing that it asks for permission, choosing the model and the effort, and
+// then asking for its state.
 func (s *Session) prepare() {
 	s.preparing, s.missing, s.failed = true, nil, nil
 	s.late = time.After(s.opts.prepare)
+	s.step(command{Type: "get_commands"})
+}
+
+func (s *Session) prepareModel() {
 	if s.opts.Model != "" {
 		s.step(command{Type: "get_available_models"})
 		return
@@ -171,6 +176,15 @@ func (s *Session) step(c command) {
 // preparation takes the response to a step before get_state.
 func (s *Session) preparation(r envelope) {
 	switch s.proc.doing {
+	case "get_commands":
+		switch {
+		case !r.Success:
+			s.unguarded(r.Error)
+		case !guarded(r.Data.Commands):
+			s.unguarded("Pi no la tiene entre sus comandos")
+		default:
+			s.prepareModel()
+		}
 	case "get_available_models":
 		i := slices.IndexFunc(r.Data.Models, func(m piModel) bool { return m.Provider+"/"+m.ID == s.opts.Model })
 		switch {

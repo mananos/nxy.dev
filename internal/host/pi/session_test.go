@@ -118,7 +118,12 @@ func (c *client) launches() [][]string {
 	var out [][]string
 	for _, e := range c.received() {
 		if e.Argv != nil {
-			out = append(out, e.Argv)
+			argv := slices.Clone(e.Argv)
+			// the extension of permissions goes in every launch: see TestPermissions
+			if i := slices.Index(argv, "--extension"); i >= 0 {
+				argv = slices.Delete(argv, i, i+2)
+			}
+			out = append(out, argv)
 		}
 	}
 	return out

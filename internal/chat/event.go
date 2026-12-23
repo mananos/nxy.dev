@@ -115,6 +115,9 @@ const (
 	AskConfirm AskKind = "confirm"
 	AskInput   AskKind = "input"
 	AskEditor  AskKind = "editor"
+	// AskPermission asks to use a tool: Answer it with Confirmed, with Always
+	// for a yes that lasts the conversation, or with the reason of a no in Value.
+	AskPermission AskKind = "permission"
 )
 
 // Ask is a question the engine puts to the person.
@@ -126,12 +129,16 @@ type Ask struct {
 	Placeholder string   `json:"placeholder,omitempty"`
 	Prefill     string   `json:"prefill,omitempty"`
 	TimeoutMS   int      `json:"timeout_ms,omitempty"` // 0 waits forever
+	// Tool is the ID of the tool call a permission is asked for; Title is then
+	// the name of the tool and Message what it is going to do.
+	Tool string `json:"tool,omitempty"`
 }
 
 // Answer is the reply to a question.
 type Answer struct {
 	Value     string `json:"value,omitempty"`
-	Confirmed bool   `json:"confirmed,omitempty"`
+	Confirmed *bool  `json:"confirmed,omitempty"` // nil if neither yes nor no
+	Always    bool   `json:"always,omitempty"`    // of a permission
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
 

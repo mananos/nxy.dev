@@ -29,12 +29,13 @@ jobs:
           node-version: 24
       - name: install Pi
         run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.10.0
-      # No model nor account: the tests only use the RPC commands bash and get_messages.
-      - name: the real Pi leaves nothing behind and resumes a session
+      # No model nor account: the tests use the RPC commands bash and get_messages, and a
+      # provider of testdata that calls nothing.
+      - name: the real Pi leaves nothing behind, resumes a session and asks for permission
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions' -count=1 -v
       - name: build the binary into the versioned folder
         shell: bash
         run: |

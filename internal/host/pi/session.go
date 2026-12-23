@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,12 +43,15 @@ type Options struct {
 	Effort  string   // thinking level; empty leaves Pi's
 	Session string   // session file to go on with; empty starts one
 	Env     []string // added to the inherited environment
+	NoAsk   bool     // every tool runs without asking for permission
 
 	// swapped by the tests
 	argv    []string // instead of the located Pi
 	timeout time.Duration
 	grace   time.Duration // instead of stopGrace
 	prepare time.Duration // for a launched Pi to be ready
+	// extension is loaded instead of the one of permissions
+	extension []byte
 }
 
 // Session is a conversation with a Pi process, which is launched again if it
@@ -80,6 +84,7 @@ type Session struct {
 	stopping   *stopping    // nil unless a Stop is under way
 	reported   string       // session file of the last Session event
 	calls      map[string]*call
+	grants     grants // what was allowed for the whole Session
 
 	// Of the preparation of the process, and what waits for its end.
 	preparing bool
@@ -95,6 +100,8 @@ type process struct {
 	tree *platform.Tree
 	in   *outbox[[]byte]
 	tr   translator
+	// extension is the file of the extension of permissions it was given.
+	extension string
 	// stepID and doing are the command of the preparation that goes before
 	// get_state.
 	stepID, doing string
@@ -143,12 +150,13 @@ type envelope struct {
 			Provider string `json:"provider"`
 			ID       string `json:"id"`
 		} `json:"model"`
-		ThinkingLevel string    `json:"thinkingLevel"`
-		SessionFile   string    `json:"sessionFile"`
-		Steering      []string  `json:"steering"` // of clear_queue
-		FollowUp      []string  `json:"followUp"`
-		Models        []piModel `json:"models"`
-		Levels        []string  `json:"levels"`
+		ThinkingLevel string      `json:"thinkingLevel"`
+		SessionFile   string      `json:"sessionFile"`
+		Steering      []string    `json:"steering"` // of clear_queue
+		FollowUp      []string    `json:"followUp"`
+		Models        []piModel   `json:"models"`
+		Levels        []string    `json:"levels"`
+		Commands      []piCommand `json:"commands"`
 		ContextUsage  *struct {
 			Tokens        *int `json:"tokens"` // null right after a compaction
 			ContextWindow *int `json:"contextWindow"`
@@ -181,7 +189,11 @@ func Open(o Options) (*Session, error) {
 	if o.prepare == 0 {
 		o.prepare = replyTimeout
 	}
+	if o.extension == nil {
+		o.extension = extensionSource
+	}
 	s := &Session{
+		grants:  grants{all: o.NoAsk},
 		sends:   make(chan sendRequest),
 		stops:   make(chan chan chat.Pending),
 		records: make(chan incoming, 64),
@@ -317,7 +329,11 @@ func (s *Session) loop() {
 // launch starts a process and begins to prepare it. The model and the effort
 // are not flags: Pi ends on a model it does not know.
 func (s *Session) launch() error {
-	argv := append(slices.Clone(s.opts.argv), "--mode", "rpc")
+	extension, err := writeExtension(s.opts.extension)
+	if err != nil {
+		return noPermissions("no pude escribirla: " + err.Error())
+	}
+	argv := append(slices.Clone(s.opts.argv), "--mode", "rpc", "--extension", extension)
 	if s.opts.Session != "" {
 		argv = append(argv, "--session", s.opts.Session)
 	}
@@ -325,7 +341,7 @@ func (s *Session) launch() error {
 	if err != nil {
 		return fmt.Errorf("no pude lanzar Pi: %w", err)
 	}
-	p := &process{tree: tree, in: writeLines(tree.Stdin)}
+	p := &process{tree: tree, in: writeLines(tree.Stdin), extension: extension}
 	s.proc = p
 	s.prepare()
 	go s.read(p)
@@ -576,6 +592,12 @@ func (s *Session) gone(closing bool) {
 		err = ErrClosed
 	case s.stopping != nil:
 		err = ErrStopped // emit makes the turn a stopped one
+	// Pi ends on an extension it cannot load, naming its file; the folder is
+	// enough to know it, however Pi writes the path
+	case s.preparing && strings.Contains(why, filepath.Base(filepath.Dir(p.extension))):
+		err = noPermissions(why)
+		end.Trouble = chat.TroubleOther
+		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: err.Error(), Trouble: chat.TroubleOther})
 	}
 	s.drop(end, err)
 	if s.stopping != nil {

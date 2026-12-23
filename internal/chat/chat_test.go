@@ -107,7 +107,7 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:   "answering an unknown question changes nothing",
-			events: []Event{ask("q"), {Type: Answered, ID: "no", Answer: &Answer{Confirmed: true}}},
+			events: []Event{ask("q"), {Type: Answered, ID: "no", Answer: &Answer{Confirmed: new(bool)}}},
 			items:  []Item{asked("q")},
 			from:   1,
 		},
@@ -124,8 +124,8 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:   "question outside a turn is answered",
-			events: []Event{ask("q"), {Type: Answered, ID: "q", Answer: &Answer{Confirmed: true}}},
-			items:  []Item{{Kind: KindQuestion, ID: "q", Question: &Ask{Kind: AskConfirm, Title: "borrar?"}, Answer: &Answer{Confirmed: true}}},
+			events: []Event{ask("q"), {Type: Answered, ID: "q", Answer: &Answer{Confirmed: new(bool)}}},
+			items:  []Item{{Kind: KindQuestion, ID: "q", Question: &Ask{Kind: AskConfirm, Title: "borrar?"}, Answer: &Answer{Confirmed: new(bool)}}},
 		},
 		{
 			name:   "notice and compacted add items",

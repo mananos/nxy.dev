@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,6 +23,10 @@ const (
 	fakeSessionVar = "NXY_FAKE_PI_SESSION"
 	// fakeModeVar set to "mudo" leaves the fake without answering get_state.
 	fakeModeVar = "NXY_FAKE_PI_MODE"
+	// fakeExtensionVar names a file that says what is wrong with the extension
+	// of permissions: "ausente" leaves it out of get_commands and "rota" ends
+	// the fake as Pi ends on an extension it cannot load. No file, nothing.
+	fakeExtensionVar = "NXY_FAKE_PI_EXTENSION"
 )
 
 func TestMain(m *testing.M) {
@@ -34,7 +39,15 @@ func TestMain(m *testing.M) {
 		fakePi()
 		return
 	}
-	os.Exit(m.Run())
+	// the sessions write the extension of permissions in the folder of nxy
+	home, err := os.MkdirTemp("", "nxy-home")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("NXY_HOME", home)
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
 }
 
 // fakeEntry is one line of the log of the fake.
@@ -105,6 +118,16 @@ func fakePi() {
 			sessionFile = os.Args[i+1]
 		}
 	}
+	extension := ""
+	if i := slices.Index(os.Args, "--extension"); i >= 0 && i+1 < len(os.Args) {
+		extension = os.Args[i+1]
+	}
+	wrong, _ := os.ReadFile(os.Getenv(fakeExtensionVar))
+	if string(wrong) == "rota" {
+		fmt.Fprintf(os.Stderr, "Error: Failed to load extension %q: ParseError\n", extension)
+		os.Exit(1)
+	}
+	asks := 0 // permissions asked
 	running := false
 	chosen, level := 0, "high"
 	// usage is what get_session_stats says of the context.
@@ -122,6 +145,13 @@ func fakePi() {
 		}
 		fakeLog(c)
 		switch c.Type {
+		case "get_commands":
+			commands := []map[string]string{}
+			if _, err := os.Stat(extension); err == nil && string(wrong) != "ausente" {
+				commands = append(commands, map[string]string{"name": "nxy-permisos", "source": "extension"})
+			}
+			respond(c.ID, map[string]any{"commands": commands})
+			continue
 		case "get_state":
 			if os.Getenv(fakeModeVar) != "mudo" {
 				respond(c.ID, map[string]any{
@@ -189,6 +219,19 @@ func fakePi() {
 			usage = nil
 		}
 		switch text := c.Message; {
+		case strings.HasPrefix(text, "permiso "):
+			asks++
+			tool, input, _ := strings.Cut(strings.TrimPrefix(text, "permiso "), " ")
+			placeholder, _ := json.Marshal(map[string]any{
+				"id": "llamada-" + strconv.Itoa(asks), "tool": tool, "input": json.RawMessage(input),
+			})
+			request, _ := json.Marshal(map[string]any{
+				"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+				"title": "nxy:permiso", "placeholder": string(placeholder),
+			})
+			disposition(c.ID, "started")
+			say(start, string(request))
+			unanswered, stopping = 1, "obediente"
 		case text == "cuatro":
 			disposition(c.ID, "started")
 			say(start,

@@ -41,6 +41,9 @@ type question struct {
 	id    string
 	kind  chat.AskKind
 	timer *time.Timer // nil if Pi waits forever
+	// of a permission
+	tool  string
+	input json.RawMessage
 }
 
 type answerRequest struct {
@@ -71,6 +74,8 @@ func (s *Session) extensionUI(line []byte) {
 	switch kind := chat.AskKind(r.Method); {
 	case r.Method == "notify":
 		s.emit(chat.Event{Type: chat.Notice, Level: cmp.Or(r.NotifyType, "info"), Text: r.Message})
+	case kind == chat.AskInput && r.Title == permissionsTitle:
+		s.permission(r)
 	case kind == chat.AskSelect, kind == chat.AskConfirm, kind == chat.AskInput, kind == chat.AskEditor:
 		s.ask(kind, r)
 	}
@@ -86,11 +91,16 @@ func (s *Session) ask(kind chat.AskKind, r uiRequest) {
 			}
 		})
 	}
-	s.asked = append(s.asked, q)
-	s.emit(chat.Event{Type: chat.Question, ID: r.ID, Question: &chat.Ask{
+	s.open(q, chat.Ask{
 		Kind: kind, Title: r.Title, Message: r.Message, Options: r.Options,
 		Placeholder: r.Placeholder, Prefill: r.Prefill, TimeoutMS: r.Timeout,
-	}})
+	})
+}
+
+// open keeps a question until its answer and reports it.
+func (s *Session) open(q *question, ask chat.Ask) {
+	s.asked = append(s.asked, q)
+	s.emit(chat.Event{Type: chat.Question, ID: q.id, Question: &ask})
 	if s.stopping != nil { // an extension that waits would hold the stop back
 		s.cancelAsked()
 	}
@@ -122,17 +132,34 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		a = chat.Answer{Cancelled: true}
 		r.Cancelled = true
 	case q.kind == chat.AskConfirm:
-		a = chat.Answer{Confirmed: a.Confirmed}
-		r.Confirmed = &a.Confirmed
+		yes := a.Confirmed != nil && *a.Confirmed
+		a = chat.Answer{Confirmed: &yes}
+		r.Confirmed = &yes
+	case q.kind == chat.AskPermission:
+		yes := a.Confirmed != nil && *a.Confirmed
+		reason := a.Value
+		if yes {
+			reason = ""
+			if a.Always {
+				s.grants.add(q.tool, q.input)
+			}
+		}
+		a = chat.Answer{Confirmed: &yes, Always: yes && a.Always, Value: reason}
+		r.Value = encodeVerdict(verdict{Allow: yes, Reason: reason})
 	default:
 		a = chat.Answer{Value: a.Value}
 		r.Value = &a.Value
 	}
+	s.respond(r)
+	s.close(q, a)
+}
+
+// respond writes a response to the process, if there is one.
+func (s *Session) respond(r uiResponse) {
 	if s.proc != nil {
 		line, _ := json.Marshal(r) // only strings and booleans: it cannot fail
 		s.proc.in.push(append(line, '\n'))
 	}
-	s.close(q, a)
 }
 
 // close forgets a question and reports how it was answered.
