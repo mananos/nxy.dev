@@ -23,6 +23,7 @@ var extensionSource []byte
 const (
 	permissionsCommand = "nxy-permisos" // the extension registers it
 	permissionsTitle   = "nxy:permiso"  // of the input that asks for permission
+	searchTitle        = "nxy:grep"     // of the input that sends what grep found
 )
 
 // ErrNoPermissions is why a Session takes no message when Pi did not load the
@@ -87,26 +88,55 @@ type permissionRequest struct {
 	ID    string          `json:"id"` // of the tool call
 	Tool  string          `json:"tool"`
 	Input json.RawMessage `json:"input"`
+	Dir   string          `json:"cwd"` // the folder Pi works in
+	// Output is what grep found, to be checked before the model sees it.
+	Output string `json:"output"`
 }
 
 // verdict is what the extension gets back.
 type verdict struct {
 	Allow  bool   `json:"allow"`
 	Reason string `json:"reason,omitempty"`
+	// Blocked: it is nxy that says no, and Reason is the whole of what the model
+	// gets.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
-// permission answers what the person already allowed and asks them the rest.
+// permission blocks the files with keys, answers what is free or the person
+// already allowed, and asks them the rest.
 func (s *Session) permission(r uiRequest) {
 	var p permissionRequest
 	// one that cannot be read is asked about, and is never already allowed
 	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
 	covers := reach{covers: chat.CoversOnce}
+	secret := ""
 	if read {
-		covers = s.grants.reach(p.Tool, p.Input)
+		dir := s.folder(p.Dir)
+		// before any yes, and without asking too
+		if reads(p.Tool) || editing(p.Tool) {
+			if why := blockedWhy(dir, p.Tool, p.Input); why != "" {
+				if s.blocked == nil {
+					s.blocked = map[string]bool{}
+				}
+				s.blocked[p.ID] = true
+				s.decide(r.ID, verdict{Reason: why, Blocked: true})
+				return
+			}
+		} else {
+			secret = secretArgument(dir, p.Input)
+		}
+		// a command that names keys is asked about every time
+		if secret == "" {
+			covers = s.grants.reach(p.Tool, p.Input)
+		}
 	}
 	// not during a stop: the question is cancelled and the tool does not run
-	if read && s.stopping == nil && (s.grants.all || s.grants.covered(covers)) {
-		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Value: encodeVerdict(verdict{Allow: true})})
+	if read && s.stopping != nil && reads(p.Tool) {
+		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
+		return
+	}
+	if read && s.stopping == nil && secret == "" && (reads(p.Tool) || s.grants.all || s.grants.covered(covers)) {
+		s.decide(r.ID, verdict{Allow: true})
 		return
 	}
 	q := &question{id: r.ID, kind: chat.AskPermission, reach: covers}
@@ -114,7 +144,37 @@ func (s *Session) permission(r uiRequest) {
 	if command, ok := commandOf(p.Tool, p.Input); ok {
 		message = command
 	}
-	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file})
+	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret})
+}
+
+// folder is the one Pi resolves relative paths against.
+func (s *Session) folder(told string) string {
+	if told != "" {
+		return told
+	}
+	dir, err := chatDir(s.grants.dir)
+	if err != nil {
+		return s.grants.dir
+	}
+	return dir
+}
+
+// decide sends the extension a verdict.
+func (s *Session) decide(id string, v verdict) {
+	s.respond(uiResponse{Type: "extension_ui_response", ID: id, Value: encodeVerdict(v)})
+}
+
+// searched answers the output of grep without the files with keys. One that
+// cannot be read is cancelled, and the extension shows nothing.
+func (s *Session) searched(r uiRequest) {
+	var p permissionRequest
+	if json.Unmarshal([]byte(r.Placeholder), &p) != nil {
+		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
+		return
+	}
+	b, _ := json.Marshal(map[string]string{"text": hideSecrets(s.folder(p.Dir), p.Input, p.Output)}) // a string: it cannot fail
+	text := string(b)
+	s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Value: &text})
 }
 
 func encodeVerdict(v verdict) *string {

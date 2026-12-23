@@ -105,13 +105,13 @@ func (s *shell) choose() {
 		s.answer(chat.Answer{Value: choices[a.selected-1]})
 	case chat.AskConfirm:
 		s.answer(chat.Answer{Confirmed: &first})
-	case chat.AskPermission: // yes, yes in this chat, no
-		if a.selected == 3 {
+	case chat.AskPermission: // the last is no; a yes for the chat may not be there
+		if a.selected == len(choices) {
 			a.reason = true
 			return
 		}
 		yes := true
-		s.answer(chat.Answer{Confirmed: &yes, Always: a.selected == 2})
+		s.answer(chat.Answer{Confirmed: &yes, Always: !first})
 	}
 }
 

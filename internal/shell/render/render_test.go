@@ -301,6 +301,26 @@ func TestRenderAsk(t *testing.T) {
 		mustContain(t, permission("write", string(input)), "rm -rf ~", `echo \`)
 	}
 
+	// a command that names a file with keys: only yes or no, and it says why
+	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "cat .env", Covers: chat.CoversOnce, Secret: ".env"}, AskView{})
+	mustContain(t, got, "nombra un archivo con claves: .env", "1. sí", "2. no, y decir por qué")
+	if strings.Contains(got, "en esta charla") || strings.Contains(got, "3. ") {
+		t.Errorf("offers what cannot be given:\n%s", got)
+	}
+
+	// a blocked tool did not fail, and says why however narrow the screen
+	why := "nxy bloqueó esta herramienta: " + strings.Repeat("muy ", 20) + "secreto"
+	var blocked chat.Chat
+	apply(&blocked, chat.Event{Type: chat.TurnStarted},
+		chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "read", Input: json.RawMessage(`{"path":".env"}`)},
+		chat.Event{Type: chat.ToolEnded, ID: "t", Text: why, Failed: true, Blocked: true})
+	n := newScreen(t, 30, 200)
+	n.write((&Painter{}).Paint(View{Chat: blocked, Width: 30, Height: 200}))
+	mustContain(t, n.text(), "bloqueada", "secreto")
+	if strings.Contains(n.text(), "falló") {
+		t.Errorf("a blocked tool says it failed:\n%s", n.text())
+	}
+
 	got = draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, AskView{Selected: 2})
 	mustContain(t, got, "1. alfa", "2. beta", "Elegida: 2. beta")
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Reason: true, Text: "porque no", Cursor: 9})

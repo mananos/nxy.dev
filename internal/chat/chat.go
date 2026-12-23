@@ -27,6 +27,7 @@ type Item struct {
 	Tool      string          `json:"tool,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
 	Failed    bool            `json:"failed,omitempty"`
+	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
 	Level     string          `json:"level,omitempty"`
 	Question  *Ask            `json:"question,omitempty"`
@@ -172,7 +173,7 @@ func (c *Chat) tool(e Event) int {
 	it := &c.Items[i]
 	changed := it.put(e)
 	if e.Type == ToolEnded {
-		it.Open, it.Failed = false, e.Failed
+		it.Open, it.Failed, it.Blocked = false, e.Failed, e.Blocked
 		changed = true
 	}
 	if !changed {

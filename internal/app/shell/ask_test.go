@@ -117,6 +117,26 @@ func TestShellAsk(t *testing.T) {
 		w.nothingSent()
 	})
 
+	t.Run("a command that names a file with keys has no yes for the chat", func(t *testing.T) {
+		w := start(t)
+		secret := func(id string) chat.Event {
+			return question(id, chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "cat .env", Covers: chat.CoversOnce, Secret: ".env"})
+		}
+		w.happen(chat.Event{Type: chat.TurnStarted}, secret("1"))
+		w.expect("archivo con claves")
+		w.type_("3\r")
+		w.noAnswer()
+		w.type_("1\r")
+		w.answers("1", chat.Answer{Confirmed: yes(true)})
+		w.happen(secret("2"))
+		w.type_("2\r")
+		w.expect("Motivo")
+		w.noAnswer()
+		w.type_("\r")
+		w.answers("2", chat.Answer{Confirmed: yes(false)})
+		w.nothingSent()
+	})
+
 	t.Run("several in a row, in order, keeping what was written", func(t *testing.T) {
 		w := start(t)
 		w.type_("borrador")

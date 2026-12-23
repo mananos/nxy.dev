@@ -145,7 +145,8 @@ func fakePi() {
 	// stopping is the scenario of the turn that waits to be stopped, and
 	// prompt the id of its message.
 	stopping, prompt := "", ""
-	unanswered := 0 // questions of a turn that settles once all are answered
+	unanswered := 0   // questions of a turn that settles once all are answered
+	runningCall := "" // tool call that ends once its permission is answered
 	// The limit of a scanner is far above what the tests send.
 	in := json.NewDecoder(os.Stdin)
 	for {
@@ -210,6 +211,19 @@ func fakePi() {
 			continue
 		}
 		if c.Type == "extension_ui_response" {
+			if runningCall != "" && c.Value != nil {
+				var v struct {
+					Allow  bool   `json:"allow"`
+					Reason string `json:"reason"`
+				}
+				_ = json.Unmarshal([]byte(*c.Value), &v)
+				end, _ := json.Marshal(map[string]any{
+					"type": "tool_execution_end", "toolCallId": runningCall,
+					"result": map[string]any{"content": v.Reason}, "isError": !v.Allow,
+				})
+				say(string(end))
+				runningCall = ""
+			}
 			if unanswered > 0 {
 				if unanswered--; unanswered == 0 {
 					say(settled)
@@ -233,9 +247,26 @@ func fakePi() {
 			usage = nil
 		}
 		switch text := c.Message; {
-		case strings.HasPrefix(text, "permiso "):
+		case strings.HasPrefix(text, "salida "): // the output of a grep to be checked
 			asks++
-			tool, input, _ := strings.Cut(strings.TrimPrefix(text, "permiso "), " ")
+			placeholder, _ := json.Marshal(map[string]any{
+				"id": "llamada-" + strconv.Itoa(asks), "tool": "grep", "input": map[string]any{},
+				"output": strings.TrimPrefix(text, "salida "),
+			})
+			request, _ := json.Marshal(map[string]any{
+				"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+				"title": "nxy:grep", "placeholder": string(placeholder),
+			})
+			disposition(c.ID, "started")
+			say(start, string(request))
+			unanswered, stopping = 1, "obediente"
+		case strings.HasPrefix(text, "permiso "), strings.HasPrefix(text, "corre "):
+			asks++
+			verb, rest, _ := strings.Cut(text, " ")
+			tool, input, _ := strings.Cut(rest, " ")
+			if verb == "corre" {
+				runningCall = "llamada-" + strconv.Itoa(asks)
+			}
 			placeholder, _ := json.Marshal(map[string]any{
 				"id": "llamada-" + strconv.Itoa(asks), "tool": tool, "input": json.RawMessage(input),
 			})
@@ -244,7 +275,15 @@ func fakePi() {
 				"title": "nxy:permiso", "placeholder": string(placeholder),
 			})
 			disposition(c.ID, "started")
-			say(start, string(request))
+			say(start)
+			if runningCall != "" {
+				begin, _ := json.Marshal(map[string]any{
+					"type": "tool_execution_start", "toolCallId": runningCall,
+					"toolName": tool, "args": json.RawMessage(input),
+				})
+				say(string(begin))
+			}
+			say(string(request))
 			unanswered, stopping = 1, "obediente"
 		case text == "cuatro":
 			disposition(c.ID, "started")

@@ -84,9 +84,10 @@ type Session struct {
 	stopping   *stopping    // nil unless a Stop is under way
 	reported   string       // session file of the last Session event
 	calls      map[string]*call
-	grants     grants // what was allowed for the whole Session
-	home       string // folder of nxy
-	provider   string // of the last Model event
+	grants     grants          // what was allowed for the whole Session
+	blocked    map[string]bool // calls nxy blocked and that did not end yet
+	home       string          // folder of nxy
+	provider   string          // of the last Model event
 
 	// Of the preparation of the process, and what waits for its end.
 	preparing bool
@@ -469,6 +470,10 @@ func (s *Session) receive(in incoming, closing bool) {
 					continue // of a step: get_state says where it ends
 				}
 				ended = ended || e.Type == chat.TurnEnded || e.Type == chat.Compacted
+				if e.Type == chat.ToolEnded && s.blocked[e.ID] {
+					e.Blocked = true
+					delete(s.blocked, e.ID) // Pi repeats the ids of calls
+				}
 				s.emit(e)
 			}
 			if ended { // the context changed

@@ -2,11 +2,13 @@ package pi
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -211,6 +213,147 @@ func TestPermissions(t *testing.T) {
 		c.free("write", `{"path":"b"}`)
 		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed}) {
 			t.Errorf("verdicts = %q", got)
+		}
+	})
+
+	// put leaves a file in the folder of the conversation.
+	put := func(t *testing.T, c *client, name string) {
+		t.Helper()
+		path := filepath.Join(c.s.opts.Dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("CLAVE=1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type given struct {
+		Allow   bool   `json:"allow"`
+		Blocked bool   `json:"blocked"`
+		Reason  string `json:"reason"`
+		Text    string `json:"text"`
+	}
+	// lastVerdict is the last thing the extension got back.
+	lastVerdict := func(t *testing.T, c *client) (v given) {
+		t.Helper()
+		all := c.verdicts()
+		if len(all) == 0 || json.Unmarshal([]byte(all[len(all)-1]), &v) != nil {
+			t.Fatalf("verdicts = %q", all)
+		}
+		return v
+	}
+
+	for name, noAsk := range map[string]bool{"asking": false, "without asking": true} {
+		t.Run("files with keys are blocked, "+name, func(t *testing.T) {
+			c := open(t, Options{NoAsk: noAsk})
+			put(t, c, ".env")
+			for _, call := range [][2]string{
+				{"read", `{"path":".env"}`},
+				{"read", `{"path":"@.env"}`},
+				{"grep", `{"pattern":"x","path":".env"}`},
+				{"find", `{"pattern":"*","path":".ssh"}`},
+				{"ls", `{"path":".aws"}`},
+				{"edit", `{"path":".env"}`},
+				{"write", `{"path":"sub/server.pem"}`},
+				{"read", `{"path":7}`},
+			} {
+				c.free(call[0], call[1])
+				if v := lastVerdict(t, c); v.Allow || !v.Blocked || !strings.Contains(v.Reason, "claves") {
+					t.Errorf("%s %s: verdict = %+v", call[0], call[1], v)
+				}
+			}
+			for _, call := range [][2]string{
+				{"read", `{"path":"a.go"}`},
+				{"read", `{"path":".env.example"}`},
+				{"grep", `{"pattern":".env"}`},
+				{"ls", `{}`},
+			} {
+				c.free(call[0], call[1])
+				if v := lastVerdict(t, c); !v.Allow {
+					t.Errorf("%s %s: verdict = %+v", call[0], call[1], v)
+				}
+			}
+		})
+
+		t.Run("a command that names keys always asks, "+name, func(t *testing.T) {
+			c := open(t, Options{NoAsk: noAsk})
+			// allowed for the whole chat while it named nothing
+			const glob = `{"command":"cat .e*"}`
+			if noAsk {
+				c.free("bash", glob)
+			} else {
+				c.answerAsk("bash", glob, chat.Answer{Confirmed: &yes, Always: true})
+				c.free("bash", glob)
+			}
+			put(t, c, ".env")
+			for _, call := range [][3]string{
+				{"bash", glob, ".env"},
+				{"bash", `{"command":"cat .env"}`, ".env"},
+				{"bash", `{"command":"cat .env"}`, ".env"},
+				{"otra", `{"files":["a",".env"]}`, ".env"},
+			} {
+				before := c.count(chat.Question)
+				c.answerAsk(call[0], call[1], chat.Answer{Confirmed: &yes, Always: true})
+				if c.count(chat.Question) != before+1 {
+					t.Fatalf("%s %s did not ask", call[0], call[1])
+				}
+				it := c.question(c.lastQuestion())
+				if q := it.Question; q.Covers != chat.CoversOnce || q.Secret != call[2] {
+					t.Errorf("%s %s: question = %+v", call[0], call[1], q)
+				}
+				if it.Answer.Always {
+					t.Errorf("%s %s: answer = %+v", call[0], call[1], it.Answer)
+				}
+			}
+		})
+	}
+
+	t.Run("a blocked tool ends blocked", func(t *testing.T) {
+		c := open(t, Options{})
+		ended := func() chat.Event {
+			t.Helper()
+			for _, e := range slices.Backward(c.events) {
+				if e.Type == chat.ToolEnded {
+					return e
+				}
+			}
+			t.Fatalf("no tool ended: %+v", c.events)
+			return chat.Event{}
+		}
+		c.send(`corre read {"path":".env"}`)
+		c.turn()
+		if e := ended(); !e.Blocked || !e.Failed || !strings.Contains(e.Text, "claves") {
+			t.Errorf("ended = %+v", e)
+		}
+		// one the person said no to was not blocked
+		c.send(`corre bash {"command":"ls"}`)
+		c.until(ofType(chat.Question))
+		c.answer(c.lastQuestion(), chat.Answer{Confirmed: &no})
+		c.turn()
+		if e := ended(); e.Blocked {
+			t.Errorf("ended = %+v", e)
+		}
+	})
+
+	t.Run("the output of grep hides the files with keys", func(t *testing.T) {
+		c := open(t, Options{NoAsk: true})
+		put(t, c, ".env")
+		put(t, c, "sub/.env.local")
+		c.send("salida a.go:1: visible\n.env:1: ZAFIRO\n.env-2- RUBI\nsub/.env.local:3: OPALO\n.env.example:1: plantilla\n\n[1 matches limit reached]")
+		c.turn()
+		got := lastVerdict(t, c)
+		for _, want := range []string{"a.go:1: visible", ".env.example:1: plantilla", "[1 matches limit reached]", "ocultó", ".env, sub/.env.local"} {
+			if !strings.Contains(got.Text, want) {
+				t.Errorf("no %q in %q", want, got.Text)
+			}
+		}
+		for _, hidden := range []string{"ZAFIRO", "RUBI", "OPALO"} {
+			if strings.Contains(got.Text, hidden) {
+				t.Errorf("%q shows: %q", hidden, got.Text)
+			}
+		}
+		if c.count(chat.Question) != 0 {
+			t.Errorf("a question for the output of grep: %+v", c.events)
 		}
 	})
 

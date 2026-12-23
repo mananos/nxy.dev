@@ -29,7 +29,14 @@ func Choices(q chat.Ask) []string {
 	case chat.AskConfirm:
 		return []string{"sí", "no"}
 	case chat.AskPermission:
-		return []string{"sí", forTheChat(q), "no, y decir por qué"}
+		const no = "no, y decir por qué"
+		switch {
+		case q.Covers != chat.CoversOnce:
+			return []string{"sí", forTheChat(q), no}
+		case q.Secret != "":
+			return []string{"sí", no}
+		}
+		return []string{forTheChat(q), no}
 	}
 	return nil
 }
@@ -96,6 +103,14 @@ func askLines(v View) []line {
 		if q.Kind == chat.AskPermission {
 			// which one is asked about: there may be several waiting
 			out = append(out, line{spans: []span{{"¿Permitir " + oneLine(q.Title) + " " + about(*q) + "?", attention}}, cut: true})
+		}
+		if q.Secret != "" {
+			who := "la herramienta"
+			if q.Title == "bash" {
+				who = "el comando"
+			}
+			warning := "Aviso: " + who + " nombra un archivo con claves: " + oneLine(visible(q.Secret))
+			out = append(out, line{spans: []span{{warning, attention}}, hang: 2})
 		}
 		for i, c := range choices {
 			lead, st := "  ", plain

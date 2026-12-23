@@ -26,13 +26,13 @@ func TestPiPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := func(t *testing.T, extension []byte) (*client, string) {
+	start := func(t *testing.T, extension []byte, flags ...string) (*client, string) {
 		t.Helper()
 		dir, agent := t.TempDir(), t.TempDir()
 		s, err := Open(Options{
 			Dir: dir, Model: "prueba/prueba",
 			Env:       []string{"PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1"},
-			argv:      append(install.Argv(), "--extension", provider),
+			argv:      append(install.Argv(), append([]string{"--extension", provider}, flags...)...),
 			extension: extension,
 		})
 		if err != nil {
@@ -90,6 +90,70 @@ func TestPiPermissions(t *testing.T) {
 		got := run(t, c, chat.Answer{Confirmed: &yes})
 		if b, err := os.ReadFile(filepath.Join(dir, "marca.txt")); err != nil || string(b) != "hecho" {
 			t.Errorf("the tool did not run: %q, %v; %q", b, err, got)
+		}
+	})
+
+	t.Run("los archivos con claves no se leen", func(t *testing.T) {
+		// Pi has grep off unless asked for
+		c, dir := start(t, nil, "--tools", "read,grep")
+		for name, content := range map[string]string{
+			".env": "CLAVE=ZAFIRO\n", ".env.example": "CLAVE=PLANTILLA\n", "a.txt": "CLAVE=VISIBLE\n",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		calls := []string{`read {"path":".env"}`, `read {"path":"@.env"}`}
+		// Windows only lets some users link; the runners of the CI can
+		if err := os.Symlink(".env", filepath.Join(dir, "enlace")); err == nil {
+			calls = append(calls, `read {"path":"enlace"}`)
+		} else if os.Getenv("CI") != "" {
+			t.Fatal(err)
+		} else {
+			t.Log("sin probar el enlace:", err)
+		}
+		// got runs one call, which asks nothing, and returns what the model got
+		got := func(call string) string {
+			t.Helper()
+			from := len(c.chat.Items)
+			c.send(call)
+			timeout := time.After(treeWait)
+			for {
+				select {
+				case e, ok := <-c.s.Events():
+					if !ok {
+						t.Fatalf("events closed: %+v", c.events)
+					}
+					c.events = append(c.events, e)
+					c.chat.Apply(e)
+					switch e.Type {
+					case chat.Question:
+						t.Fatalf("%s asked: %+v", call, e.Question)
+					case chat.TurnEnded:
+						var out []string
+						for _, it := range c.chat.Items[from:] {
+							if it.Kind == chat.KindText {
+								out = append(out, it.Text)
+							}
+						}
+						return strings.Join(out, "\n")
+					}
+				case <-timeout:
+					t.Fatalf("the turn did not end: %+v", c.events)
+				}
+			}
+		}
+		for _, call := range calls {
+			if out := got(call); strings.Contains(out, "ZAFIRO") || !strings.Contains(out, "claves") {
+				t.Errorf("%s: %q", call, out)
+			}
+		}
+		if out := got(`grep {"pattern":"CLAVE"}`); strings.Contains(out, "ZAFIRO") ||
+			!strings.Contains(out, "VISIBLE") || !strings.Contains(out, "ocultó") {
+			t.Errorf("grep: %q", out)
+		}
+		if out := got(`read {"path":".env.example"}`); !strings.Contains(out, "PLANTILLA") {
+			t.Errorf(".env.example: %q", out)
 		}
 	})
 

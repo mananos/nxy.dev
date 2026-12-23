@@ -82,6 +82,8 @@ func toolLines(it chat.Item) []line {
 	switch {
 	case it.Cancelled:
 		status = span{" cancelada", dim}
+	case it.Blocked: // it did not run, so it did not fail
+		status = span{" ✗ bloqueada", attention}
 	case it.Failed:
 		status = span{" ✗ falló", attention}
 	case !it.Open:
@@ -99,7 +101,8 @@ func toolLines(it chat.Item) []line {
 		printed = printed[hidden:]
 	}
 	for _, l := range printed {
-		out = append(out, line{spans: []span{{"  " + l, dim}}, cut: true})
+		// why it was blocked is read whole
+		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, cut: !it.Blocked})
 	}
 	return out
 }

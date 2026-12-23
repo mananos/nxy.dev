@@ -77,7 +77,8 @@ type Event struct {
 	Tool     string          `json:"tool,omitempty"`
 	Input    json.RawMessage `json:"input,omitempty"`
 	Failed   bool            `json:"failed,omitempty"`
-	Level    string          `json:"level,omitempty"` // of a notice
+	Blocked  bool            `json:"blocked,omitempty"` // of a tool that ended: nxy did not let it run
+	Level    string          `json:"level,omitempty"`   // of a notice
 	Question *Ask            `json:"question,omitempty"`
 	Answer   *Answer         `json:"answer,omitempty"`
 	Queue    *Pending        `json:"queue,omitempty"`
@@ -136,6 +137,8 @@ type Ask struct {
 	// and File the whole path of the file an edit is going to change.
 	Covers Covers `json:"covers,omitempty"`
 	File   string `json:"file,omitempty"`
+	// Secret is the file with keys that the command of a permission names.
+	Secret string `json:"secret,omitempty"`
 }
 
 // Covers is how far a yes for the whole conversation reaches.

@@ -76,6 +76,8 @@ func (s *Session) extensionUI(line []byte) {
 		s.emit(chat.Event{Type: chat.Notice, Level: cmp.Or(r.NotifyType, "info"), Text: r.Message})
 	case kind == chat.AskInput && r.Title == permissionsTitle:
 		s.permission(r)
+	case kind == chat.AskInput && r.Title == searchTitle:
+		s.searched(r)
 	case kind == chat.AskSelect, kind == chat.AskConfirm, kind == chat.AskInput, kind == chat.AskEditor:
 		s.ask(kind, r)
 	}
