@@ -51,6 +51,7 @@ type Chat struct {
 	Effort     string   `json:"effort,omitempty"`
 	Retry      *Attempt `json:"retry,omitempty"`
 	Compacting bool     `json:"compacting,omitempty"`
+	Session    string   `json:"session,omitempty"` // see Event.Session
 }
 
 // Apply adds an event to the snapshot and returns the index of the first item
@@ -100,6 +101,8 @@ func (c *Chat) Apply(e Event) int {
 		c.Model = e.Model
 	case Effort:
 		c.Effort = e.Effort
+	case Session:
+		c.Session = e.Session
 	}
 	return len(c.Items)
 }

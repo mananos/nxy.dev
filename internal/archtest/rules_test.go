@@ -40,6 +40,8 @@ func TestCheck(t *testing.T) {
 		{"chat imports host/pi", Pkg{ImportPath: m("internal/chat"), Imports: []string{m("internal/host/pi")}, Deps: []string{m("internal/host/pi")}}, true},
 		{"host/pi imports chat and platform", Pkg{ImportPath: m("internal/host/pi"), Imports: []string{m("internal/chat"), m("internal/platform")}}, false},
 		{"host/pi imports host/claudecode", Pkg{ImportPath: m("internal/host/pi"), Imports: []string{m("internal/host/claudecode")}}, true},
+		{"session imports chat", Pkg{ImportPath: m("internal/session"), Imports: []string{m("internal/chat")}, Deps: []string{m("internal/chat")}}, false},
+		{"session imports platform", Pkg{ImportPath: m("internal/session"), Imports: []string{m("internal/platform")}, Deps: []string{m("internal/platform")}}, true},
 		{"cmd/nxy imports everything", Pkg{ImportPath: m("cmd/nxy"), Imports: []string{
 			m("internal/store/sqlite"), m("internal/host/claudecode"), m("internal/runner"),
 			m("internal/tools"), m("internal/update"), m("internal/app"), m("internal/platform"),

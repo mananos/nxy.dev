@@ -190,8 +190,12 @@ func TestApply(t *testing.T) {
 		apply(Event{Type: Usage, Usage: &Spend{Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40, Cost: 0.25}})
 		apply(Event{Type: Retry, Retry: &Attempt{Number: 1, Max: 3}})
 		apply(Event{Type: Compacting})
+		apply(Event{Type: Session, Session: "/sesiones/uno.jsonl"})
 		if ch.Model != "opus" || ch.Effort != "high" {
 			t.Errorf("model, effort = %q, %q", ch.Model, ch.Effort)
+		}
+		if ch.Session != "/sesiones/uno.jsonl" {
+			t.Errorf("session = %q", ch.Session)
 		}
 		if !reflect.DeepEqual(ch.Queue, Pending{Steering: []string{"a"}, FollowUp: []string{"b"}}) {
 			t.Errorf("queue = %+v", ch.Queue)

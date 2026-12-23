@@ -25,6 +25,7 @@ const (
 	Notice      Type = "notice"
 	Model       Type = "model"
 	Effort      Type = "effort"
+	Session     Type = "session" // Session
 )
 
 // Result is how a turn ended.
@@ -58,6 +59,9 @@ type Event struct {
 	Retry    *Attempt        `json:"retry,omitempty"`
 	Model    string          `json:"model,omitempty"`
 	Effort   string          `json:"effort,omitempty"`
+	// Session is what the engine goes on with this conversation by. It means
+	// nothing to anyone else.
+	Session string `json:"session,omitempty"`
 }
 
 // AskKind is the shape of the answer a question expects.

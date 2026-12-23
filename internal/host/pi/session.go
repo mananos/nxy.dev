@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +29,10 @@ var (
 	ErrNoReply = errors.New("Pi no contestó a tiempo")
 	ErrStopped = errors.New("se frenó antes de que Pi aceptara el mensaje")
 )
+
+// ErrNoSession is why Open fails when the session file to go on with is not
+// there: Pi would start an empty conversation in its path without saying so.
+var ErrNoSession = errors.New("no está el archivo de sesión de Pi")
 
 // Options is what a Session is opened with.
 type Options struct {
@@ -68,6 +74,7 @@ type Session struct {
 	asked      []*question  // the open ones; deadlines wait while there is any
 	queue      chat.Pending // the messages Pi holds
 	stopping   *stopping    // nil unless a Stop is under way
+	reported   string       // session file of the last Session event
 }
 
 type process struct {
@@ -124,7 +131,13 @@ type envelope struct {
 
 // Open launches Pi in RPC mode. It does not wait for Pi to be ready: a failure
 // to start shows up in the first Send. The caller must Close the Session.
+// A session file that does not exist is ErrNoSession, and launches nothing.
 func Open(o Options) (*Session, error) {
+	if o.Session != "" {
+		if _, err := os.Stat(o.Session); errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrNoSession, o.Session)
+		}
+	}
 	if len(o.argv) == 0 {
 		install, err := Locate()
 		if err != nil {
@@ -385,8 +398,12 @@ func (s *Session) response(r envelope) {
 		if r.Data.ThinkingLevel != "" {
 			s.emit(chat.Event{Type: chat.Effort, Effort: r.Data.ThinkingLevel})
 		}
-		if r.Data.SessionFile != "" {
-			s.opts.Session = r.Data.SessionFile
+		if file := r.Data.SessionFile; file != "" {
+			s.opts.Session = file
+			if file != s.reported {
+				s.reported = file
+				s.emit(chat.Event{Type: chat.Session, Session: file})
+			}
 		}
 		return
 	}
