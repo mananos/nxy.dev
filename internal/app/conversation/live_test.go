@@ -316,6 +316,18 @@ func TestFollow(t *testing.T) {
 		wg.Wait()
 	})
 
+	t.Run("a failed save ends it", func(t *testing.T) {
+		l, engine, log := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(notice)
+		next(t, ch)
+		log.breakWith(errors.New("disk full"))
+		engine.emit(notice)
+		if r, open := next(t, ch); open {
+			t.Fatalf("got %+v, want the end without closing the conversation", r)
+		}
+	})
+
 	t.Run("cancel ends it", func(t *testing.T) {
 		l, engine, _ := start(t)
 		ctx, cancel := context.WithCancel(t.Context())

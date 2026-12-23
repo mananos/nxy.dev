@@ -125,6 +125,8 @@ func (l *Live) wake() {
 func (l *Live) fail(err error) {
 	l.mu.Lock()
 	l.failed = fmt.Errorf("no pude guardar la charla: %w", err)
+	l.ended = true // nothing else will be published: the followers are let go
+	l.wake()
 	l.mu.Unlock()
 	go l.engine.Stop() // apart: its events keep being read meanwhile
 }

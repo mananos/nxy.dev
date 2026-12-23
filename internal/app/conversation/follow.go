@@ -11,8 +11,9 @@ import (
 // Follow gives the saved records numbered after from, 0 for all of them, and
 // then the new ones, without gaps or repeats. Each follower goes at its own
 // pace and holds back nobody. The channel is closed once the conversation is
-// closed and everything was given, or when ctx is cancelled: a follower that
-// stops reading has to cancel it. The events of the records must not be changed.
+// closed, or could not be saved, and everything was given, or when ctx is
+// cancelled: a follower that stops reading has to cancel it. The events of the
+// records must not be changed.
 func (l *Live) Follow(ctx context.Context, from int) <-chan session.Record {
 	out := make(chan session.Record)
 	go func() {

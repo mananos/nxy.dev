@@ -161,6 +161,20 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("a header without a date gets one", func(t *testing.T) {
+		s, dir, before := New(t.TempDir()), folder(t, "p"), time.Now()
+		l, err := s.Create(session.Header{ID: "s1", Dir: dir, Engine: "pi"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, s, dir, "s1").Header.Created; got.Before(before.Add(-time.Second)) || got.After(time.Now()) {
+			t.Fatalf("created = %s, want now", got)
+		}
+	})
+
 	t.Run("bad ids and existing sessions", func(t *testing.T) {
 		base := t.TempDir()
 		s, dir := New(filepath.Join(base, "sessions")), folder(t, "p")

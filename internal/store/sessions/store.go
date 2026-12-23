@@ -56,6 +56,9 @@ func (s *Store) Create(h session.Header) (*Log, error) {
 		return nil, err
 	}
 	h.Version = session.Version
+	if h.Created.IsZero() {
+		h.Created = time.Now().UTC()
+	}
 	line, err := h.Line()
 	if err != nil {
 		return nil, err
