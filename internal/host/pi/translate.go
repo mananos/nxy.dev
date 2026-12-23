@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -44,6 +45,10 @@ type piMessage struct {
 	Usage        *usage          `json:"usage"`
 	StopReason   string          `json:"stopReason"`
 	ErrorMessage string          `json:"errorMessage"`
+	API          string          `json:"api"`
+	Provider     string          `json:"provider"`
+	Model        string          `json:"model"`         // the one asked for
+	Answered     string          `json:"responseModel"` // only if another one answered
 }
 
 type block struct {
@@ -107,6 +112,7 @@ func (t *translator) translate(line []byte) []chat.Event {
 	case "auto_retry_start":
 		return one(chat.Event{Type: chat.Retry, Retry: &chat.Attempt{
 			Number: r.Attempt, Max: r.MaxAttempts, DelayMS: r.DelayMS, Error: r.ErrorMessage,
+			Trouble: trouble(r.ErrorMessage),
 		}})
 	case "auto_retry_end":
 		return one(chat.Event{Type: chat.Retry})
@@ -176,7 +182,7 @@ func (t *translator) ended(m *piMessage) []chat.Event {
 			}
 		}
 	}
-	return append(out, spent(m.Usage)...)
+	return append(out, spent(m)...)
 }
 
 func (t *translator) settled(aborted bool) chat.Event {
@@ -185,7 +191,10 @@ func (t *translator) settled(aborted bool) chat.Event {
 	case aborted:
 		e.Result = chat.Stopped
 	case t.stopReason == "error":
-		e.Result, e.Text = chat.Failed, t.failure
+		e.Result, e.Text, e.Trouble = chat.Failed, t.failure, trouble(t.failure)
+	case t.stopReason == "length":
+		e.Result, e.Trouble = chat.Failed, chat.TroubleTooLong
+		e.Text = cmp.Or(t.failure, "La respuesta quedó cortada: llegó al largo máximo.")
 	}
 	t.stopReason, t.failure = "", ""
 	return e
@@ -200,16 +209,42 @@ func compacted(r record) []chat.Event {
 		}
 		return out
 	}
-	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), spent(r.Result.Usage)...)
+	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), spent(&piMessage{Usage: r.Result.Usage})...)
 }
 
-func spent(u *usage) []chat.Event {
+// spent is what a message says it used. Pi puts a 0 in what the provider did
+// not report.
+func spent(m *piMessage) []chat.Event {
+	u := m.Usage
 	if u == nil {
 		return nil
 	}
-	return one(chat.Event{Type: chat.Usage, Usage: &chat.Spend{
-		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: u.Cost.Total,
-	}})
+	s := &chat.Spend{}
+	if u.Input != 0 || u.Output != 0 || u.CacheRead != 0 || u.CacheWrite != 0 {
+		s.Input, s.Output, s.CacheRead = &u.Input, &u.Output, &u.CacheRead
+		if u.CacheWrite != 0 || reportsCacheWrite(m.API) {
+			s.CacheWrite = &u.CacheWrite
+		}
+	}
+	if u.Cost.Total != 0 { // with tokens, a 0 is a price nobody knows
+		s.Cost = &u.Cost.Total
+	}
+	if m.Model != "" {
+		s.Model = m.Provider + "/" + m.Model
+		switch {
+		case m.Answered != "":
+			s.Responded = m.Provider + "/" + m.Answered
+		case m.StopReason != "error": // a failed call may have had no answer
+			s.Responded = s.Model
+		}
+	}
+	return one(chat.Event{Type: chat.Usage, Usage: s})
+}
+
+// reportsCacheWrite says whether the protocol counts cache writes, so that its
+// 0 means none were made.
+func reportsCacheWrite(api string) bool {
+	return api == "anthropic-messages" || api == "bedrock-converse-stream"
 }
 
 func blocks(content json.RawMessage) []block {

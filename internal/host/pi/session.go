@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +47,7 @@ type Options struct {
 	argv    []string // instead of the located Pi
 	timeout time.Duration
 	grace   time.Duration // instead of stopGrace
+	prepare time.Duration // for a launched Pi to be ready
 }
 
 // Session is a conversation with a Pi process, which is launched again if it
@@ -57,6 +59,8 @@ type Session struct {
 	expired chan string
 	answers chan answerRequest
 	lapsed  chan *question
+	calling chan callRequest
+	readies chan chan error
 	quit    chan struct{} // closed by Close
 	done    chan struct{} // closed once no process is left
 	events  chan chat.Event
@@ -75,13 +79,27 @@ type Session struct {
 	queue      chat.Pending // the messages Pi holds
 	stopping   *stopping    // nil unless a Stop is under way
 	reported   string       // session file of the last Session event
+	calls      map[string]*call
+
+	// Of the preparation of the process, and what waits for its end.
+	preparing bool
+	late      <-chan time.Time // the deadline of the preparation
+	failed    error            // why the process did not get ready
+	missing   error            // why the model asked for cannot be used
+	held      []sendRequest
+	waiting   []callRequest
+	awaiting  []chan error // the Ready calls
 }
 
 type process struct {
-	tree  *platform.Tree
-	in    *outbox[[]byte]
-	tr    translator
-	state string // id of its get_state
+	tree *platform.Tree
+	in   *outbox[[]byte]
+	tr   translator
+	// stepID and doing are the command of the preparation that goes before
+	// get_state.
+	stepID, doing string
+	state         string // id of its get_state
+	stats         string // id of its last get_session_stats
 }
 
 // incoming is what the reader of a process tells the loop.
@@ -108,6 +126,9 @@ type command struct {
 	Type              string `json:"type"`
 	Message           string `json:"message,omitempty"`
 	StreamingBehavior string `json:"streamingBehavior,omitempty"`
+	Provider          string `json:"provider,omitempty"`
+	ModelID           string `json:"modelId,omitempty"`
+	Level             string `json:"level,omitempty"`
 }
 
 // envelope is what is read of the records that are not events of the chat.
@@ -122,15 +143,21 @@ type envelope struct {
 			Provider string `json:"provider"`
 			ID       string `json:"id"`
 		} `json:"model"`
-		ThinkingLevel string   `json:"thinkingLevel"`
-		SessionFile   string   `json:"sessionFile"`
-		Steering      []string `json:"steering"` // of clear_queue
-		FollowUp      []string `json:"followUp"`
+		ThinkingLevel string    `json:"thinkingLevel"`
+		SessionFile   string    `json:"sessionFile"`
+		Steering      []string  `json:"steering"` // of clear_queue
+		FollowUp      []string  `json:"followUp"`
+		Models        []piModel `json:"models"`
+		Levels        []string  `json:"levels"`
+		ContextUsage  *struct {
+			Tokens        *int `json:"tokens"` // null right after a compaction
+			ContextWindow *int `json:"contextWindow"`
+		} `json:"contextUsage"`
 	} `json:"data"`
 }
 
 // Open launches Pi in RPC mode. It does not wait for Pi to be ready: a failure
-// to start shows up in the first Send. The caller must Close the Session.
+// to start shows up in Ready and in the first Send. The caller must Close the Session.
 // A session file that does not exist is ErrNoSession, and launches nothing.
 func Open(o Options) (*Session, error) {
 	if o.Session != "" {
@@ -151,6 +178,9 @@ func Open(o Options) (*Session, error) {
 	if o.timeout == 0 {
 		o.timeout = replyTimeout
 	}
+	if o.prepare == 0 {
+		o.prepare = replyTimeout
+	}
 	s := &Session{
 		sends:   make(chan sendRequest),
 		stops:   make(chan chan chat.Pending),
@@ -158,6 +188,9 @@ func Open(o Options) (*Session, error) {
 		expired: make(chan string),
 		answers: make(chan answerRequest),
 		lapsed:  make(chan *question),
+		calling: make(chan callRequest),
+		readies: make(chan chan error),
+		calls:   map[string]*call{},
 		quit:    make(chan struct{}),
 		done:    make(chan struct{}),
 		events:  make(chan chat.Event),
@@ -194,7 +227,7 @@ func Open(o Options) (*Session, error) {
 func (s *Session) Events() <-chan chat.Event { return s.events }
 
 // Send gives Pi a message: it starts a turn, or is queued in the running one.
-// It returns once Pi accepted or rejected it.
+// It waits for Pi to be ready and returns once Pi accepted or rejected it.
 func (s *Session) Send(text string) error {
 	req := sendRequest{text: text, reply: make(chan error, 1)}
 	select {
@@ -248,10 +281,28 @@ func (s *Session) loop() {
 			s.answer(req)
 		case q := <-s.lapsed:
 			s.lapse(q)
+		case req := <-s.calling:
+			if quit == nil {
+				req.reply <- callResult{err: ErrClosed}
+				continue
+			}
+			s.request(req)
+		case reply := <-s.readies:
+			switch {
+			case quit == nil:
+				reply <- ErrClosed
+			case s.preparing:
+				s.awaiting = append(s.awaiting, reply)
+			default:
+				reply <- cmp.Or(s.failed, s.missing)
+			}
+		case <-s.late:
+			s.unready()
 		case <-late:
 			s.kill()
 		case <-quit:
 			quit = nil
+			s.abandon(ErrClosed)
 			if s.proc != nil {
 				s.proc.in.close()
 				kill = time.After(closeGrace)
@@ -263,13 +314,12 @@ func (s *Session) loop() {
 	}
 }
 
-// launch starts a process and asks for its state.
+// launch starts a process and begins to prepare it. The model and the effort
+// are not flags: Pi ends on a model it does not know.
 func (s *Session) launch() error {
 	argv := append(slices.Clone(s.opts.argv), "--mode", "rpc")
-	for _, flag := range [][2]string{{"--model", s.opts.Model}, {"--thinking", s.opts.Effort}, {"--session", s.opts.Session}} {
-		if flag[1] != "" {
-			argv = append(argv, flag[0], flag[1])
-		}
+	if s.opts.Session != "" {
+		argv = append(argv, "--session", s.opts.Session)
 	}
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: s.opts.Env})
 	if err != nil {
@@ -277,7 +327,7 @@ func (s *Session) launch() error {
 	}
 	p := &process{tree: tree, in: writeLines(tree.Stdin)}
 	s.proc = p
-	p.state = s.write(command{Type: "get_state"})
+	s.prepare()
 	go s.read(p)
 	return nil
 }
@@ -324,27 +374,45 @@ func (s *Session) send(req sendRequest) {
 			return
 		}
 	}
+	if s.preparing {
+		s.held = append(s.held, req)
+		return
+	}
+	if s.missing != nil {
+		req.reply <- s.missing
+		return
+	}
 	c := command{Type: "prompt", Message: req.text, StreamingBehavior: "steer"}
 	if s.compacting {
 		c = command{Type: "steer", Message: req.text}
 	}
 	id := s.write(c)
-	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: time.AfterFunc(s.opts.timeout, func() {
+	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id)}
+}
+
+// deadline is the time Pi has to answer the command with that id.
+func (s *Session) deadline(id string) *time.Timer {
+	return time.AfterFunc(s.opts.timeout, func() {
 		select {
 		case s.expired <- id:
 		case <-s.done:
 		}
-	})}
+	})
 }
 
 func (s *Session) expire(id string) {
-	p := s.pending[id]
+	p, c := s.pending[id], s.calls[id]
+	wait := len(s.asked) > 0 || s.compacting // Pi waits for the person, or compacts before answering
 	switch {
-	case p == nil:
-	case len(s.asked) > 0, s.compacting: // Pi waits for the person, or compacts before answering
+	case p != nil && wait:
 		p.timer.Reset(s.opts.timeout)
-	default:
+	case p != nil:
 		s.resolve(id, ErrNoReply)
+	case c != nil && wait:
+		c.timer.Reset(s.opts.timeout)
+	case c != nil:
+		delete(s.calls, id)
+		c.reply <- callResult{err: ErrNoReply}
 	}
 }
 
@@ -374,8 +442,16 @@ func (s *Session) receive(in incoming, closing bool) {
 		case "extension_ui_request":
 			s.extensionUI(in.line)
 		default:
+			ended := false
 			for _, e := range p.tr.translate(in.line) {
+				if s.preparing && e.Type == chat.Effort {
+					continue // of a step: get_state says where it ends
+				}
+				ended = ended || e.Type == chat.TurnEnded || e.Type == chat.Compacted
 				s.emit(e)
+			}
+			if ended { // the context changed
+				p.stats = s.write(command{Type: "get_session_stats"})
 			}
 			// a turn that starts after the abort has to be told again
 			if s.stopping != nil && r.Type == "agent_start" {
@@ -390,12 +466,25 @@ func (s *Session) response(r envelope) {
 		s.cleared(r)
 		return
 	}
+	switch {
+	case s.preparing && r.ID == s.proc.stepID:
+		s.preparation(r)
+		return
+	case r.ID == s.proc.stats:
+		s.context(r)
+		return
+	case s.calls[r.ID] != nil:
+		s.answered(s.calls[r.ID], r)
+		return
+	}
 	if r.ID == s.proc.state {
-		if m := r.Data.Model; m != nil {
+		// without the model asked for, what Pi has is not of this conversation
+		if m := r.Data.Model; m != nil && s.missing == nil {
 			s.opts.Model = m.Provider + "/" + m.ID
 			s.emit(chat.Event{Type: chat.Model, Model: s.opts.Model})
 		}
-		if r.Data.ThinkingLevel != "" {
+		if r.Data.ThinkingLevel != "" && s.missing == nil {
+			s.opts.Effort = r.Data.ThinkingLevel
 			s.emit(chat.Event{Type: chat.Effort, Effort: r.Data.ThinkingLevel})
 		}
 		if file := r.Data.SessionFile; file != "" {
@@ -405,6 +494,9 @@ func (s *Session) response(r envelope) {
 				s.emit(chat.Event{Type: chat.Session, Session: file})
 			}
 		}
+		if s.preparing {
+			s.prepared()
+		}
 		return
 	}
 	p := s.pending[r.ID]
@@ -412,7 +504,10 @@ func (s *Session) response(r envelope) {
 		return
 	}
 	if !r.Success {
-		s.resolve(r.ID, fmt.Errorf("Pi rechazó el mensaje: %s", r.Error))
+		no := &chat.Problem{Trouble: trouble(r.Error), Err: fmt.Errorf("Pi rechazó el mensaje: %s", r.Error)}
+		// an event too: a rejected message stays in the session with its kind
+		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
+		s.resolve(r.ID, no)
 		return
 	}
 	// A turn opened since it was sent is the one of this message, even if it
@@ -440,7 +535,7 @@ func (s *Session) emit(e chat.Event) {
 		s.cancelAsked() // the snapshot closes them: Pi has to know too
 		s.running, s.compacting = false, false
 		if s.stopping != nil { // however Pi ended it, it was stopped
-			e.Result, e.Text = chat.Stopped, ""
+			e.Result, e.Text, e.Trouble = chat.Stopped, "", ""
 		}
 	case chat.Compacting:
 		s.compacting = true
@@ -473,8 +568,8 @@ func (s *Session) gone(closing bool) {
 	if tail := strings.TrimSpace(p.tree.Stderr()); tail != "" {
 		why += ": " + tail
 	}
-	end := chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: why}
-	err := errors.New(why)
+	end := chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: why, Trouble: chat.TroubleCut}
+	var err error = &chat.Problem{Trouble: chat.TroubleCut, Err: errors.New(why)}
 	switch {
 	case closing:
 		end = chat.Event{Type: chat.TurnEnded, Result: chat.Stopped}
@@ -499,6 +594,7 @@ func (s *Session) drop(end chat.Event, err error) {
 	for id := range s.pending {
 		s.resolve(id, err)
 	}
+	s.abandon(err)
 }
 
 func queuedAny(q chat.Pending) bool { return len(q.Steering)+len(q.FollowUp) > 0 }

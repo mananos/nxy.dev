@@ -15,6 +15,14 @@ type Engine interface {
 	Stop() chat.Pending
 	// Answer replies to an open question.
 	Answer(id string, a chat.Answer) error
+	// Models lists the models the engine has configured.
+	Models() ([]chat.ModelInfo, error)
+	// SetModel changes the model, also in the middle of a turn.
+	SetModel(provider, id string) error
+	// Efforts lists the thinking levels of the model in use.
+	Efforts() ([]string, error)
+	// SetEffort changes the thinking level.
+	SetEffort(level string) error
 	// Close ends the engine. It can be repeated.
 	Close() error
 }

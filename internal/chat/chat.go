@@ -35,10 +35,11 @@ type Item struct {
 
 // Turn is the state of the current turn, or of the last one.
 type Turn struct {
-	Running bool   `json:"running"`
-	Result  Result `json:"result,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Start   int    `json:"start"` // first item of the turn
+	Running bool    `json:"running"`
+	Result  Result  `json:"result,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	Trouble Trouble `json:"trouble,omitempty"`
+	Start   int     `json:"start"` // first item of the turn
 }
 
 // Chat is the snapshot of a conversation. The zero value is an empty one.
@@ -52,6 +53,8 @@ type Chat struct {
 	Retry      *Attempt `json:"retry,omitempty"`
 	Compacting bool     `json:"compacting,omitempty"`
 	Session    string   `json:"session,omitempty"` // see Event.Session
+	// Context is the last one reported; nil if none was.
+	Context *ContextUse `json:"context,omitempty"`
 }
 
 // Apply adds an event to the snapshot and returns the index of the first item
@@ -103,6 +106,8 @@ func (c *Chat) Apply(e Event) int {
 		c.Effort = e.Effort
 	case Session:
 		c.Session = e.Session
+	case Context:
+		c.Context = e.Context
 	}
 	return len(c.Items)
 }
@@ -208,16 +213,32 @@ func (c *Chat) spend(s *Spend) {
 	if s == nil {
 		return
 	}
-	c.Usage.Input += s.Input
-	c.Usage.Output += s.Output
-	c.Usage.CacheRead += s.CacheRead
-	c.Usage.CacheWrite += s.CacheWrite
-	c.Usage.Cost += s.Cost
+	u := &c.Usage
+	u.Partial = u.Partial || s.Partial ||
+		s.Input == nil || s.Output == nil || s.CacheRead == nil || s.CacheWrite == nil || s.Cost == nil
+	u.Input = plus(u.Input, s.Input)
+	u.Output = plus(u.Output, s.Output)
+	u.CacheRead = plus(u.CacheRead, s.CacheRead)
+	u.CacheWrite = plus(u.CacheWrite, s.CacheWrite)
+	u.Cost = plus(u.Cost, s.Cost)
+}
+
+// plus adds what was reported. It gives a new value: snapshots share the old one.
+func plus[T int | float64](total, part *T) *T {
+	if part == nil {
+		return total
+	}
+	sum := *part
+	if total != nil {
+		sum += *total
+	}
+	return &sum
 }
 
 // end closes the turn: nothing stays open and no question stays pending.
 func (c *Chat) end(e Event) int {
 	c.Turn.Running, c.Turn.Result, c.Turn.Error = false, e.Result, e.Text
+	c.Turn.Trouble = e.Trouble
 	c.Retry, c.Compacting = nil, false
 	first := len(c.Items)
 	for i := range c.Items {

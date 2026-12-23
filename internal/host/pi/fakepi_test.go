@@ -20,6 +20,8 @@ const (
 	fakeLogVar = "NXY_FAKE_PI_LOG"
 	// fakeSessionVar names the session file the fake reports for a new one.
 	fakeSessionVar = "NXY_FAKE_PI_SESSION"
+	// fakeModeVar set to "mudo" leaves the fake without answering get_state.
+	fakeModeVar = "NXY_FAKE_PI_MODE"
 )
 
 func TestMain(m *testing.M) {
@@ -42,6 +44,10 @@ type fakeEntry struct {
 	Message       string   `json:"message,omitempty"`
 	StreamingMode string   `json:"streamingBehavior,omitempty"`
 	ID            string   `json:"id,omitempty"`
+	// of set_model and set_thinking_level
+	Provider string `json:"provider,omitempty"`
+	ModelID  string `json:"modelId,omitempty"`
+	Level    string `json:"level,omitempty"`
 	// of an extension_ui_response
 	Value     *string `json:"value,omitempty"`
 	Confirmed *bool   `json:"confirmed,omitempty"`
@@ -75,6 +81,19 @@ func userMessage(text string) string {
 	return `{"type":"message_start","message":{"role":"user","content":` + string(quoted) + `}}`
 }
 
+// fakeModels is what the fake has configured, and the levels of each one.
+var fakeModels = []struct {
+	Provider      string `json:"provider"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ContextWindow int    `json:"contextWindow,omitempty"`
+	levels        []string
+}{
+	{"anthropic", "opus", "Opus", 200000, []string{"off", "low", "high"}},
+	{"anthropic", "sonnet", "Sonnet", 200000, []string{"off", "low", "high"}},
+	{"otro", "casa/chico", "Chico", 0, []string{"off"}},
+}
+
 func fakePi() {
 	fakeLog(fakeEntry{Argv: os.Args[1:]})
 	sessionFile := "/sesiones/uno.jsonl"
@@ -87,6 +106,9 @@ func fakePi() {
 		}
 	}
 	running := false
+	chosen, level := 0, "high"
+	// usage is what get_session_stats says of the context.
+	usage := map[string]any{"tokens": 1234, "contextWindow": 200000, "percent": 0.6}
 	// stopping is the scenario of the turn that waits to be stopped, and
 	// prompt the id of its message.
 	stopping, prompt := "", ""
@@ -99,12 +121,44 @@ func fakePi() {
 			return // stdin closed
 		}
 		fakeLog(c)
-		if c.Type == "get_state" {
-			respond(c.ID, map[string]any{
-				"model":         map[string]string{"provider": "anthropic", "id": "opus"},
-				"thinkingLevel": "high",
-				"sessionFile":   sessionFile,
-			})
+		switch c.Type {
+		case "get_state":
+			if os.Getenv(fakeModeVar) != "mudo" {
+				respond(c.ID, map[string]any{
+					"model":         fakeModels[chosen],
+					"thinkingLevel": level,
+					"sessionFile":   sessionFile,
+				})
+			}
+			continue
+		case "get_available_models":
+			respond(c.ID, map[string]any{"models": fakeModels})
+			continue
+		case "set_model":
+			found := false
+			for i, m := range fakeModels {
+				if m.Provider == c.Provider && m.ID == c.ModelID {
+					chosen, found = i, true
+				}
+			}
+			if !found {
+				say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"Model not found"}`)
+				continue
+			}
+			respond(c.ID, fakeModels[chosen])
+			continue
+		case "set_thinking_level":
+			if c.Level != level {
+				level = c.Level
+				say(`{"type":"thinking_level_changed","level":"` + level + `"}`)
+			}
+			respond(c.ID, nil)
+			continue
+		case "get_available_thinking_levels":
+			respond(c.ID, map[string]any{"levels": fakeModels[chosen].levels})
+			continue
+		case "get_session_stats":
+			respond(c.ID, map[string]any{"contextUsage": usage})
 			continue
 		}
 		if c.Type == "clear_queue" || c.Type == "abort" {
@@ -127,6 +181,12 @@ func fakePi() {
 				userMessage(c.Message), message, delta("visto"), settled)
 			running = false
 			continue
+		}
+		switch c.Message {
+		case "sin dato":
+			usage = map[string]any{"tokens": nil, "contextWindow": 200000, "percent": nil}
+		case "sin ventana":
+			usage = nil
 		}
 		switch text := c.Message; {
 		case text == "cuatro":

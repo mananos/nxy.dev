@@ -172,7 +172,7 @@ func TestQuestions(t *testing.T) {
 		}
 		var sent []string
 		for _, e := range c.received() {
-			if e.Type != "" && e.Type != "get_state" && e.Type != "prompt" {
+			if e.Type != "" && e.Type != "get_state" && e.Type != "prompt" && e.Type != "get_session_stats" {
 				sent = append(sent, e.Type)
 			}
 		}

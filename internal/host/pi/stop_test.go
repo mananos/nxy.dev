@@ -84,7 +84,7 @@ func (c *client) goesOn(launches int) {
 		c.t.Fatalf("launches = %q", got)
 	}
 	if launches > 1 {
-		want := []string{"--mode", "rpc", "--model", "anthropic/opus", "--thinking", "high", "--session", "/sesiones/uno.jsonl"}
+		want := []string{"--mode", "rpc", "--session", "/sesiones/uno.jsonl"}
 		if !reflect.DeepEqual(got[launches-1], want) {
 			c.t.Errorf("relaunch = %q", got[launches-1])
 		}

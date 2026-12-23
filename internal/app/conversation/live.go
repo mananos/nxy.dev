@@ -162,6 +162,39 @@ func (l *Live) Answer(id string, a chat.Answer) error {
 // Stop ends the running turn and returns what was waiting in the queue.
 func (l *Live) Stop() chat.Pending { return l.engine.Stop() }
 
+// Models lists the models the engine has configured. It fails, like the three
+// below, once the conversation could not be saved.
+func (l *Live) Models() ([]chat.ModelInfo, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Models()
+}
+
+// SetModel changes the model, also in the middle of a turn.
+func (l *Live) SetModel(provider, id string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.SetModel(provider, id)
+}
+
+// Efforts lists the thinking levels of the model in use.
+func (l *Live) Efforts() ([]string, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Efforts()
+}
+
+// SetEffort changes the thinking level.
+func (l *Live) SetEffort(level string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.SetEffort(level)
+}
+
 // Snapshot is the conversation as saved, and the number of the last record in
 // it, to Follow from.
 func (l *Live) Snapshot() (chat.Chat, int) {

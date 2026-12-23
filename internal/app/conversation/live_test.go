@@ -24,11 +24,15 @@ func newEngine() *fakeEngine {
 	return &fakeEngine{events: make(chan chat.Event), stops: make(chan struct{}, 8)}
 }
 
-func (e *fakeEngine) Events() <-chan chat.Event        { return e.events }
-func (e *fakeEngine) Send(text string) error           { e.sent = append(e.sent, text); return nil }
-func (e *fakeEngine) Stop() chat.Pending               { e.stops <- struct{}{}; return chat.Pending{} }
-func (e *fakeEngine) Answer(string, chat.Answer) error { return nil }
-func (e *fakeEngine) Close() error                     { e.once.Do(func() { close(e.events) }); return nil }
+func (e *fakeEngine) Events() <-chan chat.Event         { return e.events }
+func (e *fakeEngine) Send(text string) error            { e.sent = append(e.sent, text); return nil }
+func (e *fakeEngine) Stop() chat.Pending                { e.stops <- struct{}{}; return chat.Pending{} }
+func (e *fakeEngine) Answer(string, chat.Answer) error  { return nil }
+func (e *fakeEngine) Models() ([]chat.ModelInfo, error) { return nil, nil }
+func (e *fakeEngine) SetModel(string, string) error     { return nil }
+func (e *fakeEngine) Efforts() ([]string, error)        { return nil, nil }
+func (e *fakeEngine) SetEffort(string) error            { return nil }
+func (e *fakeEngine) Close() error                      { e.once.Do(func() { close(e.events) }); return nil }
 func (e *fakeEngine) emit(events ...chat.Event) {
 	for _, ev := range events {
 		e.events <- ev

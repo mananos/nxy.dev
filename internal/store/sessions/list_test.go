@@ -41,7 +41,7 @@ var spoken = []chat.Event{
 	{Type: chat.TurnStarted},
 	{Type: chat.User, Text: "arreglá   el\nbug"},
 	{Type: chat.Model, Model: "opus"},
-	{Type: chat.Usage, Usage: &chat.Spend{Input: 10, Output: 5, Cost: 0.5}},
+	{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(10), Output: ptr(5), Cost: ptr(0.5)}},
 }
 
 // counted counts the bytes read of a session file.
@@ -106,7 +106,7 @@ func TestList(t *testing.T) {
 			t.Fatalf("done = %+v", done)
 		}
 		sum := done.Summary
-		if sum.Title() != "arreglá el bug" || sum.Model != "opus" || sum.Usage.Cost != 0.5 || sum.Usage.Input != 10 || sum.Updated.IsZero() {
+		if sum.Title() != "arreglá el bug" || sum.Model != "opus" || *sum.Usage.Cost != 0.5 || *sum.Usage.Input != 10 || sum.Usage.CacheRead != nil || !sum.Usage.Partial || sum.Updated.IsZero() {
 			t.Fatalf("summary = %+v", sum)
 		}
 		if done.Header.Dir != dir || done.Header.Engine != "pi" {
@@ -135,10 +135,10 @@ func TestList(t *testing.T) {
 		write(t, l, &live, ended)
 		path := summaryPath(t, root, "abc") // saved when the turn ended
 		old := contents(t, path)
-		write(t, l, &live, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Cost: 1}}, ended)
+		write(t, l, &live, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Cost: ptr(1.0)}}, ended)
 		l.Close()
 		want := list(t, s, dir)
-		if len(want) != 1 || want[0].Summary.Usage.Cost != 1.5 {
+		if len(want) != 1 || *want[0].Summary.Usage.Cost != 1.5 {
 			t.Fatalf("want = %+v", want)
 		}
 		size := len(contents(t, only(t, root, "abc")))
@@ -281,3 +281,5 @@ func TestDelete(t *testing.T) {
 		t.Fatal("bad id")
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

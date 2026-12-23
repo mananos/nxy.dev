@@ -59,7 +59,7 @@ func Closing(c chat.Chat) []chat.Event {
 		out = append(out, chat.Event{Type: chat.Queue})
 	}
 	if c.Turn.Running { // ending it closes everything else
-		return append(out, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: unfinished})
+		return append(out, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: unfinished, Trouble: chat.TroubleCut})
 	}
 	for _, it := range c.Items {
 		if it.Kind == chat.KindQuestion && it.Open {

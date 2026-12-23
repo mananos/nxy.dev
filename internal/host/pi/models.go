@@ -1,0 +1,264 @@
+package pi
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+)
+
+// ErrNoModel is why a Session takes no message when the model it was asked for
+// cannot be used: Pi would answer with another one. SetModel gets out of it.
+var ErrNoModel = errors.New("Pi no puede usar el modelo pedido")
+
+// piModel is what is read of a model as Pi describes it.
+type piModel struct {
+	Provider      string `json:"provider"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ContextWindow int    `json:"contextWindow"`
+}
+
+// callRequest is a command whose response the caller waits for.
+type callRequest struct {
+	cmd   command
+	reply chan callResult
+}
+
+type callResult struct {
+	r   envelope
+	err error
+}
+
+// call is a callRequest that was written.
+type call struct {
+	callRequest
+	timer *time.Timer
+}
+
+// Models lists the models Pi has configured.
+func (s *Session) Models() ([]chat.ModelInfo, error) {
+	r, err := s.call(command{Type: "get_available_models"})
+	if err != nil {
+		return nil, err
+	}
+	var out []chat.ModelInfo
+	for _, m := range r.Data.Models {
+		info := chat.ModelInfo{Provider: m.Provider, ID: m.ID, Name: m.Name}
+		if m.ContextWindow > 0 {
+			info.Window = &m.ContextWindow
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+// SetModel changes the model of the conversation, also in the middle of a turn.
+// It does not change the one Pi starts with.
+func (s *Session) SetModel(provider, id string) error {
+	_, err := s.call(command{Type: "set_model", Provider: provider, ModelID: id})
+	return err
+}
+
+// Efforts lists the thinking levels of the model in use.
+func (s *Session) Efforts() ([]string, error) {
+	r, err := s.call(command{Type: "get_available_thinking_levels"})
+	return r.Data.Levels, err
+}
+
+// SetEffort changes the thinking level. Pi takes the closest one the model has;
+// the Effort event says which.
+func (s *Session) SetEffort(level string) error {
+	_, err := s.call(command{Type: "set_thinking_level", Level: level})
+	return err
+}
+
+// Ready waits until the process is prepared to take messages, and says why it is
+// not if it failed. It launches nothing.
+func (s *Session) Ready() error {
+	reply := make(chan error, 1)
+	select {
+	case s.readies <- reply:
+	case <-s.quit:
+		return ErrClosed
+	case <-s.done:
+		return ErrClosed
+	}
+	return <-reply // the loop answers every request it took
+}
+
+func (s *Session) call(c command) (envelope, error) {
+	req := callRequest{cmd: c, reply: make(chan callResult, 1)}
+	select {
+	case s.calling <- req:
+	case <-s.quit:
+		return envelope{}, ErrClosed
+	case <-s.done:
+		return envelope{}, ErrClosed
+	}
+	res := <-req.reply // the loop answers every request it took
+	return res.r, res.err
+}
+
+// request writes the command of a call, or keeps it until the process is ready.
+func (s *Session) request(req callRequest) {
+	if s.proc == nil {
+		if err := s.launch(); err != nil {
+			req.reply <- callResult{err: err}
+			return
+		}
+	}
+	if s.preparing {
+		s.waiting = append(s.waiting, req)
+		return
+	}
+	id := s.write(req.cmd)
+	s.calls[id] = &call{callRequest: req, timer: s.deadline(id)}
+}
+
+// answered gives a call its response.
+func (s *Session) answered(c *call, r envelope) {
+	delete(s.calls, r.ID)
+	c.timer.Stop()
+	if !r.Success {
+		c.reply <- callResult{err: &chat.Problem{Trouble: trouble(r.Error), Err: fmt.Errorf("Pi no aceptó el cambio: %s", r.Error)}}
+		return
+	}
+	if c.cmd.Type == "set_model" {
+		s.opts.Model = c.cmd.Provider + "/" + c.cmd.ModelID
+		if s.missing != nil { // nothing of the state was reported: ask for it whole
+			s.missing = nil
+			s.proc.state = s.write(command{Type: "get_state"})
+		} else {
+			s.emit(chat.Event{Type: chat.Model, Model: s.opts.Model})
+		}
+	}
+	c.reply <- callResult{r: r}
+}
+
+// prepare starts on a new process what has to be done before its first message:
+// choosing the model and the effort, and then asking for its state.
+func (s *Session) prepare() {
+	s.preparing, s.missing, s.failed = true, nil, nil
+	s.late = time.After(s.opts.prepare)
+	if s.opts.Model != "" {
+		s.step(command{Type: "get_available_models"})
+		return
+	}
+	s.prepareEffort()
+}
+
+func (s *Session) prepareEffort() {
+	if s.opts.Effort != "" && s.missing == nil {
+		s.step(command{Type: "set_thinking_level", Level: s.opts.Effort})
+		return
+	}
+	s.prepareState()
+}
+
+func (s *Session) prepareState() {
+	s.proc.stepID = ""
+	s.proc.state = s.write(command{Type: "get_state"})
+}
+
+// step writes a command of the preparation.
+func (s *Session) step(c command) {
+	s.proc.doing, s.proc.stepID = c.Type, s.write(c)
+}
+
+// preparation takes the response to a step before get_state.
+func (s *Session) preparation(r envelope) {
+	switch s.proc.doing {
+	case "get_available_models":
+		i := slices.IndexFunc(r.Data.Models, func(m piModel) bool { return m.Provider+"/"+m.ID == s.opts.Model })
+		switch {
+		case !r.Success:
+			s.noModel(r.Error)
+		case i < 0:
+			s.noModel("no está entre los configurados")
+		default:
+			m := r.Data.Models[i]
+			s.step(command{Type: "set_model", Provider: m.Provider, ModelID: m.ID})
+			return
+		}
+		s.prepareEffort()
+	case "set_model":
+		if !r.Success {
+			s.noModel(r.Error)
+		}
+		s.prepareEffort()
+	default: // set_thinking_level
+		s.prepareState()
+	}
+}
+
+func (s *Session) noModel(why string) {
+	s.missing = &chat.Problem{Trouble: trouble(why), Err: fmt.Errorf("%w %s: %s; elegí otro", ErrNoModel, s.opts.Model, why)}
+}
+
+// prepared lets go what waited for the process.
+func (s *Session) prepared() {
+	s.preparing, s.late = false, nil
+	var no *chat.Problem
+	if errors.As(s.missing, &no) {
+		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
+	}
+	for _, reply := range s.awaiting {
+		reply <- s.missing
+	}
+	held, waiting := s.held, s.waiting
+	s.awaiting, s.held, s.waiting = nil, nil, nil
+	for _, req := range held {
+		s.send(req)
+	}
+	for _, req := range waiting {
+		s.request(req)
+	}
+}
+
+// abandon fails what waits for the process: it will not answer it.
+func (s *Session) abandon(err error) {
+	if s.preparing {
+		s.preparing, s.late, s.failed = false, nil, err
+	}
+	for _, reply := range s.awaiting {
+		reply <- err
+	}
+	for _, req := range s.held {
+		req.reply <- err
+	}
+	for _, req := range s.waiting {
+		req.reply <- callResult{err: err}
+	}
+	s.awaiting, s.held, s.waiting = nil, nil, nil
+	for id, c := range s.calls {
+		delete(s.calls, id)
+		c.timer.Stop()
+		c.reply <- callResult{err: err}
+	}
+}
+
+// unready gives up on a process that did not get ready in time.
+func (s *Session) unready() {
+	if len(s.asked) > 0 { // Pi waits for the person
+		s.late = time.After(s.opts.prepare)
+		return
+	}
+	s.destroy()
+	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed},
+		&chat.Problem{Trouble: chat.TroubleCut, Err: fmt.Errorf("%w: no terminó de arrancar", ErrNoReply)})
+}
+
+// context reports what get_session_stats says of the context.
+func (s *Session) context(r envelope) {
+	use := &chat.ContextUse{}
+	if u := r.Data.ContextUsage; r.Success && u != nil {
+		use.Used = u.Tokens
+		if u.ContextWindow != nil && *u.ContextWindow > 0 {
+			use.Window = u.ContextWindow
+		}
+	}
+	s.emit(chat.Event{Type: chat.Context, Context: use})
+}

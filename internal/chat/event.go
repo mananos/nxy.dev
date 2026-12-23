@@ -26,6 +26,7 @@ const (
 	Model       Type = "model"
 	Effort      Type = "effort"
 	Session     Type = "session" // Session
+	Context     Type = "context" // Context
 )
 
 // Result is how a turn ended.
@@ -38,6 +39,30 @@ const (
 	Failed  Result = "failed"
 )
 
+// Trouble is the kind of a failure, whoever the provider.
+type Trouble string
+
+// The kinds of failure.
+const (
+	TroubleLimit   Trouble = "limit"    // of use: quota, rate or money
+	TroubleLogin   Trouble = "login"    // missing, wrong or expired credentials
+	TroubleServer  Trouble = "server"   // the provider failed
+	TroubleCut     Trouble = "cut"      // the connection or the engine was lost
+	TroubleTooLong Trouble = "too_long" // the conversation or the answer does not fit
+	TroubleOther   Trouble = "other"
+)
+
+// Problem is an error that knows its kind, to be found with errors.As.
+type Problem struct {
+	Trouble Trouble
+	Err     error
+}
+
+func (p *Problem) Error() string { return p.Err.Error() }
+
+// Unwrap gives the cause.
+func (p *Problem) Unwrap() error { return p.Err }
+
 // Event is one thing that happened in a conversation. Type says which of the
 // other fields are meaningful.
 type Event struct {
@@ -48,6 +73,7 @@ type Event struct {
 	Delta    string          `json:"delta,omitempty"`
 	Text     string          `json:"text,omitempty"`
 	Result   Result          `json:"result,omitempty"`
+	Trouble  Trouble         `json:"trouble,omitempty"` // of a failed turn or a rejected message
 	Tool     string          `json:"tool,omitempty"`
 	Input    json.RawMessage `json:"input,omitempty"`
 	Failed   bool            `json:"failed,omitempty"`
@@ -61,7 +87,23 @@ type Event struct {
 	Effort   string          `json:"effort,omitempty"`
 	// Session is what the engine goes on with this conversation by. It means
 	// nothing to anyone else.
-	Session string `json:"session,omitempty"`
+	Session string      `json:"session,omitempty"`
+	Context *ContextUse `json:"context,omitempty"`
+}
+
+// ContextUse is how full the conversation is, in tokens. A nil field is not
+// known, which is not the same as 0.
+type ContextUse struct {
+	Used   *int `json:"used,omitempty"`
+	Window *int `json:"window,omitempty"` // the most the model takes
+}
+
+// ModelInfo is a model the engine has configured.
+type ModelInfo struct {
+	Provider string `json:"provider"`
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	Window   *int   `json:"window,omitempty"` // nil if not known
 }
 
 // AskKind is the shape of the answer a question expects.
@@ -99,19 +141,28 @@ type Pending struct {
 	FollowUp []string `json:"follow_up,omitempty"`
 }
 
-// Spend is the tokens and money of one or more model calls.
+// Spend is the tokens and money of one or more model calls. A nil field was not
+// reported, which is not the same as 0.
 type Spend struct {
-	Input      int     `json:"input"`
-	Output     int     `json:"output"`
-	CacheRead  int     `json:"cache_read"`
-	CacheWrite int     `json:"cache_write"`
-	Cost       float64 `json:"cost"`
+	Input      *int     `json:"input,omitempty"`
+	Output     *int     `json:"output,omitempty"`
+	CacheRead  *int     `json:"cache_read,omitempty"`
+	CacheWrite *int     `json:"cache_write,omitempty"`
+	Cost       *float64 `json:"cost,omitempty"`
+	// Partial: it is a sum and some part did not report something, so what is
+	// there is at least that much.
+	Partial bool `json:"partial,omitempty"`
+	// Model is the one that was chosen and Responded the one that answered. A
+	// sum has neither.
+	Model     string `json:"model,omitempty"`
+	Responded string `json:"responded,omitempty"`
 }
 
 // Attempt is a retry the engine is waiting on.
 type Attempt struct {
-	Number  int    `json:"number"`
-	Max     int    `json:"max,omitempty"`
-	DelayMS int    `json:"delay_ms,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Number  int     `json:"number"`
+	Max     int     `json:"max,omitempty"`
+	DelayMS int     `json:"delay_ms,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	Trouble Trouble `json:"trouble,omitempty"`
 }
