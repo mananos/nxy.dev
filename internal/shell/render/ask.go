@@ -16,6 +16,7 @@ type AskView struct {
 	ID       string // of the question
 	Selected int    // option chosen and not sent yet, from 1; 0 for none
 	Reason   bool   // the reason of a no is being written
+	Message  bool   // a message is being written, which does not answer
 	Text     string // what is being written as the answer or the reason
 	Cursor   int    // byte of Text the cursor is before
 }
@@ -120,7 +121,11 @@ func askLines(v View) []line {
 			out = append(out, line{spans: []span{{fmt.Sprintf("%s%d. %s", lead, i+1, c), st}}, hang: 5})
 		}
 	}
-	return append(out, line{spans: []span{{"El número o ↑↓, y Enter. Esc frena.", dim}}, cut: true})
+	how := line{spans: []span{{"El número o ↑↓, y Enter. Esc frena.", dim}}, cut: true}
+	if v.Ask.Message {
+		how = text("Enter lo deja en cola; la pregunta sigue abierta. Esc frena.", attention)
+	}
+	return append(out, how)
 }
 
 // about says in one line what a permission is asked for.

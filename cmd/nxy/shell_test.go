@@ -201,6 +201,22 @@ func TestShellAsk(t *testing.T) {
 	w.expect("fin4:si")
 	turn("dos", "1\r")
 	w.expect("fin5:si")
+
+	// a message written with the permission open waits in the queue
+	turn("tres")
+	w.expect("comando")
+	time.Sleep(time.Second)
+	w.send("quiero 1 y 2 copias\r")
+	w.expect("en cola: quiero 1 y 2 copias")
+	w.send("1 momento\r")
+	w.expect("en cola: 1 momento")
+	if strings.Contains(w.s.Output(), "fin6") {
+		t.Fatalf("a message answered the permission:\n%s", w.s.Output())
+	}
+	w.send("1\r")
+	w.expect("fin6:si")
+	w.expect("eco:quiero 1 y 2 copias")
+	w.expect("eco:1 momento")
 	w.quit()
 }
 

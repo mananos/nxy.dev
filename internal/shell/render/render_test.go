@@ -526,6 +526,19 @@ func TestRenderAsk(t *testing.T) {
 	if strings.Contains(got, "borrador") {
 		t.Errorf("the box shows while the reason is written:\n%s", got)
 	}
+
+	// a message being written: it goes to the queue and nothing is marked
+	for _, ask := range []chat.Ask{
+		{Kind: chat.AskPermission, Title: "bash", Message: "x"},
+		{Kind: chat.AskConfirm, Title: "Seguro"},
+		{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}},
+	} {
+		got = draw(ask, AskView{Message: true})
+		mustContain(t, got, "Enter lo deja en cola", "la pregunta sigue abierta", "> borrador")
+		if strings.Contains(got, "→ ") || strings.Contains(got, "Elegida") || strings.Contains(got, "El número") {
+			t.Errorf("%s: it still looks like choosing:\n%s", ask.Kind, got)
+		}
+	}
 }
 
 func TestPainter(t *testing.T) {

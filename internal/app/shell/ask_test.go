@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -124,7 +125,9 @@ func TestShellAsk(t *testing.T) {
 		}
 		w.happen(chat.Event{Type: chat.TurnStarted}, secret("1"))
 		w.expect("archivo con claves")
-		w.type_("3\r")
+		w.type_("3\r") // there is no third option: it is a message
+		w.gets("3")
+		w.accept(nil)
 		w.noAnswer()
 		w.type_("1\r")
 		w.answers("1", chat.Answer{Confirmed: yes(true)})
@@ -174,6 +177,138 @@ func TestShellAsk(t *testing.T) {
 		w.noAnswer()
 		w.nothingSent()
 		w.expect("> versión 12")
+	})
+
+	options := func(n int) []string {
+		var out []string
+		for i := 1; i <= n; i++ {
+			out = append(out, fmt.Sprintf("o%d", i))
+		}
+		return out
+	}
+	choice := func(id string, n int) chat.Event {
+		return question(id, chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: options(n)})
+	}
+	paste := func(text string) string { return "\x1b[200~" + text + "\x1b[201~" }
+	queued := func(w *world, text string) {
+		w.t.Helper()
+		w.gets(text)
+		w.accept(nil)
+		w.noAnswer()
+	}
+
+	t.Run("a message with a question open does not answer it", func(t *testing.T) {
+		kinds := []struct {
+			name  string
+			event chat.Event
+			want  chat.Answer
+		}{
+			{"permission", permission("q", "bash", "rm -r x"), chat.Answer{Confirmed: yes(true)}},
+			{"select", choice("q", 3), chat.Answer{Value: "o1"}},
+			{"confirm", question("q", chat.Ask{Kind: chat.AskConfirm, Title: "Seguro"}), chat.Answer{Confirmed: yes(true)}},
+		}
+		for _, kind := range kinds {
+			for _, text := range []string{"quiero 1 y 2 archivos", "1 momento"} {
+				for _, oneByOne := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s %q one by one %v", kind.name, text, oneByOne), func(t *testing.T) {
+						w := start(t)
+						w.happen(chat.Event{Type: chat.TurnStarted}, kind.event)
+						if oneByOne {
+							for _, r := range text + "\r" {
+								w.type_(string(r))
+							}
+						} else {
+							w.type_(text + "\r")
+						}
+						queued(w, text)
+						w.type_("1\r")
+						w.answers("q", kind.want)
+					})
+				}
+			}
+		}
+	})
+
+	t.Run("a paste goes to the box, even a number", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
+		w.type_(paste("1"))
+		w.type_("\r")
+		queued(w, "1")
+		w.type_("2" + paste("uno\ndos") + "\r")
+		queued(w, "2uno\ndos")
+		w.type_("2\r")
+		w.answers("q", chat.Answer{Value: "o2"})
+	})
+
+	t.Run("text after moving with the arrows undoes the choice", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
+		w.type_("\x1b[B\x1b[Bhola\r")
+		queued(w, "hola")
+		w.type_("\r") // nothing is chosen any more
+		w.noAnswer()
+		w.type_("3\r")
+		w.answers("q", chat.Answer{Value: "o3"})
+	})
+
+	t.Run("a number of two digits", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
+		w.type_("12\r")
+		queued(w, "12")
+		w.happen(chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Cancelled: true}}, choice("r", 12))
+		w.type_("12\r")
+		w.answers("r", chat.Answer{Value: "o12"})
+		w.happen(choice("s", 12))
+		w.type_("12\x7f\r")
+		w.answers("s", chat.Answer{Value: "o1"})
+	})
+
+	t.Run("erasing what was written goes back to choosing", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
+		w.type_("2\x7f\r") // the number erased chooses nothing
+		w.noAnswer()
+		w.type_("1x\x7f\x7f2\r")
+		w.answers("q", chat.Answer{Value: "o2"})
+		w.nothingSent()
+	})
+
+	t.Run("a draft from before does not stop choosing", func(t *testing.T) {
+		w := start(t)
+		w.type_("borrador ")
+		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
+		w.type_("x\x7f2\r")
+		w.answers("q", chat.Answer{Value: "o2"})
+		w.happen(choice("r", 3))
+		w.type_("1 sí\r")
+		queued(w, "borrador 1 sí")
+		w.type_("3\r")
+		w.answers("r", chat.Answer{Value: "o3"})
+	})
+
+	t.Run("what was typed during the wait is a message too", func(t *testing.T) {
+		w := startGuarded(t, 300*time.Millisecond)
+		w.happen(chat.Event{Type: chat.TurnStarted}, permission("p", "bash", "peligro"))
+		w.expect("peligro")
+		w.type_("hola ")
+		time.Sleep(400 * time.Millisecond)
+		w.type_("1\r")
+		queued(w, "hola 1")
+		w.type_("1\r")
+		w.answers("p", chat.Answer{Confirmed: yes(true)})
+	})
+
+	t.Run("a command written there does not eat what follows", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, choice("q", 3))
+		w.type_("/modelo\r")
+		w.type_("hola\r")
+		queued(w, "hola")
+		w.type_("1\r")
+		w.answers("q", chat.Answer{Value: "o1"})
+		w.expect("Elegí el modelo")
 	})
 
 	t.Run("esc stops the turn", func(t *testing.T) {

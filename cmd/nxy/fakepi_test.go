@@ -147,6 +147,15 @@ func fakeShellPi() {
 			say(map[string]any{"type": "tool_execution_end", "toolCallId": "t", "toolName": "bash",
 				"result": map[string]any{"content": "salida"}, "isError": !verdict.Allow})
 			answer(fmt.Sprintf("fin%d:%s", asked, said))
+			// what was queued meanwhile is delivered now, one at a time
+			running = false
+			for len(queued) > 0 {
+				text := queued[0]
+				queued = queued[1:]
+				queue(queued)
+				user(text)
+				answer("eco:" + text)
+			}
 			say(map[string]any{"type": "agent_settled", "aborted": false})
 		case "get_commands":
 			respond(c.ID, map[string]any{"commands": []any{map[string]string{"name": "nxy-permisos", "source": "extension"}}})
@@ -207,6 +216,7 @@ func fakeShellPi() {
 					call, _ := json.Marshal(map[string]any{"id": "t", "tool": "bash", "input": map[string]string{"command": command}})
 					say(map[string]any{"type": "extension_ui_request", "id": fmt.Sprintf("q%d", asked), "method": "input",
 						"title": "nxy:permiso", "placeholder": string(call)})
+					running = true // messages wait for the answer
 					continue
 				}
 				if c.Message == "pregunta" {

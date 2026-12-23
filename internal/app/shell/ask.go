@@ -19,9 +19,23 @@ type asking struct {
 	id       string
 	q        chat.Ask
 	since    time.Time
-	selected int // from 1; 0 for none
+	selected int    // from 1; 0 for none
+	typed    string // the number typed to choose it
+	message  bool   // a message is being written instead of an answer
+	draft    string // what the box of messages held before it
 	reason   bool
 	box      input.Box // of what is written as the answer
+}
+
+// wrote follows the box of messages while the question is open: once it changes
+// there is a message being written, until it is sent or erased.
+func (a *asking) wrote(before, now string) {
+	if !a.message && now != before {
+		a.message, a.draft = true, before
+	}
+	if a.message && (now == "" || now == a.draft) {
+		a.message = false
+	}
 }
 
 // writing reports whether the answer is typed rather than chosen.
@@ -72,24 +86,57 @@ func (s *shell) answerKey(k input.Key) bool {
 		s.writeKey(k)
 		return true
 	}
+	if a.message {
+		return false
+	}
 	n := len(render.Choices(a.q))
 	switch k.Kind {
 	case input.Up:
+		a.typed = ""
 		if a.selected == 0 {
 			a.selected = n
 		} else {
 			a.selected = max(a.selected-1, 1)
 		}
 	case input.Down:
+		a.typed = ""
 		a.selected = min(a.selected+1, n)
 	case input.Rune:
-		if i, err := strconv.Atoi(k.Text); err == nil && i >= 1 && i <= n {
-			a.selected = i
+		typed := a.typed + k.Text
+		if i, err := strconv.Atoi(typed); err == nil && i >= 1 && i <= n && strconv.Itoa(i) == typed {
+			a.selected, a.typed = i, typed
+			break
 		}
+		s.compose()
+		return false
+	case input.Paste, input.NewLine:
+		s.compose()
+		return false
+	case input.Backspace, input.WordBackspace, input.KillToStart:
+		if a.typed == "" {
+			break
+		}
+		if k.Kind == input.Backspace {
+			a.typed = a.typed[:len(a.typed)-1]
+		} else {
+			a.typed = ""
+		}
+		a.selected, _ = strconv.Atoi(a.typed) // nothing left chooses nothing
 	case input.Enter:
 		s.choose()
 	}
 	return true
+}
+
+// compose turns what was typed to choose into the start of a message: nothing
+// stays chosen, and the box gets all of it.
+func (s *shell) compose() {
+	a := s.ask
+	a.message, a.draft = true, s.box.Text()
+	if a.typed != "" {
+		s.box.Handle(input.Key{Kind: input.Paste, Text: a.typed})
+	}
+	a.selected, a.typed = 0, ""
 }
 
 // choose sends the option selected, if there is one.
@@ -163,7 +210,7 @@ func (s *shell) askView() *render.AskView {
 		return nil
 	}
 	return &render.AskView{
-		ID: a.id, Selected: a.selected, Reason: a.reason,
+		ID: a.id, Selected: a.selected, Reason: a.reason, Message: a.message && !a.writing(),
 		Text: a.box.Text(), Cursor: a.box.Cursor(),
 	}
 }

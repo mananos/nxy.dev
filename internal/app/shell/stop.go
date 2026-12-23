@@ -32,10 +32,16 @@ func (s *shell) press(keys []input.Key) bool {
 			s.nextQuestion() // the stop cancels them: none takes keys now
 			continue
 		}
-		if s.answerKey(k) || s.menuKey(k) {
+		// with a question open the list is hidden, and takes no key
+		if s.answerKey(k) || s.ask == nil && s.menuKey(k) {
 			continue
 		}
-		if text, ok := s.box.Handle(k); ok {
+		before := s.box.Text()
+		text, ok := s.box.Handle(k)
+		if s.ask != nil {
+			s.ask.wrote(before, s.box.Text())
+		}
+		if ok {
 			s.submit(text)
 			if s.quitting {
 				return true
