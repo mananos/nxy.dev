@@ -1,6 +1,7 @@
 // Only for the tests: a provider without an account that calls no model. A
 // message "<tool> <json>" asks for that tool, and the result of a tool, or the
-// reason it was blocked, is said back.
+// reason it was blocked, is said back; "carpeta" says the folder of Claude that
+// is set. It is registered also under the name of the bridge.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -29,8 +30,11 @@ function stream(model: any, context: any) {
 	queueMicrotask(() => {
 		const last = context.messages.filter((m: any) => m.role !== "system").at(-1);
 		events.push({ type: "start", partial: output });
-		if (last.role === "toolResult") {
-			const text = "resultado: " + textOf(last.content);
+		const folder = textOf(last.content) === "carpeta";
+		if (last.role === "toolResult" || folder) {
+			const text = folder
+				? `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`
+				: "resultado: " + textOf(last.content);
 			output.content.push({ type: "text", text });
 			events.push({ type: "text_start", contentIndex: 0, partial: output });
 			events.push({ type: "text_delta", contentIndex: 0, delta: text, partial: output });
@@ -57,7 +61,7 @@ function stream(model: any, context: any) {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.registerProvider("prueba", {
+	for (const name of ["prueba", "claude-bridge"]) pi.registerProvider(name, {
 		baseUrl: "http://127.0.0.1:9",
 		apiKey: "sin-cuenta",
 		api: "prueba-api",

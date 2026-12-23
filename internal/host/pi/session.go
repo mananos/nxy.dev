@@ -469,7 +469,7 @@ func (s *Session) receive(in incoming, closing bool) {
 		default:
 			ended := false
 			for _, e := range p.tr.translate(in.line) {
-				if s.preparing && e.Type == chat.Effort {
+				if e.Type == chat.Effort && (s.preparing || s.replacingMissing()) {
 					continue // of a step: get_state says where it ends
 				}
 				ended = ended || e.Type == chat.TurnEnded || e.Type == chat.Compacted

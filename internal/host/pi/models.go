@@ -167,6 +167,21 @@ func (s *Session) answered(c *call, r envelope) {
 	c.reply <- callResult{r: r}
 }
 
+// replacingMissing says that the model that was missing is being changed for
+// another: the level Pi tells then is of that model, and must not take the place
+// of the one asked for, which is set after it.
+func (s *Session) replacingMissing() bool {
+	if s.missing == nil {
+		return false
+	}
+	for _, c := range s.calls {
+		if c.cmd.Type == "set_model" {
+			return true
+		}
+	}
+	return false
+}
+
 // prepare starts on a new process what has to be done before its first message:
 // seeing that it asks for permission, choosing the model and the effort, and
 // then asking for its state.

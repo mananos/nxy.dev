@@ -102,10 +102,11 @@ var fakeModels = []struct {
 	Name          string `json:"name"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	levels        []string
+	own           string // the level the model brings
 }{
-	{"anthropic", "opus", "Opus", 200000, []string{"off", "low", "high"}},
-	{"anthropic", "sonnet", "Sonnet", 200000, []string{"off", "low", "high"}},
-	{"otro", "casa/chico", "Chico", 0, []string{"off"}},
+	{"anthropic", "opus", "Opus", 200000, []string{"off", "low", "high"}, "high"},
+	{"anthropic", "sonnet", "Sonnet", 200000, []string{"off", "low", "high"}, "off"},
+	{"otro", "casa/chico", "Chico", 0, []string{"off"}, "off"},
 }
 
 func fakePi() {
@@ -189,6 +190,11 @@ func fakePi() {
 			if !found {
 				say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"Model not found"}`)
 				continue
+			}
+			// as Pi: the level of the model, told before the response
+			if own := models[chosen].own; own != level {
+				level = own
+				say(`{"type":"thinking_level_changed","level":"` + level + `"}`)
 			}
 			respond(c.ID, models[chosen])
 			continue

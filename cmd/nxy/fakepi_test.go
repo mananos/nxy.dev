@@ -118,12 +118,13 @@ func fakeShellPi() {
 		{"provider": "otro", "id": "dos", "name": "Dos", "contextWindow": 1000},
 	}
 	model := models[0]
+	level := "off"
 	queued := []string{}
 	running := false
 	asked := 0
 	in := json.NewDecoder(os.Stdin)
 	for {
-		var c struct{ ID, Type, Message, Value, ModelID string }
+		var c struct{ ID, Type, Message, Value, ModelID, Level string }
 		if in.Decode(&c) != nil {
 			return
 		}
@@ -150,7 +151,7 @@ func fakeShellPi() {
 		case "get_commands":
 			respond(c.ID, map[string]any{"commands": []any{map[string]string{"name": "nxy-permisos", "source": "extension"}}})
 		case "get_state":
-			respond(c.ID, map[string]any{"model": model, "thinkingLevel": "off", "sessionFile": os.Args[1] + ".jsonl"})
+			respond(c.ID, map[string]any{"model": model, "thinkingLevel": level, "sessionFile": os.Args[1] + ".jsonl"})
 		case "get_available_models":
 			respond(c.ID, map[string]any{"models": models})
 		case "set_model":
@@ -158,6 +159,17 @@ func fakeShellPi() {
 				if m["id"] == c.ModelID {
 					model = m
 				}
+			}
+			// every model brings its own level, told before the response
+			if level != "high" {
+				level = "high"
+				say(map[string]any{"type": "thinking_level_changed", "level": level})
+			}
+			respond(c.ID, nil)
+		case "set_thinking_level":
+			if c.Level != level {
+				level = c.Level
+				say(map[string]any{"type": "thinking_level_changed", "level": level})
 			}
 			respond(c.ID, nil)
 		case "clear_queue":

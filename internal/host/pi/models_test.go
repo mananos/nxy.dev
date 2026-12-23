@@ -133,6 +133,40 @@ func TestModels(t *testing.T) {
 		}
 	})
 
+	t.Run("the effort asked for survives choosing another model", func(t *testing.T) {
+		c := open(t, Options{Model: "lejos/nada", Effort: "low"})
+		if err := c.s.Ready(); !errors.Is(err, ErrNoModel) {
+			t.Fatalf("Ready = %v", err)
+		}
+		if err := c.s.SetModel("anthropic", "sonnet"); err != nil { // it brings "off"
+			t.Fatal(err)
+		}
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		if c.chat.Effort != "low" {
+			t.Errorf("effort = %q: %+v", c.chat.Effort, c.events)
+		}
+		for _, e := range c.events {
+			if e.Type == chat.Effort && e.Effort != "low" {
+				t.Errorf("the level of the model was told: %+v", e)
+			}
+		}
+		// and on the process that follows
+		c.send("caete")
+		c.until(ofType(chat.TurnEnded))
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		var levels []string
+		for _, command := range c.sent() {
+			if level, ok := strings.CutPrefix(command, "set_thinking_level "); ok {
+				levels = append(levels, level)
+			}
+		}
+		if !reflect.DeepEqual(levels, []string{"low", "low"}) || c.chat.Effort != "low" {
+			t.Errorf("levels = %q, effort = %q", levels, c.chat.Effort)
+		}
+	})
+
 	t.Run("stopping while it prepares lets the message go", func(t *testing.T) {
 		c := open(t, Options{Env: mute})
 		sent := make(chan error, 1)

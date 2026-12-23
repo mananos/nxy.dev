@@ -223,6 +223,20 @@ func TestShellModelFlag(t *testing.T) {
 		w.expect("eco:hola")
 		w.quit()
 	})
+
+	t.Run("the effort asked for stays on the one chosen", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open("--model", "falso/ninguno", "--effort", "low")
+		w.expect("→ uno")
+		w.send("\r") // it brings its own level
+		w.send("hola\r")
+		w.expect("eco:hola")
+		w.expect("effort low")
+		if strings.Contains(w.s.Output(), "effort high") {
+			t.Fatalf("the level of the model took over: %q", w.s.Output())
+		}
+		w.quit()
+	})
 }
 
 func TestShell(t *testing.T) {
