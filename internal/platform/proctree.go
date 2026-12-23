@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-// TreeSpec describes a process run by RunTree.
+// TreeSpec describes a process run by RunTree or StartTree. StartTree ignores
+// Stdin and Keep: it hands out the pipes instead.
 type TreeSpec struct {
 	Dir   string
 	Argv  []string
@@ -48,7 +49,7 @@ func RunTree(ctx context.Context, spec TreeSpec) (TreeResult, error) {
 	if err := c.Start(); err != nil {
 		return TreeResult{Exit: -1}, err
 	}
-	tree, err := treeAttach(c)
+	tree, err := treeAttach(c, "")
 	if err != nil {
 		_ = c.Process.Kill()
 		_ = c.Wait()

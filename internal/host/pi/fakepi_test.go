@@ -1,0 +1,266 @@
+package pi
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// With fakeVar set the test binary is a fake Pi: it speaks RPC on its pipes and
+// what it does is chosen by the text of each message. fakeLogVar names the file
+// where it records its arguments and the commands it receives.
+const (
+	fakeVar    = "NXY_FAKE_PI"
+	fakeLogVar = "NXY_FAKE_PI_LOG"
+)
+
+func TestMain(m *testing.M) {
+	switch os.Getenv(fakeVar) {
+	case "":
+	case "sleep": // the grandchild of the fake
+		time.Sleep(5 * time.Minute)
+		return
+	default:
+		fakePi()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// fakeEntry is one line of the log of the fake.
+type fakeEntry struct {
+	Argv          []string `json:"argv,omitempty"`
+	Type          string   `json:"type,omitempty"`
+	Message       string   `json:"message,omitempty"`
+	StreamingMode string   `json:"streamingBehavior,omitempty"`
+	ID            string   `json:"id,omitempty"`
+	// of an extension_ui_response
+	Value     *string `json:"value,omitempty"`
+	Confirmed *bool   `json:"confirmed,omitempty"`
+	Cancelled bool    `json:"cancelled,omitempty"`
+}
+
+func fakeLog(e fakeEntry) {
+	f, err := os.OpenFile(os.Getenv(fakeLogVar), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	_ = json.NewEncoder(f).Encode(e)
+}
+
+func say(records ...string) {
+	for _, r := range records {
+		fmt.Println(r)
+	}
+}
+
+func respond(id string, data any) {
+	b, _ := json.Marshal(map[string]any{"type": "response", "id": id, "success": true, "data": data})
+	say(string(b))
+}
+
+func disposition(id, d string) { respond(id, map[string]string{"disposition": d}) }
+
+func userMessage(text string) string {
+	quoted, _ := json.Marshal(text)
+	return `{"type":"message_start","message":{"role":"user","content":` + string(quoted) + `}}`
+}
+
+func fakePi() {
+	fakeLog(fakeEntry{Argv: os.Args[1:]})
+	sessionFile := "/sesiones/uno.jsonl"
+	for i, a := range os.Args {
+		if a == "--session" && i+1 < len(os.Args) {
+			sessionFile = os.Args[i+1]
+		}
+	}
+	running := false
+	// stopping is the scenario of the turn that waits to be stopped, and
+	// prompt the id of its message.
+	stopping, prompt := "", ""
+	unanswered := 0 // questions of a turn that settles once all are answered
+	// The limit of a scanner is far above what the tests send.
+	in := json.NewDecoder(os.Stdin)
+	for {
+		var c fakeEntry
+		if in.Decode(&c) != nil {
+			return // stdin closed
+		}
+		fakeLog(c)
+		if c.Type == "get_state" {
+			respond(c.ID, map[string]any{
+				"model":         map[string]string{"provider": "anthropic", "id": "opus"},
+				"thinkingLevel": "high",
+				"sessionFile":   sessionFile,
+			})
+			continue
+		}
+		if c.Type == "clear_queue" || c.Type == "abort" {
+			stopping = fakeStop(stopping, prompt, c)
+			continue
+		}
+		if c.Type == "extension_ui_response" {
+			if unanswered > 0 {
+				if unanswered--; unanswered == 0 {
+					say(settled)
+				}
+			}
+			continue
+		}
+		if running { // a message during a turn is queued and then delivered
+			quoted, _ := json.Marshal(c.Message)
+			disposition(c.ID, "queued")
+			say(`{"type":"queue_update","steering":[`+string(quoted)+`],"followUp":[]}`,
+				`{"type":"queue_update","steering":[],"followUp":[]}`,
+				userMessage(c.Message), message, delta("visto"), settled)
+			running = false
+			continue
+		}
+		switch text := c.Message; {
+		case text == "cuatro":
+			disposition(c.ID, "started")
+			say(start,
+				`{"type":"extension_ui_request","id":"s1","method":"select","title":"¿Cuál?","options":["a","b"],"timeout":60000}`,
+				`{"type":"extension_ui_request","id":"c1","method":"confirm","title":"¿Seguro?","message":"se borra"}`,
+				`{"type":"extension_ui_request","id":"i1","method":"input","title":"Nombre","placeholder":"uno"}`,
+				`{"type":"extension_ui_request","id":"e1","method":"editor","title":"Texto","prefill":"antes\ndespués"}`)
+			unanswered = 4
+		case text == "vence":
+			disposition(c.ID, "started")
+			say(start, `{"type":"extension_ui_request","id":"t1","method":"input","title":"Ya","timeout":200}`)
+			stopping = "obediente"
+		case text == "espera respuesta":
+			disposition(c.ID, "started")
+			say(start, `{"type":"extension_ui_request","id":"w1","method":"confirm","title":"¿Seguimos?"}`)
+			stopping = "obediente"
+		case text == "/preguntar": // asks without a turn
+			say(`{"type":"extension_ui_request","id":"f1","method":"select","title":"¿Cuál?","options":["a"]}`)
+			disposition(c.ID, "handled")
+		case text == "avisos":
+			disposition(c.ID, "started")
+			say(start,
+				`{"type":"extension_ui_request","id":"n1","method":"notify","message":"falló","notifyType":"error"}`,
+				`{"type":"extension_ui_request","id":"n2","method":"setStatus","statusKey":"k","statusText":"no se ve"}`,
+				`{"type":"extension_ui_request","id":"n3","method":"notify","message":"listo"}`,
+				settled)
+		case strings.HasPrefix(text, "/"):
+			disposition(c.ID, "handled")
+		case text == "rechazado":
+			say(`{"type":"response","id":"` + c.ID + `","success":false,"error":"no hay modelo"}`)
+		case text == "herramienta":
+			disposition(c.ID, "started")
+			say(start, userMessage(text),
+				`{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"ls"}}`,
+				`{"type":"tool_execution_update","toolCallId":"c1","partialResult":{"content":"a.go\n"}}`,
+				`{"type":"tool_execution_end","toolCallId":"c1","result":{"content":"a.go\nb.go\n"},"isError":false}`,
+				settled)
+		case text == "largo":
+			// agent_start comes before the response: either opens the turn
+			say(start, userMessage(text), message, delta("trabajando"))
+			disposition(c.ID, "started")
+			running = true
+		case text == "compactando":
+			disposition(c.ID, "started")
+			say(start, userMessage(text), `{"type":"compaction_start","reason":"threshold"}`)
+			running = true
+		case text == "compacta antes": // answers long after the compaction began
+			say(`{"type":"compaction_start","reason":"threshold"}`)
+			time.Sleep(2500 * time.Millisecond)
+			say(`{"type":"compaction_end","reason":"threshold"}`)
+			disposition(c.ID, "started")
+			say(start, userMessage(text), settled)
+		case text == "caete":
+			disposition(c.ID, "started")
+			say(start, userMessage(text), message, delta("a medias"))
+			fmt.Fprintln(os.Stderr, "se rompió todo")
+			os.Exit(2)
+		case text == "morite": // dies before answering
+			fmt.Fprintln(os.Stderr, "sin credenciales")
+			os.Exit(3)
+		case text == "muchos":
+			disposition(c.ID, "started")
+			say(start, message)
+			for range 5000 {
+				say(delta("x"))
+			}
+			say(settled)
+			fakeLog(fakeEntry{Type: "wrote_all"})
+		case text == "mudo":
+		case text == "tardío": // starts once it was told to abort
+			stopping, prompt = text, c.ID
+		case text == "obediente", text == "sin asentarse", text == "se va", text == "colgado":
+			disposition(c.ID, "started")
+			say(start, userMessage(text))
+			if text == "colgado" {
+				grandchild()
+			}
+			say(`{"type":"queue_update","steering":["pendiente"],"followUp":[]}`)
+			if text == "colgado" { // reads nothing any more
+				_, _ = io.ReadFull(blocked{}, make([]byte, 1))
+			}
+			stopping = text
+		case text == "pregunta": // asks and answers the prompt much later
+			say(`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"¿Seguimos?"}`)
+			pause()
+			disposition(c.ID, "handled")
+		case text == "sordo": // stops reading its stdin
+			disposition(c.ID, "handled")
+			_, _ = io.ReadFull(blocked{}, make([]byte, 1))
+		default:
+			disposition(c.ID, "started")
+			say(start, userMessage(text), message, delta("ho"), delta("la"),
+				`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"hola"}],"stopReason":"stop"}}`,
+				settled)
+		}
+	}
+}
+
+// fakeStop answers the two commands of a stop as the scenario says, and returns
+// the scenario that goes on.
+func fakeStop(scenario, prompt string, c fakeEntry) string {
+	const aborted = `{"type":"agent_settled","aborted":true}`
+	queue := map[string][]string{"steering": {"pendiente"}, "followUp": {}}
+	switch {
+	case scenario == "se va": // leaves without answering
+		if c.Type == "abort" {
+			os.Exit(1)
+		}
+	case c.Type == "clear_queue":
+		if scenario == "tardío" {
+			queue["steering"] = []string{}
+		}
+		say(`{"type":"queue_update","steering":[],"followUp":[]}`)
+		respond(c.ID, queue)
+	case scenario == "obediente":
+		say(aborted)
+		respond(c.ID, nil)
+		return ""
+	case scenario == "tardío": // idle for this abort; the turn starts after it
+		respond(c.ID, nil)
+		disposition(prompt, "started")
+		say(start)
+		return "obediente"
+	default:
+		respond(c.ID, nil)
+	}
+	return scenario
+}
+
+// grandchild starts a process that holds the stdout of the fake.
+func grandchild() {
+	gc := exec.Command(os.Args[0])
+	gc.Env = append(os.Environ(), fakeVar+"=sleep")
+	gc.Stdout = os.Stdout
+	ownGroup(gc)
+	if err := gc.Start(); err != nil {
+		panic(err)
+	}
+	fakeLog(fakeEntry{Type: "nieto", ID: strconv.Itoa(gc.Process.Pid)})
+}

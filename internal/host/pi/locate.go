@@ -1,0 +1,111 @@
+package pi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/mananos/nxy.dev/v2/internal/version"
+)
+
+// MinVersion is the oldest Pi whose protocol was read and tried.
+const MinVersion = "1.10.0"
+
+// The ways Locate fails, to be told apart with errors.Is.
+var (
+	ErrNoPi   = errors.New("no encontré Pi")
+	ErrNoNode = errors.New("no encontré node, que Pi necesita para correr")
+	ErrOldPi  = errors.New("la versión de Pi es vieja")
+)
+
+// lookPath is swapped by the tests.
+var lookPath = exec.LookPath
+
+// Install is a Pi ready to be launched.
+type Install struct {
+	Node    string
+	CLI     string // dist/bundle/cli.js
+	Version string
+}
+
+// Argv runs Pi with node directly: the npm shims would put a shell in between.
+func (i Install) Argv() []string { return []string{i.Node, i.CLI} }
+
+// Locate finds Pi through NXY_PI (its cli.js or its pi executable) or else the
+// pi of the PATH, and checks its version and that node is there.
+func Locate() (Install, error) {
+	cli, err := findCLI(os.Getenv("NXY_PI"))
+	if err != nil {
+		return Install{}, err
+	}
+	v, err := packageVersion(cli)
+	if err != nil {
+		return Install{}, err
+	}
+	if version.Compare(v, MinVersion) < 0 {
+		return Install{}, fmt.Errorf("%w: tenés %s y hace falta %s o mayor", ErrOldPi, v, MinVersion)
+	}
+	node, err := lookPath("node")
+	if err != nil {
+		return Install{}, fmt.Errorf("%w: %v", ErrNoNode, err)
+	}
+	return Install{Node: node, CLI: cli, Version: v}, nil
+}
+
+// findCLI goes from NXY_PI, or "pi" when it is empty, to Pi's cli.js.
+func findCLI(override string) (string, error) {
+	from := override
+	if from == "" {
+		from = "pi"
+	}
+	if !isJS(from) {
+		p, err := lookPath(from)
+		if err != nil {
+			return "", fmt.Errorf("%w (instalalo o apuntá NXY_PI a su cli.js): %v", ErrNoPi, err)
+		}
+		from = p
+	}
+	abs, err := filepath.Abs(from)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrNoPi, err)
+	}
+	// Unix: npm links pi to cli.js itself
+	cli, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrNoPi, err)
+	}
+	if isJS(cli) {
+		return cli, nil
+	}
+	// Windows: npm leaves a shim next to its node_modules
+	cli = filepath.Join(filepath.Dir(abs), "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js")
+	if _, err := os.Stat(cli); err != nil {
+		return "", fmt.Errorf("%w: %s no lleva a su cli.js (apuntá NXY_PI a él): %v", ErrNoPi, abs, err)
+	}
+	return cli, nil
+}
+
+func isJS(path string) bool { return strings.EqualFold(filepath.Ext(path), ".js") }
+
+// packageVersion reads the package.json two folders above dist/bundle.
+func packageVersion(cli string) (string, error) {
+	path := filepath.Join(filepath.Dir(cli), "..", "..", "package.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("%w: no pude leer su package.json: %v", ErrNoPi, err)
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return "", fmt.Errorf("%w: no pude leer %s: %v", ErrNoPi, path, err)
+	}
+	if pkg.Version == "" {
+		return "", fmt.Errorf("%w: %s no dice la versión", ErrNoPi, path)
+	}
+	return pkg.Version, nil
+}

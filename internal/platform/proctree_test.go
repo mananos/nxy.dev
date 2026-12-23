@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -11,11 +13,20 @@ import (
 	"time"
 )
 
-// The test binary re-executes itself in three roles: "parent" starts a grandchild
-// and writes its pid to a file, "sleep" is the grandchild, and "runtree" calls
-// RunTree on a parent (a stand-in for nxy being killed hard).
+// The test binary re-executes itself in roles: "parent" starts a grandchild and
+// writes its pid to a file, "sleep" is the grandchild, "runtree" calls RunTree on
+// a parent and "starttree" calls StartTree on an "echo" (both stand-ins for nxy
+// being killed hard), and "echo" is a process to converse with.
 func TestMain(m *testing.M) {
 	switch os.Getenv("NXY_PT_ROLE") {
+	case "echo":
+		echoRole()
+	case "starttree":
+		if _, err := StartTree(TreeSpec{Argv: []string{os.Args[0]}, Env: []string{"NXY_PT_ROLE=echo"}}); err != nil {
+			os.Exit(2)
+		}
+		time.Sleep(5 * time.Minute)
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(5 * time.Minute)
 		os.Exit(0)
@@ -39,6 +50,52 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// echoRole starts a grandchild that holds stdout and stderr open, then answers
+// stdin line by line until it closes.
+func echoRole() {
+	gc := exec.Command(os.Args[0])
+	gc.Env = append(os.Environ(), "NXY_PT_ROLE=sleep")
+	gc.Stdout, gc.Stderr = os.Stdout, os.Stderr
+	if os.Getenv("NXY_PT_GROUP") == "1" {
+		ownGroup(gc)
+	}
+	if err := gc.Start(); err != nil {
+		os.Exit(2)
+	}
+	_ = os.WriteFile(os.Getenv("NXY_PT_FILE"), []byte(strconv.Itoa(gc.Process.Pid)), 0o644)
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		switch line := in.Text(); line {
+		case "exit":
+			fmt.Println("bye")
+			fmt.Fprint(os.Stderr, strings.Repeat("x", 10000)+"last words")
+			os.Exit(3)
+		case "flood":
+			for {
+				fmt.Println(strings.Repeat("y", 1024))
+			}
+		case "pid":
+			fmt.Println(os.Getpid())
+		case "marks":
+			fmt.Println(strings.Join(treeMarks(), " "))
+		default:
+			fmt.Println("got " + line)
+		}
+	}
+	os.Exit(0)
+}
+
+// treeMarks is the StartTree marks in this process's environment.
+func treeMarks() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "NXY_TREE_") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 func readGrandchild(t *testing.T, file string) int {

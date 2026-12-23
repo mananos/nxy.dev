@@ -1,0 +1,241 @@
+package pi
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+)
+
+// record is the fields of Pi's events that are read, all types together.
+type record struct {
+	Type    string     `json:"type"`
+	Message *piMessage `json:"message"`
+	Update  struct {
+		Type         string `json:"type"`
+		ContentIndex int    `json:"contentIndex"`
+		Delta        string `json:"delta"`
+		Content      string `json:"content"`
+	} `json:"assistantMessageEvent"`
+
+	ToolCallID    string          `json:"toolCallId"`
+	ToolName      string          `json:"toolName"`
+	Args          json.RawMessage `json:"args"`
+	PartialResult *result         `json:"partialResult"`
+	Result        *result         `json:"result"` // of a tool or of a compaction
+	IsError       bool            `json:"isError"`
+
+	Steering []string `json:"steering"`
+	FollowUp []string `json:"followUp"`
+
+	Attempt      int    `json:"attempt"`
+	MaxAttempts  int    `json:"maxAttempts"`
+	DelayMS      int    `json:"delayMs"`
+	ErrorMessage string `json:"errorMessage"`
+
+	Level   string `json:"level"`
+	Aborted bool   `json:"aborted"`
+}
+
+type piMessage struct {
+	Role         string          `json:"role"`
+	Content      json.RawMessage `json:"content"` // a string or a list of blocks
+	Usage        *usage          `json:"usage"`
+	StopReason   string          `json:"stopReason"`
+	ErrorMessage string          `json:"errorMessage"`
+}
+
+type block struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	Thinking string `json:"thinking"`
+}
+
+type result struct {
+	Content json.RawMessage `json:"content"`
+	Summary string          `json:"summary"`
+	Usage   *usage          `json:"usage"`
+}
+
+type usage struct {
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	CacheRead  int `json:"cacheRead"`
+	CacheWrite int `json:"cacheWrite"`
+	Cost       struct {
+		Total float64 `json:"total"`
+	} `json:"cost"`
+}
+
+// translator turns the records of one Pi process into chat events. The zero
+// value is ready to use; it is not safe for concurrent use.
+type translator struct {
+	// messages counts the assistant messages: Pi starts contentIndex again in
+	// each one, so a block id needs both.
+	messages int
+	// stopReason and failure are those of the last assistant message.
+	stopReason, failure string
+}
+
+// translate returns the events of one record. What it does not know, or cannot
+// read, gives none.
+func (t *translator) translate(line []byte) []chat.Event {
+	var r record
+	if json.Unmarshal(line, &r) != nil {
+		return nil
+	}
+	switch r.Type {
+	case "agent_start":
+		return one(chat.Event{Type: chat.TurnStarted})
+	case "agent_settled":
+		return one(t.settled(r.Aborted))
+	case "message_start":
+		return t.started(r.Message)
+	case "message_update":
+		return t.update(r)
+	case "message_end":
+		return t.ended(r.Message)
+	case "tool_execution_start":
+		return one(chat.Event{Type: chat.ToolStarted, ID: r.ToolCallID, Tool: r.ToolName, Input: r.Args})
+	case "tool_execution_update":
+		return one(chat.Event{Type: chat.ToolOutput, ID: r.ToolCallID, Text: r.PartialResult.text()})
+	case "tool_execution_end":
+		return one(chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError})
+	case "queue_update":
+		return one(chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: r.Steering, FollowUp: r.FollowUp}})
+	case "auto_retry_start":
+		return one(chat.Event{Type: chat.Retry, Retry: &chat.Attempt{
+			Number: r.Attempt, Max: r.MaxAttempts, DelayMS: r.DelayMS, Error: r.ErrorMessage,
+		}})
+	case "auto_retry_end":
+		return one(chat.Event{Type: chat.Retry})
+	case "compaction_start":
+		return one(chat.Event{Type: chat.Compacting})
+	case "compaction_end":
+		return compacted(r)
+	case "thinking_level_changed":
+		return one(chat.Event{Type: chat.Effort, Effort: r.Level})
+	}
+	return nil
+}
+
+func one(e chat.Event) []chat.Event { return []chat.Event{e} }
+
+// started counts a new assistant message, or shows what the person said.
+func (t *translator) started(m *piMessage) []chat.Event {
+	switch {
+	case m == nil:
+	case m.Role == "assistant":
+		t.messages++
+	case m.Role == "user":
+		return one(chat.Event{Type: chat.User, Text: textOf(m.Content)})
+	}
+	return nil
+}
+
+func (t *translator) blockID(index int) string {
+	return fmt.Sprintf("%d.%d", t.messages, index)
+}
+
+// update is a piece of a block being written. Tool calls are not read here:
+// tool_execution_start brings them whole.
+func (t *translator) update(r record) []chat.Event {
+	u := r.Update
+	e := chat.Event{Type: chat.Text, ID: t.blockID(u.ContentIndex)}
+	if strings.HasPrefix(u.Type, "thinking_") {
+		e.Type = chat.Thinking
+	}
+	switch u.Type {
+	case "text_delta", "thinking_delta":
+		e.Delta = u.Delta
+	case "text_end", "thinking_end":
+		e.Text = u.Content
+	}
+	if e.Delta == "" && e.Text == "" {
+		return nil
+	}
+	return one(e)
+}
+
+// ended takes the finished message as the authority over its blocks and
+// reports what it spent. A tool result spends when the tool used a model.
+func (t *translator) ended(m *piMessage) []chat.Event {
+	if m == nil {
+		return nil
+	}
+	var out []chat.Event
+	if m.Role == "assistant" {
+		t.stopReason, t.failure = m.StopReason, m.ErrorMessage
+		for i, b := range blocks(m.Content) {
+			switch {
+			case b.Type == "text" && b.Text != "":
+				out = append(out, chat.Event{Type: chat.Text, ID: t.blockID(i), Text: b.Text})
+			case b.Type == "thinking" && b.Thinking != "":
+				out = append(out, chat.Event{Type: chat.Thinking, ID: t.blockID(i), Text: b.Thinking})
+			}
+		}
+	}
+	return append(out, spent(m.Usage)...)
+}
+
+func (t *translator) settled(aborted bool) chat.Event {
+	e := chat.Event{Type: chat.TurnEnded, Result: chat.Done}
+	switch {
+	case aborted:
+		e.Result = chat.Stopped
+	case t.stopReason == "error":
+		e.Result, e.Text = chat.Failed, t.failure
+	}
+	t.stopReason, t.failure = "", ""
+	return e
+}
+
+// compacted ends a compaction. Without a result it was aborted or failed.
+func compacted(r record) []chat.Event {
+	if r.Result == nil {
+		out := one(chat.Event{Type: chat.Compacted, Failed: true})
+		if r.ErrorMessage != "" {
+			out = append(out, warning("No se pudo compactar: "+r.ErrorMessage))
+		}
+		return out
+	}
+	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), spent(r.Result.Usage)...)
+}
+
+func spent(u *usage) []chat.Event {
+	if u == nil {
+		return nil
+	}
+	return one(chat.Event{Type: chat.Usage, Usage: &chat.Spend{
+		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: u.Cost.Total,
+	}})
+}
+
+func blocks(content json.RawMessage) []block {
+	var out []block
+	if json.Unmarshal(content, &out) != nil {
+		return nil
+	}
+	return out
+}
+
+// textOf joins the text of a content that is a string or a list of blocks.
+func textOf(content json.RawMessage) string {
+	var s string
+	if json.Unmarshal(content, &s) == nil {
+		return s
+	}
+	var out strings.Builder
+	for _, b := range blocks(content) {
+		out.WriteString(b.Text) // only text blocks have it
+	}
+	return out.String()
+}
+
+func (r *result) text() string {
+	if r == nil {
+		return ""
+	}
+	return textOf(r.Content)
+}

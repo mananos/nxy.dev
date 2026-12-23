@@ -1,0 +1,230 @@
+package chat
+
+import "encoding/json"
+
+// Kind is what an item of the conversation is.
+type Kind string
+
+// The kinds of item.
+const (
+	KindUser      Kind = "user"
+	KindText      Kind = "text"
+	KindThinking  Kind = "thinking"
+	KindTool      Kind = "tool"
+	KindQuestion  Kind = "question"
+	KindNotice    Kind = "notice"
+	KindCompacted Kind = "compacted"
+)
+
+// Item is one entry of the conversation, in the order it appeared.
+type Item struct {
+	Kind Kind   `json:"kind"`
+	ID   string `json:"id,omitempty"`
+	Text string `json:"text,omitempty"` // of a tool, its output
+	// Open: the block is still being written, the tool is running or the
+	// question waits for an answer.
+	Open      bool            `json:"open,omitempty"`
+	Tool      string          `json:"tool,omitempty"`
+	Input     json.RawMessage `json:"input,omitempty"`
+	Failed    bool            `json:"failed,omitempty"`
+	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
+	Level     string          `json:"level,omitempty"`
+	Question  *Ask            `json:"question,omitempty"`
+	Answer    *Answer         `json:"answer,omitempty"`
+}
+
+// Turn is the state of the current turn, or of the last one.
+type Turn struct {
+	Running bool   `json:"running"`
+	Result  Result `json:"result,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Start   int    `json:"start"` // first item of the turn
+}
+
+// Chat is the snapshot of a conversation. The zero value is an empty one.
+type Chat struct {
+	Items      []Item   `json:"items"`
+	Turn       Turn     `json:"turn"`
+	Queue      Pending  `json:"queue"`
+	Usage      Spend    `json:"usage"` // added up over the conversation
+	Model      string   `json:"model,omitempty"`
+	Effort     string   `json:"effort,omitempty"`
+	Retry      *Attempt `json:"retry,omitempty"`
+	Compacting bool     `json:"compacting,omitempty"`
+}
+
+// Apply adds an event to the snapshot and returns the index of the first item
+// it changed, or len(Items) if it changed none. Blocks and tools only exist
+// inside a turn: outside one their events are ignored.
+func (c *Chat) Apply(e Event) int {
+	switch e.Type {
+	case TurnStarted:
+		if !c.Turn.Running {
+			c.Turn = Turn{Running: true, Start: len(c.Items)}
+			c.Retry = nil
+		}
+	case TurnEnded:
+		return c.end(e)
+	case User:
+		return c.add(Item{Kind: KindUser, ID: e.ID, Text: e.Text})
+	case Text:
+		return c.write(KindText, e)
+	case Thinking:
+		return c.write(KindThinking, e)
+	case ToolStarted, ToolOutput, ToolEnded:
+		return c.tool(e)
+	case Question:
+		return c.ask(e)
+	case Answered:
+		return c.answer(e)
+	case Queue:
+		c.Queue = Pending{}
+		if e.Queue != nil {
+			c.Queue = *e.Queue
+		}
+	case Usage:
+		c.spend(e.Usage)
+	case Retry:
+		c.Retry = e.Retry
+	case Compacting:
+		c.Compacting = true
+	case Compacted:
+		c.Compacting = false
+		if e.Failed { // there is no summary to show
+			break
+		}
+		return c.add(Item{Kind: KindCompacted, Text: e.Text})
+	case Notice:
+		return c.add(Item{Kind: KindNotice, Text: e.Text, Level: e.Level})
+	case Model:
+		c.Model = e.Model
+	case Effort:
+		c.Effort = e.Effort
+	}
+	return len(c.Items)
+}
+
+func (c *Chat) add(it Item) int {
+	c.Items = append(c.Items, it)
+	return len(c.Items) - 1
+}
+
+// find returns the index of the item of that kind and id at from or later, or -1.
+func (c *Chat) find(kind Kind, id string, from int) int {
+	for i := len(c.Items) - 1; i >= from; i-- {
+		if c.Items[i].Kind == kind && c.Items[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// put replaces the text of an item or appends to it, and reports whether it changed.
+func (it *Item) put(e Event) bool {
+	old := it.Text
+	switch {
+	case e.Delta != "":
+		it.Text += e.Delta
+	case e.Text != "":
+		it.Text = e.Text
+	}
+	return it.Text != old
+}
+
+func (c *Chat) write(kind Kind, e Event) int {
+	if !c.Turn.Running {
+		return len(c.Items)
+	}
+	i := c.find(kind, e.ID, c.Turn.Start)
+	if i < 0 {
+		it := Item{Kind: kind, ID: e.ID, Open: true}
+		it.put(e)
+		return c.add(it)
+	}
+	if !c.Items[i].put(e) {
+		return len(c.Items)
+	}
+	return i
+}
+
+func (c *Chat) tool(e Event) int {
+	if !c.Turn.Running {
+		return len(c.Items)
+	}
+	i := c.find(KindTool, e.ID, c.Turn.Start)
+	if e.Type == ToolStarted {
+		if i >= 0 {
+			return len(c.Items)
+		}
+		return c.add(Item{Kind: KindTool, ID: e.ID, Tool: e.Tool, Input: e.Input, Open: true})
+	}
+	if i < 0 {
+		return len(c.Items)
+	}
+	it := &c.Items[i]
+	changed := it.put(e)
+	if e.Type == ToolEnded {
+		it.Open, it.Failed = false, e.Failed
+		changed = true
+	}
+	if !changed {
+		return len(c.Items)
+	}
+	return i
+}
+
+// pending returns the index of the unanswered question with that id, or -1.
+// Questions may come outside a turn, so the whole conversation is searched.
+func (c *Chat) pending(id string) int {
+	i := c.find(KindQuestion, id, 0)
+	if i >= 0 && !c.Items[i].Open {
+		return -1
+	}
+	return i
+}
+
+func (c *Chat) ask(e Event) int {
+	it := Item{Kind: KindQuestion, ID: e.ID, Question: e.Question, Open: true}
+	if i := c.pending(e.ID); i >= 0 {
+		c.Items[i] = it
+		return i
+	}
+	return c.add(it)
+}
+
+func (c *Chat) answer(e Event) int {
+	i := c.pending(e.ID)
+	if i < 0 {
+		return len(c.Items)
+	}
+	c.Items[i].Open, c.Items[i].Answer = false, e.Answer
+	return i
+}
+
+func (c *Chat) spend(s *Spend) {
+	if s == nil {
+		return
+	}
+	c.Usage.Input += s.Input
+	c.Usage.Output += s.Output
+	c.Usage.CacheRead += s.CacheRead
+	c.Usage.CacheWrite += s.CacheWrite
+	c.Usage.Cost += s.Cost
+}
+
+// end closes the turn: nothing stays open and no question stays pending.
+func (c *Chat) end(e Event) int {
+	c.Turn.Running, c.Turn.Result, c.Turn.Error = false, e.Result, e.Text
+	c.Retry, c.Compacting = nil, false
+	first := len(c.Items)
+	for i := range c.Items {
+		it := &c.Items[i]
+		if !it.Open {
+			continue
+		}
+		it.Open = false
+		it.Cancelled = it.Kind == KindTool || it.Kind == KindQuestion
+		first = min(first, i)
+	}
+	return first
+}

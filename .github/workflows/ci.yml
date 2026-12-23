@@ -23,6 +23,18 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # Pi asks for Node 22.19 or newer.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: install Pi
+        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.10.0
+      # No model nor account: the test only uses the RPC command bash.
+      - name: nothing a command of Pi started outlives its tree
+        timeout-minutes: 10
+        env:
+          NXY_PI_TREE: "1"
+        run: go test ./internal/host/pi/ -run TestPiTree -count=1 -v
       - name: build the binary into the versioned folder
         shell: bash
         run: |
