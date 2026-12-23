@@ -60,8 +60,9 @@ func treePrepare(c *exec.Cmd) {
 }
 
 // treeAttach puts the suspended child in a fresh job and resumes it. On error the
-// caller must kill the child: it is still suspended.
-func treeAttach(c *exec.Cmd) (*procTree, error) {
+// caller must kill the child: it is still suspended. The mark of the tree is not
+// needed: the job already holds every descendant.
+func treeAttach(c *exec.Cmd, _ string) (*procTree, error) {
 	job, _, err := procCreateJobObjectW.Call(0, 0)
 	if job == 0 {
 		return nil, fmt.Errorf("CreateJobObject: %w", err)

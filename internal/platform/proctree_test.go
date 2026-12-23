@@ -76,11 +76,26 @@ func echoRole() {
 			for {
 				fmt.Println(strings.Repeat("y", 1024))
 			}
+		case "pid":
+			fmt.Println(os.Getpid())
+		case "marks":
+			fmt.Println(strings.Join(treeMarks(), " "))
 		default:
 			fmt.Println("got " + line)
 		}
 	}
 	os.Exit(0)
+}
+
+// treeMarks is the StartTree marks in this process's environment.
+func treeMarks() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "NXY_TREE_") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 func readGrandchild(t *testing.T, file string) int {

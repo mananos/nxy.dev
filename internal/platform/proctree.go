@@ -49,7 +49,7 @@ func RunTree(ctx context.Context, spec TreeSpec) (TreeResult, error) {
 	if err := c.Start(); err != nil {
 		return TreeResult{Exit: -1}, err
 	}
-	tree, err := treeAttach(c)
+	tree, err := treeAttach(c, "")
 	if err != nil {
 		_ = c.Process.Kill()
 		_ = c.Wait()

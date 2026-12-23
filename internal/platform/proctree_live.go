@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -30,19 +32,27 @@ type Tree struct {
 
 // StartTree is RunTree for a process that stays up: it runs argv directly inside a
 // process tree that is killed by Kill and swept once the process exits, so no
-// descendant outlives it. On Windows the job also dies with nxy itself; elsewhere
-// the sweep cannot reach a descendant that took a group of its own and lost its
-// parents before it. The caller must end it, by Kill or by closing Stdin if the
-// process honors that.
+// descendant outlives it. On Windows the job also dies with nxy itself. Elsewhere
+// each tree has a variable of its own in its environment, NXY_TREE_<random>=1:
+// on Linux a descendant that took a group of its own and lost its parents is
+// found by it in /proc, so only one that dropped it from its environment (or
+// whose environment cannot be read) escapes. macOS has no /proc, and there such
+// an orphan is still out of reach. The caller must end the tree, by Kill or by
+// closing Stdin if the process honors that.
 func StartTree(spec TreeSpec) (*Tree, error) {
 	if len(spec.Argv) == 0 {
 		return nil, errors.New("starttree: empty argv")
 	}
 	c := exec.Command(spec.Argv[0], spec.Argv[1:]...)
 	c.Dir = spec.Dir
-	if len(spec.Env) > 0 {
-		c.Env = append(os.Environ(), spec.Env...)
+	// A name of its own, not a value: a tree inside another keeps both marks.
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
 	}
+	mark := "NXY_TREE_" + hex.EncodeToString(id) + "=1"
+	// c.Environ keeps the PWD that exec sets for Dir.
+	c.Env = append(append(c.Environ(), spec.Env...), mark)
 	done := make(chan struct{})
 	t := &Tree{Done: done, exit: -1, stderr: lockedTail{w: tailWriter{keep: 4096}}}
 	c.Stderr = &t.stderr
@@ -64,7 +74,7 @@ func StartTree(spec TreeSpec) (*Tree, error) {
 		_ = r.Close()
 		return nil, err
 	}
-	tree, err := treeAttach(c)
+	tree, err := treeAttach(c, mark)
 	if err != nil {
 		_ = c.Process.Kill()
 		_ = c.Wait()

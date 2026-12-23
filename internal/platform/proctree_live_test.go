@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +37,7 @@ func send(t *testing.T, tree *Tree, line string) {
 	}
 }
 
-func expect(t *testing.T, r *bufio.Reader, want string) {
+func readLine(t *testing.T, r *bufio.Reader) string {
 	t.Helper()
 	got := make(chan string, 1)
 	go func() {
@@ -44,11 +46,17 @@ func expect(t *testing.T, r *bufio.Reader, want string) {
 	}()
 	select {
 	case s := <-got:
-		if strings.TrimSpace(s) != want {
-			t.Fatalf("got %q, want %q", s, want)
-		}
+		return strings.TrimSpace(s)
 	case <-time.After(10 * time.Second):
-		t.Fatalf("no answer, want %q", want)
+		t.Fatal("no answer")
+		return ""
+	}
+}
+
+func expect(t *testing.T, r *bufio.Reader, want string) {
+	t.Helper()
+	if got := readLine(t, r); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
@@ -150,6 +158,66 @@ func TestStartTree(t *testing.T) {
 				t.Fatalf("argv %v: want error", argv)
 			}
 		}
+	})
+	t.Run("own mark per tree", func(t *testing.T) {
+		// Marks this test already runs under are not of the trees it starts.
+		inherited := treeMarks()
+		marks := func(env ...string) []string {
+			tree, r, _ := startEcho(t, env...)
+			send(t, tree, "marks")
+			return slices.DeleteFunc(strings.Fields(readLine(t, r)), func(m string) bool {
+				return slices.Contains(inherited, m)
+			})
+		}
+		a, b := marks(), marks()
+		if len(a) != 1 || len(b) != 1 || a[0] == b[0] {
+			t.Fatalf("marks %q and %q, want one each and distinct", a, b)
+		}
+		const outer = "NXY_TREE_outer=1"
+		if in := marks(outer); len(in) != 2 || !slices.Contains(in, outer) {
+			t.Fatalf("marks %q, want %q and its own", in, outer)
+		}
+	})
+	// The root dies on its own, leaving a grandchild in a group of its own.
+	orphan := func(t *testing.T) (*Tree, int) {
+		t.Helper()
+		if runtime.GOOS == "darwin" {
+			t.Skip("no /proc: an orphan with its own group is out of reach")
+		}
+		tree, r, pid := startEcho(t, "NXY_PT_GROUP=1")
+		send(t, tree, "pid")
+		root, err := strconv.Atoi(readLine(t, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := os.FindProcess(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		return tree, pid
+	}
+	t.Run("root killed, final sweep", func(t *testing.T) {
+		tree, pid := orphan(t)
+		waitDone(t, tree)
+		waitDead(t, pid)
+	})
+	t.Run("root killed, then Kill", func(t *testing.T) {
+		start := time.Now()
+		tree, pid := orphan(t)
+		time.Sleep(300 * time.Millisecond) // for the root to be reaped
+		tree.Kill()
+		// Before treeGrace, so that it is not the final sweep that did it.
+		for pidAlive(pid) {
+			if time.Since(start) >= treeGrace {
+				waitDone(t, tree)
+				t.Fatalf("grandchild %d outlived Kill", pid)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		waitDone(t, tree)
 	})
 	t.Run("parent killed hard", func(t *testing.T) {
 		if runtime.GOOS != "windows" {
