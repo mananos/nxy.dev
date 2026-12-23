@@ -1,0 +1,234 @@
+package sessions
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+)
+
+// ErrBusy: the session is open for writing somewhere else.
+var ErrBusy = errors.New("la charla está abierta en otro lado: se puede leer, pero no seguirla hasta que se cierre allá")
+
+const (
+	dirMode  = 0o700
+	fileMode = 0o600
+	// lockWait is how long to insist on a lock: a reader takes it for a moment,
+	// and Windows takes a while to release the one of a process that died.
+	lockWait  = 200 * time.Millisecond
+	lockPause = 10 * time.Millisecond
+)
+
+// Store keeps the sessions under one directory.
+type Store struct {
+	root     string
+	openRead func(path string) (source, error) // to read for a list
+}
+
+// New is the store of the sessions under root. Nothing is created until a
+// session is.
+func New(root string) *Store { return &Store{root: root, openRead: openSource} }
+
+// project is the directory of the sessions of the folder dir.
+func (s *Store) project(dir string) string {
+	return filepath.Join(s.root, session.ProjectDir(platform.FolderKey(dir), runtime.GOOS == "windows"))
+}
+
+// path is the file of the session id of the folder dir, without extension.
+func (s *Store) path(dir, id string) (string, error) {
+	if !session.ValidID(id) {
+		return "", fmt.Errorf("session id %q is not valid", id)
+	}
+	return filepath.Join(s.project(dir), id), nil
+}
+
+// Create starts the session of h and returns it open for writing.
+func (s *Store) Create(h session.Header) (*Log, error) {
+	base, err := s.path(h.Dir, h.ID)
+	if err != nil {
+		return nil, err
+	}
+	h.Version = session.Version
+	if h.Created.IsZero() {
+		h.Created = time.Now().UTC()
+	}
+	line, err := h.Line()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(base), dirMode); err != nil {
+		return nil, err
+	}
+	lock, err := takeLock(base)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(base+".jsonl", os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
+	if err != nil {
+		return nil, errors.Join(err, lock.Unlock())
+	}
+	if _, err := f.Write(line); err != nil {
+		return nil, errors.Join(err, f.Close(), os.Remove(base+".jsonl"), lock.Unlock())
+	}
+	return &Log{f: f, lock: lock, size: int64(len(line)), base: base, sum: session.NewSummary(h)}, nil
+}
+
+// Open takes a session to go on writing it, or ErrBusy if somebody else has it.
+// What was left open by whoever wrote it before is closed, on disk too, and a
+// cut last line is removed.
+func (s *Store) Open(dir, id string) (*Log, session.Replayed, error) {
+	base, lock, err := s.take(dir, id)
+	if err != nil {
+		return nil, session.Replayed{}, err
+	}
+	l, r, err := open(base, lock)
+	if err != nil {
+		return nil, session.Replayed{}, errors.Join(err, lock.Unlock())
+	}
+	for _, e := range session.Closing(r.Chat) {
+		rec, err := l.Append(e)
+		if err != nil {
+			return nil, session.Replayed{}, errors.Join(err, l.Close())
+		}
+		r.Chat.Apply(e)
+		r.Last, r.Records = rec.N, append(r.Records, rec)
+	}
+	r.Size = int(l.size)
+	return l, r, nil
+}
+
+// open reads the file of a session whose lock is held and leaves it ready to
+// append to.
+func open(base string, lock *platform.FileLock) (*Log, session.Replayed, error) {
+	f, err := os.OpenFile(base+".jsonl", os.O_RDWR, fileMode)
+	if err != nil {
+		return nil, session.Replayed{}, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, session.Replayed{}, errors.Join(err, f.Close())
+	}
+	r, err := session.Replay(data)
+	if err == nil && r.Size < len(data) {
+		err = f.Truncate(int64(r.Size))
+	}
+	if err != nil {
+		return nil, session.Replayed{}, errors.Join(err, f.Close())
+	}
+	sum := session.NewSummary(r.Header)
+	addLines(&sum, data[bytes.IndexByte(data, '\n')+1:r.Size])
+	return &Log{f: f, lock: lock, size: int64(r.Size), last: r.Last, base: base, sum: sum}, r, nil
+}
+
+// Rename gives the session a title by hand, or removes it with an empty one. It
+// fails with ErrBusy if somebody else is writing the session.
+func (s *Store) Rename(dir, id, title string) error {
+	base, lock, err := s.take(dir, id)
+	if err != nil {
+		return err
+	}
+	l, _, err := open(base, lock)
+	if err != nil {
+		return errors.Join(err, lock.Unlock())
+	}
+	_, err = l.Rename(title)
+	return errors.Join(err, l.Close())
+}
+
+// Delete removes what nxy keeps of a session: nothing of the engine. It fails
+// with ErrBusy if somebody is writing the session.
+func (s *Store) Delete(dir, id string) error {
+	base, lock, err := s.take(dir, id)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(summaryFile(base))
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err == nil {
+		err = os.Remove(base + ".jsonl")
+	}
+	if err = errors.Join(err, lock.Unlock()); err != nil {
+		return err
+	}
+	// Windows does not remove an open file, so this goes after unlocking. Without
+	// its session a lock file that stays is harmless.
+	_ = os.Remove(base + ".lock")
+	return nil
+}
+
+// take locks a session that exists.
+func (s *Store) take(dir, id string) (string, *platform.FileLock, error) {
+	base, err := s.path(dir, id)
+	if err != nil {
+		return "", nil, err
+	}
+	// before locking: there is no lock file for what does not exist
+	if _, err := os.Stat(base + ".jsonl"); err != nil {
+		return "", nil, err
+	}
+	lock, err := takeLock(base)
+	return base, lock, err
+}
+
+// Read is what a session holds, whoever has it open. A turn still open is going
+// on if somebody is writing it, and else it is closed as failed, without
+// writing anything.
+func (s *Store) Read(dir, id string) (session.Replayed, error) {
+	base, err := s.path(dir, id)
+	if err != nil {
+		return session.Replayed{}, err
+	}
+	r, err := replay(base + ".jsonl")
+	if err != nil || len(session.Closing(r.Chat)) == 0 {
+		return r, err
+	}
+	lock, err := takeLock(base)
+	if errors.Is(err, ErrBusy) {
+		return r, nil
+	}
+	if err == nil {
+		defer lock.Unlock()
+		// its writer may have finished between reading and locking
+		if r, err = replay(base + ".jsonl"); err != nil {
+			return r, err
+		}
+	}
+	// a lock that cannot even be tried (read-only disk) means nobody writes
+	for _, e := range session.Closing(r.Chat) {
+		r.Chat.Apply(e)
+	}
+	return r, nil
+}
+
+func replay(path string) (session.Replayed, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return session.Replayed{}, err
+	}
+	return session.Replay(data)
+}
+
+// takeLock takes the lock of a session, a file apart so that on Windows, where
+// a lock is mandatory, the session can still be read.
+func takeLock(base string) (*platform.FileLock, error) {
+	deadline := time.Now().Add(lockWait)
+	for {
+		lock, err := platform.TryLock(base + ".lock")
+		if !errors.Is(err, platform.ErrLocked) {
+			return lock, err
+		}
+		if time.Now().After(deadline) {
+			return nil, ErrBusy
+		}
+		time.Sleep(lockPause)
+	}
+}

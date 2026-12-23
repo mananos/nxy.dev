@@ -163,10 +163,50 @@ func TestSession(t *testing.T) {
 	})
 
 	t.Run("model, effort and session are passed to Pi", func(t *testing.T) {
-		c := open(t, Options{Model: "sonnet", Effort: "low", Session: "/sesiones/vieja.jsonl"})
+		file := filepath.Join(t.TempDir(), "vieja.jsonl")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c := open(t, Options{Model: "sonnet", Effort: "low", Session: file})
 		c.send("hola")
-		want := [][]string{{"--mode", "rpc", "--model", "sonnet", "--thinking", "low", "--session", "/sesiones/vieja.jsonl"}}
+		want := [][]string{{"--mode", "rpc", "--model", "sonnet", "--thinking", "low", "--session", file}}
 		if got := c.launches(); !reflect.DeepEqual(got, want) {
+			t.Errorf("launches = %q", got)
+		}
+	})
+
+	t.Run("the session file is reported live, and once", func(t *testing.T) {
+		c := open(t, Options{})
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		if c.chat.Session != "/sesiones/uno.jsonl" || c.count(chat.Session) != 1 {
+			t.Errorf("events = %+v", c.events)
+		}
+		c.send("caete")
+		c.until(ofType(chat.TurnEnded))
+		c.send("seguimos") // launches again, with the same file
+		c.until(ofType(chat.TurnEnded))
+		if len(c.launches()) != 2 || c.count(chat.Session) != 1 {
+			t.Errorf("events = %+v", c.events)
+		}
+	})
+
+	t.Run("a session file that is gone launches nothing", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "borrada.jsonl")
+		log := filepath.Join(t.TempDir(), "fake.jsonl")
+		s, err := Open(Options{
+			Dir:     t.TempDir(),
+			Session: file,
+			Env:     []string{fakeVar + "=1", fakeLogVar + "=" + log},
+			argv:    []string{os.Args[0]},
+		})
+		if s != nil {
+			_ = s.Close()
+		}
+		if !errors.Is(err, ErrNoSession) || !strings.Contains(err.Error(), file) {
+			t.Fatalf("err = %v", err)
+		}
+		if got := (&client{t: t, log: log}).launches(); got != nil {
 			t.Errorf("launches = %q", got)
 		}
 	})

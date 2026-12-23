@@ -34,7 +34,7 @@ func CheckoutKey(dir string) string {
 	if root, ok := GitRoot(dir); ok {
 		dir = root
 	}
-	return realPath(dir)
+	return FolderKey(dir)
 }
 
 // findGit returns the repo root (GitRoot) and its git dir; a .git file (worktree) is followed to its gitdir.

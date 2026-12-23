@@ -27,6 +27,8 @@ func TestMain(m *testing.M) {
 		}
 		time.Sleep(5 * time.Minute)
 		os.Exit(0)
+	case "lockhold":
+		lockHoldRole()
 	case "sleep":
 		time.Sleep(5 * time.Minute)
 		os.Exit(0)
@@ -50,6 +52,27 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// lockHoldRole takes the lock of NXY_PT_LOCK, starts a child when NXY_PT_FILE
+// asks for its pid, says it is ready and waits to be killed.
+func lockHoldRole() {
+	l, err := TryLock(os.Getenv("NXY_PT_LOCK"))
+	if err != nil {
+		os.Exit(2)
+	}
+	if f := os.Getenv("NXY_PT_FILE"); f != "" {
+		gc := exec.Command(os.Args[0])
+		gc.Env = append(os.Environ(), "NXY_PT_ROLE=sleep")
+		if err := gc.Start(); err != nil {
+			os.Exit(2)
+		}
+		_ = os.WriteFile(f, []byte(strconv.Itoa(gc.Process.Pid)), 0o644)
+	}
+	_ = os.WriteFile(os.Getenv("NXY_PT_READY"), []byte("ready"), 0o644)
+	time.Sleep(5 * time.Minute)
+	runtime.KeepAlive(l)
+	os.Exit(0)
 }
 
 // echoRole starts a grandchild that holds stdout and stderr open, then answers

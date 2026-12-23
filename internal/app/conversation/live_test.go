@@ -1,0 +1,345 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+)
+
+type fakeEngine struct {
+	events chan chat.Event
+	stops  chan struct{}
+	sent   []string
+	once   sync.Once
+}
+
+func newEngine() *fakeEngine {
+	return &fakeEngine{events: make(chan chat.Event), stops: make(chan struct{}, 8)}
+}
+
+func (e *fakeEngine) Events() <-chan chat.Event        { return e.events }
+func (e *fakeEngine) Send(text string) error           { e.sent = append(e.sent, text); return nil }
+func (e *fakeEngine) Stop() chat.Pending               { e.stops <- struct{}{}; return chat.Pending{} }
+func (e *fakeEngine) Answer(string, chat.Answer) error { return nil }
+func (e *fakeEngine) Close() error                     { e.once.Do(func() { close(e.events) }); return nil }
+func (e *fakeEngine) emit(events ...chat.Event) {
+	for _, ev := range events {
+		e.events <- ev
+	}
+}
+
+// fakeLog keeps in memory the bytes the file of a session would have.
+type fakeLog struct {
+	mu     sync.Mutex
+	data   []byte
+	last   int
+	fail   error
+	closed bool
+}
+
+func (l *fakeLog) Append(e chat.Event) (session.Record, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fail != nil {
+		return session.Record{}, l.fail
+	}
+	l.last++
+	r := session.Record{N: l.last, Event: &e}
+	line, err := r.Line()
+	if err != nil {
+		return session.Record{}, err
+	}
+	l.data = append(l.data, line...)
+	return r, nil
+}
+
+func (l *fakeLog) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = true
+	return nil
+}
+
+func (l *fakeLog) breakWith(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.fail = err
+}
+
+func (l *fakeLog) replay(t *testing.T) session.Replayed {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r, err := session.Replay(l.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+type fakeStore struct {
+	log     *fakeLog
+	created []session.Header
+	fail    error
+}
+
+func (s *fakeStore) Create(h session.Header) (Log, error) {
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	h.Version = session.Version
+	line, err := h.Line()
+	if err != nil {
+		return nil, err
+	}
+	s.created = append(s.created, h)
+	s.log.data = line
+	return s.log, nil
+}
+
+func header() session.Header { return session.Header{ID: "s1", Dir: "/p", Engine: "fake"} }
+
+func start(t *testing.T) (*Live, *fakeEngine, *fakeLog) {
+	t.Helper()
+	engine, log := newEngine(), &fakeLog{}
+	l, err := Start(Config{
+		Store:  &fakeStore{log: log},
+		Launch: func(Options) (Engine, error) { return engine, nil },
+		Header: header(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l, engine, log
+}
+
+func next(t *testing.T, ch <-chan session.Record) (session.Record, bool) {
+	t.Helper()
+	select {
+	case r, ok := <-ch:
+		return r, ok
+	case <-time.After(time.Second):
+		t.Fatal("nothing in a second")
+		return session.Record{}, false
+	}
+}
+
+func text(delta string) chat.Event { return chat.Event{Type: chat.Text, ID: "b", Delta: delta} }
+
+var turn = chat.Event{Type: chat.TurnStarted}
+
+func TestLive(t *testing.T) {
+	t.Run("pending pieces are joined and written in time", func(t *testing.T) {
+		l, engine, _ := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(turn, text("ho"), text("la"))
+		next(t, ch)
+		r, _ := next(t, ch) // nothing else comes: the time writes it
+		if r.N != 2 || r.Event.Delta != "hola" {
+			t.Fatalf("got %d %+v", r.N, r.Event)
+		}
+		engine.emit(text("!"), chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		if r, _ = next(t, ch); r.Event.Delta != "!" {
+			t.Fatalf("pending goes before another event, got %+v", r.Event)
+		}
+		if r, _ = next(t, ch); r.Event.Type != chat.TurnEnded {
+			t.Fatalf("got %+v", r.Event)
+		}
+	})
+
+	t.Run("the snapshot is the saved one", func(t *testing.T) {
+		l, engine, log := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(
+			chat.Event{Type: chat.User, Text: "hi"}, turn, text("a"), text("b"),
+			chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "x", Input: json.RawMessage("{ \"a\": 1 }")},
+			chat.Event{Type: chat.ToolOutput, ID: "t", Text: "one"},
+			chat.Event{Type: chat.ToolOutput, ID: "t", Text: "one two"},
+			chat.Event{Type: chat.ToolEnded, ID: "t", Text: "one two"},
+			chat.Event{Type: chat.TurnEnded, Result: chat.Done},
+		)
+		for {
+			if r, _ := next(t, ch); r.Event.Type == chat.TurnEnded {
+				break
+			}
+		}
+		got, n := l.Snapshot()
+		saved := log.replay(t)
+		if !reflect.DeepEqual(got, saved.Chat) || n != saved.Last {
+			t.Fatalf("live %d %+v\nsaved %d %+v", n, got, saved.Last, saved.Chat)
+		}
+	})
+
+	t.Run("a snapshot does not change afterwards", func(t *testing.T) {
+		l, engine, _ := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(turn, text("a"))
+		next(t, ch)
+		next(t, ch)
+		before, _ := l.Snapshot()
+		engine.emit(text("b"))
+		next(t, ch)
+		if before.Items[0].Text != "a" {
+			t.Fatalf("got %q", before.Items[0].Text)
+		}
+	})
+
+	t.Run("close saves what waits and releases the session", func(t *testing.T) {
+		l, engine, log := start(t)
+		engine.emit(turn, text("last"))
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if r := log.replay(t); len(r.Chat.Items) != 1 || r.Chat.Items[0].Text != "last" || !log.closed {
+			t.Fatalf("closed=%v %+v", log.closed, r.Chat)
+		}
+	})
+
+	t.Run("a disk that fails stops the turn", func(t *testing.T) {
+		l, engine, log := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(turn)
+		next(t, ch)
+		full := errors.New("disk full")
+		log.breakWith(full)
+		engine.emit(chat.Event{Type: chat.Notice, Text: "n"})
+		select {
+		case <-engine.stops:
+		case <-time.After(time.Second):
+			t.Fatal("the turn was not stopped")
+		}
+		log.breakWith(nil) // nothing is written after the gap
+		engine.emit(chat.Event{Type: chat.Notice, Text: "m"})
+		if err := l.Send("more"); !errors.Is(err, full) || len(engine.sent) != 0 {
+			t.Fatalf("send=%v sent=%v", err, engine.sent)
+		}
+		if err := l.Answer("q", chat.Answer{}); !errors.Is(err, full) {
+			t.Fatalf("answer=%v", err)
+		}
+		if err := l.Close(); !errors.Is(err, full) {
+			t.Fatalf("close=%v", err)
+		}
+		if c, n := l.Snapshot(); n != 1 || len(c.Items) != 0 || log.replay(t).Last != 1 {
+			t.Fatalf("n=%d %+v", n, c)
+		}
+	})
+
+	t.Run("launch", func(t *testing.T) {
+		engine, store := newEngine(), &fakeStore{log: &fakeLog{}}
+		var got Options
+		l, err := Start(Config{
+			Store:  store,
+			Launch: func(o Options) (Engine, error) { got = o; return engine, nil },
+			Header: header(), Model: "m", Effort: "high",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		if want := (Options{Dir: "/p", Model: "m", Effort: "high"}); got != want || len(store.created) != 1 {
+			t.Fatalf("options %+v, created %d", got, len(store.created))
+		}
+		if err := l.Send("hi"); err != nil || len(engine.sent) != 1 {
+			t.Fatalf("send=%v %v", err, engine.sent)
+		}
+	})
+
+	t.Run("a failed start leaves nothing", func(t *testing.T) {
+		boom := errors.New("boom")
+		store := &fakeStore{log: &fakeLog{}}
+		_, err := Start(Config{Store: store, Header: header(),
+			Launch: func(Options) (Engine, error) { return nil, boom }})
+		if !errors.Is(err, boom) || len(store.created) != 0 {
+			t.Fatalf("err=%v created=%d", err, len(store.created))
+		}
+		engine := newEngine()
+		_, err = Start(Config{Store: &fakeStore{fail: boom}, Header: header(),
+			Launch: func(Options) (Engine, error) { return engine, nil }})
+		if _, open := <-engine.events; !errors.Is(err, boom) || open {
+			t.Fatalf("err=%v open=%v", err, open)
+		}
+	})
+}
+
+func TestFollow(t *testing.T) {
+	const total = 200
+	notice := chat.Event{Type: chat.Notice, Text: "n"}
+
+	t.Run("readers from different numbers while writing", func(t *testing.T) {
+		l, engine, _ := start(t)
+		slow := l.Follow(t.Context(), 0) // nobody reads it until the end
+		var wg sync.WaitGroup
+		read := func(from int, ch <-chan session.Record) {
+			want := from + 1
+			for r := range ch {
+				if r.N != want {
+					t.Errorf("from %d: got %d, want %d", from, r.N, want)
+				}
+				want = r.N + 1
+			}
+			if want != total+1 {
+				t.Errorf("from %d: ended before %d", from, want)
+			}
+		}
+		follow := func(from int) {
+			ch := l.Follow(t.Context(), from)
+			wg.Go(func() { read(from, ch) })
+		}
+		follow(0)
+		for i := range total {
+			if i%20 == 0 {
+				_, n := l.Snapshot()
+				follow(n)
+				follow(i / 2)
+			}
+			select {
+			case engine.events <- notice:
+			case <-time.After(time.Second):
+				t.Fatal("a slow reader holds the conversation back")
+			}
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		read(0, slow)
+		wg.Wait()
+	})
+
+	t.Run("a failed save ends it", func(t *testing.T) {
+		l, engine, log := start(t)
+		ch := l.Follow(t.Context(), 0)
+		engine.emit(notice)
+		next(t, ch)
+		log.breakWith(errors.New("disk full"))
+		engine.emit(notice)
+		if r, open := next(t, ch); open {
+			t.Fatalf("got %+v, want the end without closing the conversation", r)
+		}
+	})
+
+	t.Run("cancel ends it", func(t *testing.T) {
+		l, engine, _ := start(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		idle, unread := l.Follow(ctx, 0), l.Follow(ctx, 0)
+		engine.emit(notice)
+		next(t, idle)
+		cancel()
+		if _, open := next(t, idle); open {
+			t.Fatal("still open")
+		}
+		for open := true; open; {
+			_, open = next(t, unread)
+		}
+	})
+}

@@ -206,6 +206,7 @@ Igual que `.claude`, hay una carpeta tuya y una por repo. `NXY_HOME` mueve `~/.n
 | Carpeta o archivo | Qué tiene | ¿Se commitea? |
 | --- | --- | --- |
 | `~/.nxy/nxy.db` | La base SQLite: features, memoria, notas, resumen del filtro, costos por agente | No: es de tu máquina |
+| `~/.nxy/sessions/` | Las charlas propias de nxy, una por archivo (`<proyecto>/<id>.jsonl`, con su `.lock` y su resumen `<id>.summary.json` al lado; el resumen se puede borrar: se rehace). Todavía no la escribe ningún comando | No: es de tu máquina |
 | `~/.nxy/config.json` | Tu config global | No |
 | `~/.nxy/bin/<versión>/` | El binario de esa versión (el lanzador lo baja la primera vez; al bajar una nueva, borra las carpetas de versiones menores y `~/.nxy/run`) y, si instalaste la statusline o la fila del PATH, una copia estable del lanzador (`~/.nxy/bin/nxy.cmd`, unos 13 KB) | No |
 | `~/.nxy/plans/` y `~/.nxy/reviews/` | El plan y la review de cada feature (`<id>.md`, 5 a 15 KB el plan), para **Ver completo**. Se borran al cerrar con éxito o al parar la feature | No |

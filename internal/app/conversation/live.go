@@ -1,0 +1,192 @@
+package conversation
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/session"
+)
+
+// flushAfter is how long the pieces of a block are joined before they are
+// written.
+const flushAfter = 100 * time.Millisecond
+
+// Config is what a conversation is started or resumed with.
+type Config struct {
+	Store  Store
+	Launch Launch
+	Header session.Header // of the session; its Dir is where the engine works
+	Model  string         // empty leaves the engine's, or the saved one
+	Effort string         // thinking level; empty leaves the engine's, or the saved one
+}
+
+// Live is a conversation that is going on and being saved. Its methods may be
+// called from any goroutine.
+type Live struct {
+	engine  Engine
+	log     Log
+	done    chan struct{} // closed once every event of the engine was taken
+	closing sync.Once
+	closed  error // what Close returns
+
+	mu      sync.Mutex
+	chat    chat.Chat        // of the saved records
+	records []session.Record // saved, in order; only appended to
+	changed chan struct{}    // closed and replaced when there is news for a follower
+	ended   bool             // no more records will come
+	failed  error            // why it stopped being saved
+}
+
+// Start launches the engine and creates the session of the conversation. The
+// caller must Close it.
+func Start(c Config) (*Live, error) {
+	engine, err := c.Launch(Options{Dir: c.Header.Dir, Model: c.Model, Effort: c.Effort})
+	if err != nil {
+		return nil, err
+	}
+	// after launching: an engine that does not start leaves no empty session
+	log, err := c.Store.Create(c.Header)
+	if err != nil {
+		return nil, errors.Join(err, engine.Close())
+	}
+	l := &Live{engine: engine, log: log, done: make(chan struct{}), changed: make(chan struct{})}
+	go l.record()
+	return l, nil
+}
+
+// record takes the events of the engine, which it never stops reading, and
+// saves them.
+func (l *Live) record() {
+	defer close(l.done)
+	var m session.Merger
+	var flush <-chan time.Time // the deadline of what waits in m
+	events := l.engine.Events()
+	for {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				l.save(m.Flush())
+				return
+			}
+			l.save(m.Add(e))
+			if flush == nil {
+				flush = time.After(flushAfter)
+			}
+		case <-flush:
+			flush = nil
+			l.save(m.Flush())
+		}
+	}
+}
+
+// save writes events and then publishes them. After a failure nothing else is
+// written: a conversation with a hole in it is not gone on with.
+func (l *Live) save(events []chat.Event) {
+	for _, e := range events {
+		if l.err() != nil {
+			return
+		}
+		r, err := l.log.Append(e)
+		if r.N > 0 {
+			l.publish(r)
+		}
+		if err != nil {
+			l.fail(err)
+		}
+	}
+}
+
+func (l *Live) publish(r session.Record) {
+	// as it is read back from disk, so that both give the same snapshot
+	if line, err := r.Line(); err == nil {
+		if saved, err := session.ReadRecord(line); err == nil {
+			r = saved
+		}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if r.Event != nil {
+		l.chat.Apply(*r.Event)
+	}
+	l.records = append(l.records, r)
+	l.wake()
+}
+
+// wake tells the followers to look again. l.mu is held.
+func (l *Live) wake() {
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
+
+func (l *Live) fail(err error) {
+	l.mu.Lock()
+	l.failed = fmt.Errorf("no pude guardar la charla: %w", err)
+	l.ended = true // nothing else will be published: the followers are let go
+	l.wake()
+	l.mu.Unlock()
+	go l.engine.Stop() // apart: its events keep being read meanwhile
+}
+
+func (l *Live) err() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.failed
+}
+
+// Send gives the engine a message. It fails once the conversation could not be
+// saved.
+func (l *Live) Send(text string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	err := l.engine.Send(text)
+	if failed := l.err(); failed != nil {
+		return failed
+	}
+	return err
+}
+
+// Answer replies to an open question. It fails once the conversation could not
+// be saved.
+func (l *Live) Answer(id string, a chat.Answer) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.Answer(id, a)
+}
+
+// Stop ends the running turn and returns what was waiting in the queue.
+func (l *Live) Stop() chat.Pending { return l.engine.Stop() }
+
+// Snapshot is the conversation as saved, and the number of the last record in
+// it, to Follow from.
+func (l *Live) Snapshot() (chat.Chat, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c := l.chat
+	c.Items = slices.Clone(c.Items) // the only thing Apply changes in place
+	n := 0
+	if len(l.records) > 0 {
+		n = l.records[len(l.records)-1].N
+	}
+	return c, n
+}
+
+// Close ends the engine, saves what waits and releases the session. Calling it
+// again returns the same.
+func (l *Live) Close() error {
+	l.closing.Do(func() {
+		err := l.engine.Close()
+		<-l.done
+		l.closed = errors.Join(l.err(), err, l.log.Close())
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.ended = true
+		l.wake()
+	})
+	return l.closed
+}

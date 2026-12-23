@@ -30,10 +30,10 @@ func (v Violation) String() string {
 
 // Rules as data: paths are relative to the module.
 var (
-	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/sessionlog", "internal/chat")
+	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/sessionlog", "internal/chat", "internal/session")
 	// agnostic packages: pure and also free of any host package.
 	agnostic = set("internal/memory")
-	adapters = set("internal/store/sqlite", "internal/host/claudecode", "internal/host/claudecode/transcript", "internal/host/pi", "internal/runner", "internal/tools", "internal/update")
+	adapters = set("internal/store/sqlite", "internal/store/sessions", "internal/host/claudecode", "internal/host/claudecode/transcript", "internal/host/pi", "internal/runner", "internal/tools", "internal/update")
 	// support packages: may not import adapters, may only be imported by adapters and cmd.
 	support = set("internal/platform", "internal/views")
 	// forbidden for pure packages and app, anywhere in their dependency tree.
@@ -88,7 +88,7 @@ func Check(pkgs []Pkg) []Violation {
 			if agnostic[r] {
 				out = append(out, checkAgnostic(p)...)
 			}
-		case r == "internal/app":
+		case r == "internal/app" || strings.HasPrefix(r, "internal/app/"):
 			out = append(out, checkApp(p)...)
 		case adapters[r] || support[r]:
 			out = append(out, checkAdapter(p, r)...)
