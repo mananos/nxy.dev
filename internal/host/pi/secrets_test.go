@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -110,5 +111,23 @@ func TestSecrets(t *testing.T) {
 		}
 		named(t, "cat enlace", "enlace")
 		named(t, "cat carpeta/id_rsa", "carpeta/id_rsa")
+
+		// the other names the read of Pi tries when there is none as asked
+		link("../.env", "variantes/notas d\u2019equipo")
+		link("../.env", "variantes/a las 3\u202fPM.png")
+		link("../.env", "variantes/cafe\u0301")
+		link("../.ssh", "variantes/an\u0303o")
+		for _, raw := range []string{"notas d'equipo", "a las 3 PM.png", "caf\u00e9", "a\u00f1o/id_rsa"} {
+			input, err := json.Marshal(map[string]string{"path": "variantes/" + raw})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if blockedWhy(dir, "read", input) == "" {
+				t.Errorf("read %q is not blocked", raw)
+			}
+			if why := blockedWhy(dir, "edit", input); why != "" {
+				t.Errorf("edit %q: %s", raw, why)
+			}
+		}
 	})
 }

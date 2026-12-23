@@ -91,6 +91,7 @@ func converse(stdout io.Writer, f shellFlags) error {
 		store: sessions.New(filepath.Join(user, "sessions")), dir: dir, noAsk: f.noAsk, told: &pi.Told{},
 	}
 	config := shell.Config{NoAsk: f.noAsk, Sessions: held}
+	var missing string // the model asked for, if it cannot be used
 	if f.last {
 		entries, err := held.List()
 		if err != nil {
@@ -102,7 +103,7 @@ func converse(stdout io.Writer, f shellFlags) error {
 	}
 	if f.id != "" {
 		config.Resumed = true
-		config.Choose, err = held.resume(f.id, f.model, f.effort)
+		missing, err = held.resume(f.id, f.model, f.effort)
 		if errors.Is(err, os.ErrNotExist) {
 			err = fmt.Errorf("no hay ninguna charla %s en esta carpeta", f.id)
 		}
@@ -110,14 +111,15 @@ func converse(stdout io.Writer, f shellFlags) error {
 		config.Pick = true
 		held.model, held.effort = f.model, f.effort // of the one chosen
 		// and of the new one, if none is
-		config.Choose, err = held.start(f.model, f.effort)
+		missing, err = held.start(f.model, f.effort)
 	} else {
-		config.Choose, err = held.start(f.model, f.effort)
+		missing, err = held.start(f.model, f.effort)
 	}
 	if err != nil {
 		return err
 	}
 	config.Chat, config.ID = held.live, held.id
+	config.Choose, config.Asked = missing != "", missing
 	// the terminal is restored when it returns
 	ran := showShell(out, config)
 	id, closed := held.end()
@@ -156,7 +158,7 @@ type shellSessions struct {
 }
 
 // config is what the session id is started or resumed with.
-func (s *shellSessions) config(id, model, effort string, missing *bool) conversation.Config {
+func (s *shellSessions) config(id, model, effort string, missing *string) conversation.Config {
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
@@ -166,23 +168,23 @@ func (s *shellSessions) config(id, model, effort string, missing *bool) conversa
 	}
 }
 
-// start goes on with a new conversation, and reports whether the model asked for
+// start goes on with a new conversation. missing is the model asked for, if it
 // cannot be used.
-func (s *shellSessions) start(model, effort string) (missing bool, err error) {
+func (s *shellSessions) start(model, effort string) (missing string, err error) {
 	id := sessionID()
 	live, err := conversation.Start(s.config(id, model, effort, &missing))
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	s.live, s.id, s.fresh = live, id, true
 	return missing, nil
 }
 
 // resume goes on with a saved one, like start.
-func (s *shellSessions) resume(id, model, effort string) (missing bool, err error) {
+func (s *shellSessions) resume(id, model, effort string) (missing string, err error) {
 	live, err := conversation.Resume(s.config(id, model, effort, &missing))
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	s.live, s.id, s.fresh = live, id, false
 	return missing, nil
@@ -204,7 +206,7 @@ func (s *shellSessions) Switch(id string) (shell.Opened, error) {
 	}
 	s.model, s.effort = "", ""
 	_, warning := s.close(left, leftID, fresh)
-	return shell.Opened{ID: id, Chat: s.live, Missing: missing, Warning: warning}, nil
+	return shell.Opened{ID: id, Chat: s.live, Missing: missing != "", Asked: missing, Warning: warning}, nil
 }
 
 // close ends a conversation and reports whether it is kept: one started here is
@@ -233,8 +235,8 @@ func (s *shellSessions) end() (string, error) {
 
 // launchPi starts Pi and sees that it can be talked to: with its permissions and
 // with some provider. A model that cannot be used leaves it open, without taking
-// messages, and is told in missing.
-func launchPi(noAsk bool, told *pi.Told, missing *bool) conversation.Launch {
+// messages, and is named in missing.
+func launchPi(noAsk bool, told *pi.Told, missing *string) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
 		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told})
 		if err != nil {
@@ -242,7 +244,7 @@ func launchPi(noAsk bool, told *pi.Told, missing *bool) conversation.Launch {
 		}
 		err = s.Ready()
 		if errors.Is(err, pi.ErrNoModel) {
-			*missing, err = true, nil
+			*missing, err = o.Model, nil
 		}
 		if err == nil {
 			err = s.Preflight()

@@ -260,7 +260,7 @@ func TestSummary(t *testing.T) {
 	add(&again, 6, chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(4), Cost: ptr(0.25)}})
 	add(&again, 7, chat.Event{Type: chat.TurnEnded, Result: chat.Stopped})
 	if again.Running || again.Result != chat.Stopped || again.Model != "opus" || *again.Usage.Input != 7 ||
-		*again.Usage.Cost != 0.5 || again.Usage.CacheWrite != nil || !again.Usage.Partial || !again.Updated.Equal(t0.Add(7*time.Minute)) {
+		*again.Usage.Cost != 0.5 || again.Usage.CacheWrite != nil || again.Usage.Partial || !again.Updated.Equal(t0.Add(7*time.Minute)) {
 		t.Errorf("%+v", again)
 	}
 	name := "  A mano\n"

@@ -26,6 +26,9 @@ type Config struct {
 	NoAsk   bool // tools run without asking
 	NoColor bool // NO_COLOR was asked for
 	Choose  bool // the list of models opens at the start
+	// Asked is the model that was asked for and cannot be used, if Choose;
+	// empty leaves the one of the conversation.
+	Asked   string
 	Resumed bool // the conversation is a saved one: only its last part is shown
 	Pick    bool // the list of sessions opens at the start
 	// Sessions are the saved ones; nil if there is no way to change. ID is the
@@ -113,7 +116,7 @@ func Run(ctx context.Context, c Config) error {
 	s.nextQuestion()
 	switch {
 	case c.Resumed:
-		s.resumed(c.Choose)
+		s.resumed(c.Choose, c.Asked)
 	case c.Pick:
 		s.sessions("")
 	case c.Choose:

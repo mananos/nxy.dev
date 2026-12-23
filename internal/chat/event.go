@@ -195,7 +195,7 @@ type Spend struct {
 	CacheRead  *int     `json:"cache_read,omitempty"`
 	CacheWrite *int     `json:"cache_write,omitempty"`
 	Cost       *float64 `json:"cost,omitempty"`
-	// Partial: it is a sum and some part did not report something, so what is
+	// Partial: it is a sum and some part did not report its cost, so the Cost
 	// there is at least that much.
 	Partial bool `json:"partial,omitempty"`
 	// Model is the one that was chosen and Responded the one that answered. A

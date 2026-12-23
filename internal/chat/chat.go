@@ -222,8 +222,9 @@ func (c *Chat) spend(s *Spend) {
 		return
 	}
 	u := &c.Usage
-	u.Partial = u.Partial || s.Partial ||
-		s.Input == nil || s.Output == nil || s.CacheRead == nil || s.CacheWrite == nil || s.Cost == nil
+	// what is shown as partial is the money: a count of tokens that was not
+	// reported, as that of the cache by some providers, leaves it whole
+	u.Partial = u.Partial || s.Partial || s.Cost == nil
 	u.Input = plus(u.Input, s.Input)
 	u.Output = plus(u.Output, s.Output)
 	u.CacheRead = plus(u.CacheRead, s.CacheRead)

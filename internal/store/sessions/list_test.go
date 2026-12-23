@@ -106,7 +106,7 @@ func TestList(t *testing.T) {
 			t.Fatalf("done = %+v", done)
 		}
 		sum := done.Summary
-		if sum.Title() != "arreglá el bug" || sum.Model != "opus" || *sum.Usage.Cost != 0.5 || *sum.Usage.Input != 10 || sum.Usage.CacheRead != nil || !sum.Usage.Partial || sum.Updated.IsZero() {
+		if sum.Title() != "arreglá el bug" || sum.Model != "opus" || *sum.Usage.Cost != 0.5 || *sum.Usage.Input != 10 || sum.Usage.CacheRead != nil || sum.Usage.Partial || sum.Updated.IsZero() {
 			t.Fatalf("summary = %+v", sum)
 		}
 		if done.Header.Dir != dir || done.Header.Engine != "pi" {

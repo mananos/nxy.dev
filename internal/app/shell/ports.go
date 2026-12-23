@@ -62,6 +62,7 @@ type Sessions interface {
 type Opened struct {
 	ID      string
 	Chat    Chat
-	Missing bool  // its model cannot be used: another one has to be chosen
-	Warning error // of closing the one left
+	Missing bool   // its model cannot be used: another one has to be chosen
+	Asked   string // that model; empty for the one of the conversation
+	Warning error  // of closing the one left
 }

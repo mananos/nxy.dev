@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,4 +62,15 @@ func TestShellFlow(t *testing.T) {
 	if n := w.saved(); n != 1 {
 		t.Fatalf("%d sessions saved", n)
 	}
+
+	// a model that is not there is named once, and it is the one asked for
+	w.start("--continue", "--model", "falso/ninguno")
+	w.expect("falso/ninguno")
+	w.expect("Elegí el modelo")
+	time.Sleep(time.Second)
+	if got := w.s.Output(); strings.Contains(got, "ya no está disponible: elegí") {
+		t.Fatalf("said twice:\n%s", got)
+	}
+	w.send("\x1b")
+	w.quit()
 }

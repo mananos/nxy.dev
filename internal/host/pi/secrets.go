@@ -77,6 +77,65 @@ func leadsToSecret(path string) (bool, error) {
 	return err == nil && secretPath(long), nil
 }
 
+// afternoon is where a screenshot of macOS has a narrow no-break space.
+var afternoon = regexp.MustCompile(`(?i) (AM|PM)\.`)
+
+// secretVariant reports whether some of the other names that the read of Pi
+// tries for a path that does not exist is of keys. They are looked at always:
+// only one that exists can lead anywhere else.
+func secretVariant(path string) (bool, error) {
+	curly := strings.ReplaceAll(path, "'", "\u2019")
+	// there is no normalizing to NFD without another module: every decomposed
+	// name that could be the one asked for counts
+	others := []string{afternoon.ReplaceAllString(path, "\u202f${1}."), curly}
+	others = append(append(others, decomposed(path)...), decomposed(curly)...)
+	for _, other := range others {
+		if secret, err := leadsToSecret(other); secret || err != nil {
+			return secret, err
+		}
+	}
+	return false, nil
+}
+
+// decomposed are the paths there are where a name of the absolute path that has
+// a letter with accent is taken for one that has them apart from their letters.
+func decomposed(path string) []string {
+	volume := filepath.VolumeName(path)
+	found := []string{volume + string(filepath.Separator)}
+	taken := false
+	for _, part := range strings.Split(filepath.ToSlash(path[len(volume):]), "/") {
+		if part == "" {
+			continue
+		}
+		accented := strings.ContainsFunc(part, func(r rune) bool { return r >= 0xc0 })
+		var next []string
+		for _, dir := range found {
+			exact := filepath.Join(dir, part)
+			if _, err := os.Lstat(exact); err == nil {
+				next = append(next, exact)
+			}
+			if !accented {
+				continue
+			}
+			entries, _ := os.ReadDir(dir) // what cannot be listed has no name to give
+			for _, e := range entries {
+				if name := e.Name(); name != part && strings.ContainsFunc(name, apart) {
+					next, taken = append(next, filepath.Join(dir, name)), true
+				}
+			}
+		}
+		found = next
+	}
+	if !taken {
+		return nil
+	}
+	return found
+}
+
+// apart reports whether the rune is one that decomposed names have: a mark, or a
+// jamo of Hangul.
+func apart(r rune) bool { return unicode.Is(unicode.M, r) || r >= 0x1100 && r <= 0x11ff }
+
 // secretFile reports whether the path of a tool, read as Pi reads it working in
 // dir, is of a file with keys.
 func secretFile(dir, raw string) (bool, error) {
@@ -111,6 +170,12 @@ func blockedWhy(dir, tool string, input json.RawMessage) string {
 		raw = "."
 	}
 	secret, err := secretFile(dir, raw)
+	if tool == "read" && !secret && err == nil {
+		var path string
+		if path, err = piPath(dir, raw); err == nil {
+			secret, err = secretVariant(path)
+		}
+	}
 	switch {
 	case err != nil:
 		return unknown

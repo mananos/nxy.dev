@@ -39,14 +39,16 @@ func recentFrom(c chat.Chat) int {
 	return 0
 }
 
-// resumed shows the last of a conversation that is gone on with, and if its model
-// cannot be used says so and opens the list to choose another.
-func (s *shell) resumed(missing bool) {
+// resumed shows the last of a conversation that is gone on with, and if the model
+// asked for cannot be used says so and opens the list to choose another. asked
+// is that model, which may not be the one the conversation was left with.
+func (s *shell) resumed(missing bool, asked string) {
 	s.painter.From(recentFrom(s.chat))
 	if missing {
-		s.hint = "El modelo " + cmp.Or(s.chat.Model, "de esta charla") + " ya no está disponible: elegí otro."
+		model := cmp.Or(asked, s.chat.Model)
+		s.hint = "El modelo " + cmp.Or(model, "de esta charla") + " ya no está disponible: elegí otro."
 		// the engine may say it too, and why: then that is enough, with the list
-		s.echo = echo{hint: s.hint, said: s.chat.Model, named: true}
+		s.echo = echo{hint: s.hint, said: model, named: true}
 		s.models("")
 	}
 }

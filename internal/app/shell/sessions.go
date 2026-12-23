@@ -82,7 +82,7 @@ func (s *shell) entered(c change) {
 	if o.Warning != nil {
 		s.hint = failure(o.Warning)
 	}
-	s.resumed(o.Missing)
+	s.resumed(o.Missing, o.Asked)
 }
 
 // follow takes the records of the conversation saved after from.
