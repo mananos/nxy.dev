@@ -22,6 +22,8 @@ const (
 	fakePiLockVar = "NXY_SHELL_TEST_LOCK"
 	// fakeMissingVar set makes the fake say that rg and fd are not there.
 	fakeMissingVar = "NXY_SHELL_TEST_MISSING"
+	// fakeBridgeVar set makes the fake use a model of the bridge.
+	fakeBridgeVar = "NXY_SHELL_TEST_BRIDGE"
 )
 
 func shellTestWanted() bool { return os.Getenv(shellTestVar) != "" }
@@ -118,6 +120,9 @@ func fakeShellPi() {
 	models := []map[string]any{
 		{"provider": "falso", "id": "uno", "name": "Uno", "contextWindow": 1000},
 		{"provider": "otro", "id": "dos", "name": "Dos", "contextWindow": 1000},
+	}
+	if os.Getenv(fakeBridgeVar) != "" {
+		models[0]["provider"] = "claude-bridge"
 	}
 	model := models[0]
 	level := "off"

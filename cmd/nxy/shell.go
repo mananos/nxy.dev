@@ -302,7 +302,7 @@ func (s *shellSessions) end() (string, error) {
 // messages, and is named in missing.
 func launchPi(noAsk bool, told *pi.Told, said *words.Words, missing *string) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices})
 		if err != nil {
 			return nil, err
 		}

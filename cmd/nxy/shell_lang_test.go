@@ -150,6 +150,40 @@ func TestShellLang(t *testing.T) {
 		}
 	})
 
+	// what each language shows of the notice of the bridge, on one line
+	bridge := map[string]string{"es": "este puente es sólo para uso propio", "en": "this bridge is only for your own use"}
+	for first, then := range map[string]string{"en": "es", "es": "en"} {
+		t.Run("the notice of the bridge of a chat in "+first+" is not repeated in "+then, func(t *testing.T) {
+			w := newShellWorld(t)
+			t.Setenv(fakeBridgeVar, "1")
+			mustWrite(t, installedPiSession(), "")
+			w.start("--lang", first)
+			w.expect(bridge[first])
+			w.send("hola\r")
+			w.expect("eco:hola")
+			w.quitSaying(map[string]string{"es": "otra vez", "en": "again to exit"}[first])
+			id := w.howToResume()
+
+			w.start("--lang", then, "--resume", id)
+			w.expect(bridge[first]) // the history, as it was saved
+			w.send("sigue\r")
+			w.expect("eco:sigue")
+			w.quitSaying(map[string]string{"es": "otra vez", "en": "again to exit"}[then])
+
+			files, err := filepath.Glob(filepath.Join(w.home, "sessions", "*", id+".jsonl"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("%q, %v", files, err)
+			}
+			saved, err := os.ReadFile(files[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a, b := strings.Count(string(saved), bridge[first]), strings.Count(string(saved), bridge[then]); a != 1 || b != 0 {
+				t.Errorf("%d notices in %s and %d in %s:\n%s", a, first, b, then, saved)
+			}
+		})
+	}
+
 	t.Run("the catalog is not read when the program starts", func(t *testing.T) {
 		self, err := os.Executable()
 		if err != nil {

@@ -51,6 +51,9 @@ type Options struct {
 	// Told is shared by the Sessions that say a thing only once among them; nil
 	// leaves it to this one.
 	Told *Told
+	// Notices are the texts of the notices the conversation already has; the
+	// notice of a provider among them is not told again.
+	Notices []string
 
 	// swapped by the tests
 	argv    []string // instead of the located Pi
@@ -622,8 +625,10 @@ func (s *Session) emit(e chat.Event) {
 	s.out.push(e)
 	if e.Type == chat.Model && providerOf(e.Model) != s.provider {
 		s.provider = providerOf(e.Model)
-		if notice := providers[s.provider].notice; notice != "" {
-			s.emit(chat.Event{Type: chat.Notice, Level: "note", Text: s.opts.Words.Say(notice)})
+		if notice := providers[s.provider].notice; notice != "" && !noticed(s.opts.Notices, notice) {
+			text := s.opts.Words.Say(notice)
+			s.opts.Notices = append(s.opts.Notices, text)
+			s.emit(chat.Event{Type: chat.Notice, Level: "note", Text: text})
 		}
 	}
 }

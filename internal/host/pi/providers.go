@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -47,6 +48,12 @@ func bridgeDir(home string) string { return filepath.Join(home, "pi", "claude") 
 func providerOf(model string) string {
 	provider, _, _ := strings.Cut(model, "/")
 	return provider
+}
+
+// noticed says if the notice of a provider is among those a conversation has, in
+// whatever language it was said.
+func noticed(notices []string, key string) bool {
+	return slices.ContainsFunc(words.Every(key), func(text string) bool { return slices.Contains(notices, text) })
 }
 
 // providerEnv is the value of providersVar.

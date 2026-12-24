@@ -32,6 +32,19 @@ func New(lang string) *Words {
 	return w
 }
 
+// Every is the text of a key in each language. The catalogs are read only now.
+func Every(key string) []string {
+	files, err := locales.ReadDir("locales")
+	if err != nil {
+		panic("words: no catalogs: " + err.Error())
+	}
+	texts := make([]string, 0, len(files))
+	for _, f := range files {
+		texts = append(texts, New(strings.TrimSuffix(f.Name(), ".json")).Say(key))
+	}
+	return texts
+}
+
 // Lang is the language of the texts: es or en.
 func (w *Words) Lang() string { return w.lang }
 

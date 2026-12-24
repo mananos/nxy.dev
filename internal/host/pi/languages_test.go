@@ -40,6 +40,45 @@ func (c *client) told() []string {
 // key is one of the catalog that was left without saying.
 var key = regexp.MustCompile(`\bpi\.[a-z_]{4,}`)
 
+// TestClearerEnglish: three sentences that are said whole, in both languages.
+func TestClearerEnglish(t *testing.T) {
+	nodeVersion = func(string) (string, error) { return "v20.11.1", nil }
+	t.Cleanup(func() { nodeVersion = realNodeVersion })
+	old := checkNode("node", ">=22.19.0")
+
+	for _, l := range []struct{ lang, login, bridge, page, node string }{
+		{
+			lang:   "es",
+			login:  "Para entrar, corré afuera (o poné su clave en el entorno):",
+			bridge: "Para entrar, corré afuera:",
+			page:   "Cómo instalarlo está en:",
+			node:   "tenés 20.11.1 y Pi pide 22.19.0 o mayor",
+		},
+		{
+			lang:   "en",
+			login:  "To sign in, run this outside nxy shell (or put its key in the environment):",
+			bridge: "To sign in, run this outside nxy shell:",
+			page:   "Install instructions:",
+			node:   "you have 20.11.1 and Pi needs 22.19.0 or newer",
+		},
+	} {
+		w := words.New(l.lang)
+		for model, head := range map[string]string{"anthropic/x": l.login, "claude-bridge/opus": l.bridge} {
+			got, _, _ := strings.Cut(withLogin(w, "", model, "home", "linux"), "\n")
+			if got != head {
+				t.Errorf("%s %s: %q, want %q", l.lang, model, got, head)
+			}
+		}
+		if got := searchNotice(w, "linux", "", []string{"rg"}); !slices.Contains(strings.Split(got, "\n"), chat.Command+programs["rg"].page) ||
+			!strings.Contains(got, " "+l.page+"\n") {
+			t.Errorf("%s: %q does not say %q", l.lang, got, l.page)
+		}
+		if got := w.Error(old); !strings.HasSuffix(got, ": "+l.node) {
+			t.Errorf("%s: %q, want it to end with %q", l.lang, got, l.node)
+		}
+	}
+}
+
 func TestPiLanguages(t *testing.T) {
 	// sent is a message the fake fails, and the event that tells it.
 	sent := func(o Options, message string, last chat.Type) func(*testing.T, *words.Words) (error, []string) {
@@ -137,7 +176,7 @@ func TestPiLanguages(t *testing.T) {
 		{name: "no node", want: ErrNoNode, es: []string{"no encontré node", "comprobalo con: node --version"},
 			en: []string{"node was not found", "check it with: node --version"}, run: missing(engines, "")},
 		{name: "old node", want: ErrOldNode, es: []string{"tenés 20.11.1 y Pi pide 22.19.0"},
-			en: []string{"you have 20.11.1 and Pi asks for 22.19.0"}, run: missing(engines, "v20.11.1")},
+			en: []string{"you have 20.11.1 and Pi needs 22.19.0"}, run: missing(engines, "v20.11.1")},
 		{name: "missing programs", es: []string{"Falta ripgrep", "buscar archivos por nombre (find)", "terminal nueva"},
 			en:  []string{"ripgrep is missing", "finding files by name (find)", "new terminal"},
 			run: sent(Options{Env: []string{fakeModeVar + "=sin programas"}}, "hola", chat.TurnEnded)},
@@ -375,4 +414,47 @@ console.log(JSON.stringify(out));
 			}
 		}
 	})
+}
+
+// TestBridgeNoticeOnce: the notice of the bridge is told once in each
+// conversation, whatever the language it was saved in.
+func TestBridgeNoticeOnce(t *testing.T) {
+	// the Spanish one as it was saved before there were languages
+	notices := map[string]string{
+		"es": "Con una suscripción de Claude, este puente es sólo para uso propio; para otras personas hace falta una API key.",
+		"en": "With a Claude subscription, this bridge is only for your own use; other people need an API key.",
+	}
+	// told are the notices of the bridge after going to it, away and back
+	told := func(t *testing.T, lang string, had ...string) []string {
+		c := open(t, Options{Words: words.New(lang), Env: []string{fakeModeVar + "=puente"}, Notices: had})
+		for _, provider := range []string{"claude-bridge", "anthropic", "claude-bridge"} {
+			if err := c.s.SetModel(provider, "opus"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		var out []string
+		for _, text := range c.told() {
+			if text == notices["es"] || text == notices["en"] {
+				out = append(out, text)
+			}
+		}
+		return out
+	}
+	for _, lang := range []string{"es", "en"} {
+		for _, saved := range []string{"es", "en"} {
+			t.Run("saved in "+saved+", resumed in "+lang, func(t *testing.T) {
+				if got := told(t, lang, "otro aviso", notices[saved]); len(got) != 0 {
+					t.Errorf("told again: %q", got)
+				}
+			})
+		}
+		t.Run("without it, in "+lang, func(t *testing.T) {
+			// one that only looks like it does not count
+			if got := told(t, lang, "otro aviso", notices["es"]+" y más"); !slices.Equal(got, []string{notices[lang]}) {
+				t.Errorf("told %q", got)
+			}
+		})
+	}
 }

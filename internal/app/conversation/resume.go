@@ -53,6 +53,11 @@ func relaunch(c Config, saved session.Replayed) (Engine, error) {
 		Model:  cmp.Or(c.Model, saved.Chat.Model),
 		Effort: cmp.Or(c.Effort, saved.Chat.Effort),
 	}
+	for _, it := range saved.Chat.Items {
+		if it.Kind == chat.KindNotice {
+			o.Notices = append(o.Notices, it.Text)
+		}
+	}
 	// Without a message the engine may have kept nothing to go on with.
 	if slices.ContainsFunc(saved.Chat.Items, func(it chat.Item) bool { return it.Kind == chat.KindUser }) {
 		if saved.Chat.Session == "" {

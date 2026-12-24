@@ -227,6 +227,16 @@ func TestWords(t *testing.T) {
 		}
 	})
 
+	t.Run("Every", func(t *testing.T) {
+		got := Every("shell.leave_hint")
+		slices.Sort(got)
+		want := []string{New("es").Say("shell.leave_hint"), New("en").Say("shell.leave_hint")}
+		slices.Sort(want)
+		if !slices.Equal(got, want) || got[0] == got[1] {
+			t.Errorf("Every = %q, want %q", got, want)
+		}
+	})
+
 	t.Run("Fault", func(t *testing.T) {
 		w := &Words{texts: map[string]string{
 			"gone":   "no está {name}",
