@@ -388,7 +388,7 @@ func fakeShellPi() {
 					{"id": "nuevo", "name": "Nuevo", "ready": added, "account": true, "key": true},
 				}
 				if os.Getenv(fakeBridgeVar) != "" {
-					list = append(list, map[string]any{"id": "claude-bridge", "name": "Claude", "ready": true, "account": true})
+					list = append(list, map[string]any{"id": "claude-bridge", "name": "claude-bridge", "ready": true, "account": true})
 				}
 				b, _ := json.Marshal(list)
 				say(map[string]any{"type": "extension_ui_request", "id": "l", "method": "setStatus",

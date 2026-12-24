@@ -58,6 +58,7 @@ func extensionProblems(src string) []string {
 // notTexts are the literals with letters that nobody reads as a text, each with
 // why it is here. One that is no longer in the code is to be removed.
 var notTexts = map[string]string{
+	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
 	"command":       "field of the input of a tool",
 	"path":          "field of the input of a tool",

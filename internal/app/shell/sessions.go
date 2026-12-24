@@ -83,7 +83,7 @@ func (s *shell) entered(c change) {
 	if o.NoProvider { // the list to sign in goes before the one of the models
 		s.restore() // what was written meanwhile has no provider to go to
 		s.resumed(false, "")
-		s.offerLogin(false)
+		s.offerLogin(false, o.Asked)
 	} else {
 		s.resumed(o.Missing, o.Asked)
 	}

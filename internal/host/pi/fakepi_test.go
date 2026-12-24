@@ -468,7 +468,7 @@ func fakePi() {
 				list, _ := json.Marshal([]map[string]any{
 					{"id": "anthropic", "name": "Anthropic", "ready": true, "account": true, "key": true},
 					{"id": "nuevo", "name": "Nuevo", "ready": id == "nuevo", "account": false, "key": true},
-					{"id": "claude-bridge", "name": "Claude", "ready": true, "account": false, "key": true},
+					{"id": "claude-bridge", "name": "claude-bridge", "ready": true, "account": false, "key": true},
 					{"id": "ambiente", "name": "Ambiente", "ready": true, "account": false, "key": false},
 				})
 				status, _ := json.Marshal(map[string]any{

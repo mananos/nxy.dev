@@ -65,11 +65,19 @@ func (s *shell) login(arg string) {
 }
 
 // offerLogin opens the list to sign in, because there is no provider ready.
-// With pick, the list of sessions follows the login.
-func (s *shell) offerLogin(pick bool) {
+// With pick, the list of sessions follows the login. The list starts on the
+// provider of asked, the model asked for, or without one on that of the chat.
+func (s *shell) offerLogin(pick bool, asked string) {
 	s.noProvider, s.pick = true, pick
 	s.hint = s.Words.Say("shell.login.offer")
 	s.login("")
+	if s.menu != nil {
+		// read when it is used: the model of the chat may arrive later
+		s.menu.start = func() string {
+			provider, _, _ := strings.Cut(cmp.Or(asked, s.chat.Model), "/")
+			return provider
+		}
+	}
 }
 
 // ways asks how to sign in to p, if there is more than one way.

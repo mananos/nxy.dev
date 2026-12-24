@@ -21,6 +21,16 @@ type picker struct {
 	selected int
 	loading  bool
 	info     bool // only to be read
+	// start is the value a list offered by itself starts on, the first if it has
+	// none such; nil otherwise.
+	start func() string
+	moved bool // the person moved or filtered: it stays where it is
+}
+
+// stand selects the value the list starts on.
+func (p *picker) stand() {
+	value := p.start()
+	p.selected = max(slices.IndexFunc(p.shown(), func(o option) bool { return o.value == value }), 0)
 }
 
 // option is one that can be chosen.
@@ -150,7 +160,11 @@ func (s *shell) changed(c change) {
 			return
 		}
 		c.list.options, c.list.loading = c.loaded, false
-		c.list.current()
+		if c.list.start != nil && !c.list.moved {
+			c.list.stand()
+		} else {
+			c.list.current()
+		}
 		return
 	}
 	s.changing--
@@ -200,9 +214,9 @@ func (s *shell) menuKey(k input.Key) bool {
 	shown := p.shown()
 	switch k.Kind {
 	case input.Up:
-		p.selected = max(p.selected-1, 0)
+		p.selected, p.moved = max(p.selected-1, 0), true
 	case input.Down:
-		p.selected = max(min(p.selected+1, len(shown)-1), 0)
+		p.selected, p.moved = max(min(p.selected+1, len(shown)-1), 0), true
 	case input.Enter:
 		switch {
 		case p.info:
@@ -234,7 +248,7 @@ func (s *shell) menuKey(k input.Key) bool {
 
 func (p *picker) narrow(filter string) {
 	if !p.info {
-		p.filter, p.selected = filter, 0
+		p.filter, p.selected, p.moved = filter, 0, true
 	}
 }
 

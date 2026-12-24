@@ -133,7 +133,7 @@ func Run(ctx context.Context, c Config) error {
 		if c.Resumed {
 			s.resumed(false, "")
 		}
-		s.offerLogin(c.Pick)
+		s.offerLogin(c.Pick, c.Asked)
 	case c.Resumed:
 		s.resumed(c.Choose, c.Asked)
 	case c.Pick:
@@ -172,6 +172,9 @@ func Run(ctx context.Context, c Config) error {
 				s.chat.Apply(*r.Event)
 				if r.Event.Type == chat.Model {
 					s.unusable = false
+					if p := s.menu; p != nil && p.start != nil && !p.moved && !p.loading {
+						p.stand()
+					}
 				}
 				if r.Event.Type == chat.Question {
 					s.reasked(r.Event.ID)

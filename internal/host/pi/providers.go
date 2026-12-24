@@ -17,6 +17,8 @@ import (
 const providersVar = "NXY_PROVIDERS"
 
 type providerTraits struct {
+	// name is how it is shown, instead of the name Pi tells.
+	name string
 	// env is set in Pi while the provider is chosen; home is the folder of nxy.
 	env func(home string) map[string]string
 	// notice is the key of what is told to the person when the provider is
@@ -37,6 +39,7 @@ var providers = map[string]providerTraits{
 	// Claude through the bridge: its own configuration folder keeps the hooks
 	// and plugins of Claude Code out of the conversation.
 	"claude-bridge": {
+		name: "Claude",
 		env: func(home string) map[string]string {
 			return map[string]string{"CLAUDE_CONFIG_DIR": bridgeDir(home)}
 		},

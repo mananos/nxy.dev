@@ -19,7 +19,10 @@ type signer struct {
 	providers []chat.Provider
 	models    []chat.ModelInfo
 	asked     []string // the refresh of every Providers call
+	model     string   // the one the conversation was left with
 }
+
+func (s *signer) Snapshot() (chat.Chat, int) { return chat.Chat{Model: s.model}, 0 }
 
 func (s *signer) Providers(refresh string) ([]chat.Provider, error) {
 	s.mu.Lock()
@@ -147,13 +150,14 @@ func TestShellLogin(t *testing.T) {
 	type texts struct {
 		title, ready, missing, way, browser, noBrowser, key      string
 		lending, done, cancelled, failed, code, out, retry, busy string
-		pick, help, incomplete                                   string
+		pick, help, incomplete, none                             string
 	}
 	languages := map[string]texts{
 		"es": {
 			title: "Entrar a un proveedor", ready: "Listos", missing: "Sin entrar", way: "Cómo entrar a Falta Uno",
 			browser: "Con la cuenta, abriendo el navegador", noBrowser: "Con la cuenta, sin abrir el navegador", key: "Con una clave",
-			lending: "Le paso la terminal al programa de Solo Clave", done: "Entraste a Solo Clave.",
+			lending: "Le paso la terminal al programa de Solo Clave. Al terminar volvés a la charla.", done: "Entraste a Solo Clave.",
+			none:      "Acá no se puede entrar a un proveedor.",
 			cancelled: "Cancelaste la entrada a Solo Clave.", failed: "No se pudo entrar a Solo Clave", code: "código 3",
 			out: "Solo Clave sigue sin entrar.", retry: "/login solo",
 			busy: "Está trabajando: esperá a que termine o frenalo con Esc antes de entrar a un proveedor.",
@@ -163,7 +167,8 @@ func TestShellLogin(t *testing.T) {
 		"en": {
 			title: "Sign in to a provider", ready: "Ready", missing: "Not signed in", way: "How to sign in to Falta Uno",
 			browser: "With your account, opening the browser", noBrowser: "With your account, without opening the browser", key: "With a key",
-			lending: "Handing the terminal to the program of Solo Clave", done: "You are signed in to Solo Clave.",
+			lending: "Handing the terminal to the Solo Clave sign-in program. You'll be back in the chat when it ends.", done: "You are signed in to Solo Clave.",
+			none:      "You can't sign in to a provider from here.",
 			cancelled: "You cancelled signing in to Solo Clave.", failed: "Could not sign in to Solo Clave", code: "code 3",
 			out: "Solo Clave is still not signed in.", retry: "/login solo",
 			busy: "It is working: wait for it to finish or stop it with Esc before signing in to a provider.",
@@ -297,6 +302,13 @@ func TestShellLogin(t *testing.T) {
 				s.enteredNothing()
 			})
 
+			t.Run("without a way to sign in it says so", func(t *testing.T) {
+				s := startSigning(t, lang, succeeds, func(c *Config) { c.Login = nil })
+				s.type_("/login\r")
+				s.expect(want.none)
+				s.enteredNothing()
+			})
+
 			t.Run("the help names it", func(t *testing.T) {
 				s := startSigning(t, lang, succeeds, nil)
 				s.type_("/help\r")
@@ -410,4 +422,101 @@ func TestShellNoProvider(t *testing.T) {
 		s.esc()
 		s.expect(closed)
 	})
+
+	const (
+		down   = "\x1b[B"
+		first  = "→ Puesto"
+		middle = "→ Falta Uno"
+		last   = "→ Solo Clave"
+	)
+	// offered is a shell that opens with the list, the chat left with model
+	offered := func(t *testing.T, model string, set func(*Config)) *signing {
+		return startSigning(t, "es", succeeds, func(c *Config) {
+			c.NoProvider = true
+			c.Chat.(*signer).model = model
+			if set != nil {
+				set(c)
+			}
+		})
+	}
+	// late tells the model of the chat once the list is there, and returns once
+	// it was taken and painted
+	late := func(s *signing, model string) {
+		s.happen(chat.Event{Type: chat.Model, Model: model}, chat.Event{Type: chat.Model, Model: model})
+	}
+	stands := func(s *signing, want string) {
+		s.t.Helper()
+		if frame := s.frame(); !strings.Contains(frame, want) {
+			s.t.Fatalf("not on %q:\n%s", want, frame)
+		}
+	}
+
+	t.Run("the list starts on the provider of the chat", func(t *testing.T) {
+		s := offered(t, "solo/uno", nil)
+		s.expect(last)
+		s.type_("\r")
+		s.entered("solo key")
+	})
+
+	t.Run("on the first if that provider is not listed", func(t *testing.T) {
+		s := offered(t, "otro/uno", nil)
+		s.expect(first)
+	})
+
+	t.Run("on the provider of the model asked for", func(t *testing.T) {
+		s := offered(t, "falta/uno", func(c *Config) { c.Choose, c.Asked = true, "solo/ninguno" })
+		s.expect(last)
+	})
+
+	t.Run("a model that arrives late moves it", func(t *testing.T) {
+		s := offered(t, "", nil)
+		s.expect(first)
+		late(s, "solo/uno")
+		stands(s, last)
+	})
+
+	t.Run("not once the person moved", func(t *testing.T) {
+		s := offered(t, "", nil)
+		s.expect(first)
+		s.type_(down)
+		s.expect(middle)
+		late(s, "solo/uno")
+		stands(s, middle)
+	})
+
+	t.Run("nor once it was filtered", func(t *testing.T) {
+		s := offered(t, "", nil)
+		s.expect(first)
+		s.type_("l")
+		s.expect(middle)
+		late(s, "solo/uno")
+		stands(s, middle)
+	})
+
+	t.Run("/login written by hand starts on the first", func(t *testing.T) {
+		s := startSigning(t, "es", succeeds, func(c *Config) { c.Chat.(*signer).model = "solo/uno" })
+		s.type_("/login\r")
+		s.expect(first)
+		late(s, "solo/uno")
+		stands(s, first)
+	})
+
+	for name, c := range map[string]struct{ asked, want string }{
+		"changing to a chat starts on its provider":          {"", middle},
+		"changing to a chat starts on that of the one asked": {"solo/ninguno", last},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newShelf(entry("a", "charla guardada"))
+			s := startSigning(t, "es", succeeds, func(cfg *Config) { cfg.Sessions, cfg.ID = store, "b" })
+			other := &signer{engine: s.engine.engine, providers: s.engine.providers, model: "falta/uno"}
+			store.open["a"] = func() (Opened, error) {
+				return Opened{ID: "a", Chat: other, NoProvider: true, Missing: c.asked != "", Asked: c.asked}, nil
+			}
+			s.type_("/sessions\r")
+			s.expect("charla guardada")
+			s.type_("\r")
+			store.chose(t, "a")
+			s.expect(c.want)
+		})
+	}
 }

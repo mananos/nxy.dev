@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -232,7 +233,8 @@ func (s *Session) Providers(refresh string) ([]chat.Provider, error) {
 				p.Ready = ready
 			}
 		}
-		out = append(out, chat.Provider{ID: p.ID, Name: p.Name, Ready: p.Ready, Ways: ways})
+		name := cmp.Or(providers[p.ID].name, p.Name)
+		out = append(out, chat.Provider{ID: p.ID, Name: name, Ready: p.Ready, Ways: ways})
 	}
 	return out, nil
 }

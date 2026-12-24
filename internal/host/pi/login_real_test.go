@@ -76,7 +76,7 @@ func TestPiLogin(t *testing.T) {
 		if p := find(list, "anthropic"); p == nil || !slices.Equal(p.Ways, []chat.LoginWay{chat.LoginBrowser, chat.LoginNoBrowser, chat.LoginKey}) {
 			t.Errorf("anthropic = %+v", p)
 		}
-		if p := find(list, "claude-bridge"); p == nil || !slices.Equal(p.Ways, []chat.LoginWay{chat.LoginBrowser, chat.LoginNoBrowser}) {
+		if p := find(list, "claude-bridge"); p == nil || p.Name != "Claude" || !slices.Equal(p.Ways, []chat.LoginWay{chat.LoginBrowser, chat.LoginNoBrowser}) {
 			t.Errorf("claude-bridge = %+v", p)
 		}
 		if p := find(list, "prueba"); p != nil {
