@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -20,7 +21,7 @@ func (s *fakeStore) Open(string, string) (Log, session.Replayed, error) {
 	if err != nil {
 		return nil, session.Replayed{}, err
 	}
-	for _, e := range session.Closing(r.Chat) {
+	for _, e := range session.Closing(r.Chat, "cortada") {
 		rec, err := s.log.Append(e)
 		if err != nil {
 			return nil, session.Replayed{}, err
@@ -84,7 +85,7 @@ func TestResume(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer l.Close()
-		if want := (Options{Dir: "/p", Model: "m", Effort: "high", Session: "/pi/uno"}); len(n.got) != 1 || n.got[0] != want {
+		if want := (Options{Dir: "/p", Model: "m", Effort: "high", Session: "/pi/uno"}); len(n.got) != 1 || !reflect.DeepEqual(n.got[0], want) {
 			t.Fatalf("launched with %+v", n.got)
 		}
 		if c, last := l.Snapshot(); last != before.Last || len(c.Items) != 2 {
@@ -176,6 +177,25 @@ func TestResume(t *testing.T) {
 		n := &launcher{}
 		if _, err := Resume(n.config(&fakeStore{fail: busy})); !errors.Is(err, busy) || len(n.got) != 0 {
 			t.Fatalf("err = %v, launched %+v", err, n.got)
+		}
+	})
+
+	t.Run("tells the engine the notices the chat has", func(t *testing.T) {
+		first := chat.Event{Type: chat.Notice, Level: "note", Text: "uno"}
+		second := chat.Event{Type: chat.Notice, Level: "error", Text: "dos"}
+		for name, events := range map[string][]chat.Event{
+			"with messages":    {first, engine, turn, hello, ended, second},
+			"without messages": {first, engine, second},
+		} {
+			store, n := saved(t, events...), &launcher{}
+			l, err := Resume(n.config(store))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			if got := n.got[0].Notices; !reflect.DeepEqual(got, []string{"uno", "dos"}) {
+				t.Errorf("%s: notices = %q", name, got)
+			}
 		}
 	})
 

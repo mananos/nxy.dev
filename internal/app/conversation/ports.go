@@ -35,6 +35,8 @@ type Options struct {
 	Model   string // empty leaves the engine's
 	Effort  string // thinking level; empty leaves the engine's
 	Session string // what the engine goes on by (chat.Event.Session); empty starts one
+	// Notices are the texts of the notices the conversation already has.
+	Notices []string
 }
 
 // Launch starts an engine.

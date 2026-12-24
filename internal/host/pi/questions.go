@@ -3,16 +3,16 @@ package pi
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"slices"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // ErrNoQuestion is how Answer fails for a question that is not open: unknown,
 // answered, timed out or cancelled.
-var ErrNoQuestion = errors.New("no hay una pregunta abierta con ese id")
+var ErrNoQuestion = words.NewFault("pi.no_question")
 
 // uiRequest is an extension_ui_request. Pi waits for an answer to the four
 // kinds of question; the other methods expect none.
@@ -157,7 +157,11 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		if yes {
 			s.count(q.call)
 		}
-		r.Value = encodeVerdict(verdict{Allow: yes, Reason: reason})
+		v := verdict{Allow: true}
+		if !yes {
+			v = denied(s.opts.Words, reason)
+		}
+		r.Value = encodeVerdict(v)
 	default:
 		a = chat.Answer{Value: a.Value}
 		r.Value = &a.Value

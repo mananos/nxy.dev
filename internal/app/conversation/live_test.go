@@ -298,7 +298,7 @@ func TestLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer l.Close()
-		if want := (Options{Dir: "/p", Model: "m", Effort: "high"}); got != want || len(store.created) != 1 {
+		if want := (Options{Dir: "/p", Model: "m", Effort: "high"}); !reflect.DeepEqual(got, want) || len(store.created) != 1 {
 			t.Fatalf("options %+v, created %d", got, len(store.created))
 		}
 		if err := l.Send("hi"); err != nil || len(engine.sent) != 1 {

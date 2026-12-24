@@ -748,6 +748,45 @@
           "planned": false
         }
       ]
+    },
+    {
+      "id": "shell.lang",
+      "label": "Idioma de nxy shell",
+      "value": null,
+      "source": "default",
+      "options": [
+        "es",
+        "en"
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.lang",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.lang",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
     }
   ],
   "statusline": {

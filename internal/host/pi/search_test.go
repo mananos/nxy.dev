@@ -52,7 +52,7 @@ func TestSearchTools(t *testing.T) {
 			{[]string{"rg", "fd"}, rg + say + tc.rg + "\n" + fd + say + tc.fd + after},
 			{nil, ""},
 		} {
-			if got := searchNotice(tc.goos, tc.manager, one.missing); got != one.want {
+			if got := searchNotice(es, tc.goos, tc.manager, one.missing); got != one.want {
 				t.Errorf("%s %s %v:\n%q\nwant\n%q", tc.goos, tc.manager, one.missing, got, one.want)
 			}
 		}

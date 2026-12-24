@@ -8,13 +8,14 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // Why a session that can be read cannot be gone on with, besides what the engine
 // says when it is launched.
 var (
-	ErrOtherEngine = errors.New("la charla es de otro motor: se puede leer, pero no seguirla con este")
-	ErrNoResume    = errors.New("la charla no guardó con qué retomarla: se puede leer, pero no seguirla")
+	ErrOtherEngine = words.NewFault("conversation.other_engine")
+	ErrNoResume    = words.NewFault("conversation.no_resume")
 )
 
 // Resume goes on with the saved session that c.Header names by Dir and ID, with
@@ -51,6 +52,11 @@ func relaunch(c Config, saved session.Replayed) (Engine, error) {
 		Dir:    c.Header.Dir,
 		Model:  cmp.Or(c.Model, saved.Chat.Model),
 		Effort: cmp.Or(c.Effort, saved.Chat.Effort),
+	}
+	for _, it := range saved.Chat.Items {
+		if it.Kind == chat.KindNotice {
+			o.Notices = append(o.Notices, it.Text)
+		}
 	}
 	// Without a message the engine may have kept nothing to go on with.
 	if slices.ContainsFunc(saved.Chat.Items, func(it chat.Item) bool { return it.Kind == chat.KindUser }) {

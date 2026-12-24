@@ -158,7 +158,7 @@ func TestReplay(t *testing.T) {
 		if got.Header.ID != header.ID || got.Skipped != 0 || got.Size != len(data) || got.Last != len(merged(talk)) {
 			t.Errorf("%+v", got)
 		}
-		if out := Closing(got.Chat); len(out) != 0 {
+		if out := Closing(got.Chat, "cortada"); len(out) != 0 {
 			t.Errorf("nothing was open: %v", out)
 		}
 	})
@@ -205,7 +205,7 @@ func TestReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := got.Chat
-		for _, e := range Closing(c) {
+		for _, e := range Closing(c, "cortada") {
 			c.Apply(e)
 		}
 		if c.Turn.Running || c.Turn.Result != chat.Failed || c.Turn.Error == "" || c.Turn.Trouble != chat.TroubleCut || c.Compacting || len(c.Queue.FollowUp) != 0 {
@@ -223,7 +223,7 @@ func TestReplay(t *testing.T) {
 			{Type: chat.Compacting},
 			{Type: chat.Retry, Retry: &chat.Attempt{Number: 1}},
 		})
-		for _, e := range Closing(c) {
+		for _, e := range Closing(c, "cortada") {
 			c.Apply(e)
 		}
 		if c.Items[0].Open || c.Compacting || c.Retry != nil || c.Turn.Result != "" || len(c.Items) != 1 {

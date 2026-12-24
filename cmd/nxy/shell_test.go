@@ -18,6 +18,9 @@ import (
 
 const shellWait = 30 * time.Second
 
+// denied is what the engine is told, in Spanish, before the reason of a no.
+const denied = "La persona no dio permiso para usar esta herramienta: "
+
 type shellWorld struct {
 	t          *testing.T
 	s          *ptytest.Session
@@ -46,7 +49,8 @@ func (w *shellWorld) start(args ...string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	s, err := ptytest.Start(append([]string{self, "shell"}, args...), []string{shellTestVar + "=1"}, 120, 30)
+	// in Spanish whatever the language of the machine; a later --lang wins
+	s, err := ptytest.Start(append([]string{self, "shell", "--lang", "es"}, args...), []string{shellTestVar + "=1"}, 120, 30)
 	if errors.Is(err, ptytest.ErrUnsupported) {
 		w.t.Skip(err)
 	}
@@ -74,8 +78,14 @@ func (w *shellWorld) send(text string) {
 // quit leaves with Ctrl+C twice and checks that Pi is gone.
 func (w *shellWorld) quit() {
 	w.t.Helper()
+	w.quitSaying("otra")
+}
+
+// quitSaying is quit in the language whose hint to leave has that in it.
+func (w *shellWorld) quitSaying(hint string) {
+	w.t.Helper()
 	w.send("\x03")
-	w.expect("otra")
+	w.expect(hint)
 	w.send("\x03")
 	if code, err := w.s.Wait(shellWait); err != nil || code != 0 {
 		w.t.Fatalf("exit %d, %v\n%s", code, err, w.s.Output())
@@ -148,7 +158,7 @@ func TestShellNothingToContinue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := ptytest.Start([]string{self, "shell", "--continue"}, []string{shellTestVar + "=1"}, 120, 30)
+	s, err := ptytest.Start([]string{self, "shell", "--lang", "es", "--continue"}, []string{shellTestVar + "=1"}, 120, 30)
 	if errors.Is(err, ptytest.ErrUnsupported) {
 		t.Skip(err)
 	}
@@ -192,7 +202,7 @@ func TestShellAsk(t *testing.T) {
 	}
 	turn("uno", "3\r", "peligroso\r")
 	w.expect("no lo permitiste")
-	w.expect("fin1:no:peligroso")
+	w.expect("fin1:no:" + denied + "peligroso")
 	turn("uno", "1\r")
 	w.expect("fin2:si")
 	turn("uno", "2\r") // the yes of before was only for that time
@@ -359,7 +369,7 @@ func TestShell(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), shellWait)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, self, "shell")
+		cmd := exec.CommandContext(ctx, self, "shell", "--lang", "es")
 		cmd.Env = append(os.Environ(), shellTestVar+"=1")
 		cmd.Stdin = strings.NewReader("hola\n")
 		var out, errb bytes.Buffer

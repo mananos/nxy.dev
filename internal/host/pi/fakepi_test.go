@@ -65,6 +65,7 @@ func TestMain(m *testing.M) {
 type fakeEntry struct {
 	Argv          []string `json:"argv,omitempty"`
 	Providers     string   `json:"providers,omitempty"` // NXY_PROVIDERS
+	Words         string   `json:"words,omitempty"`     // NXY_WORDS
 	Type          string   `json:"type,omitempty"`
 	Message       string   `json:"message,omitempty"`
 	StreamingMode string   `json:"streamingBehavior,omitempty"`
@@ -121,7 +122,7 @@ var fakeModels = []struct {
 }
 
 func fakePi() {
-	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS")})
+	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS"), Words: os.Getenv("NXY_WORDS")})
 	if os.Getenv(fakeProbeVar) != "" { // as Pi probes for a program it needs
 		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
 		fakeLog(fakeEntry{Type: probed})

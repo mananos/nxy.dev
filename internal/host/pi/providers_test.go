@@ -71,10 +71,10 @@ func TestProviders(t *testing.T) {
 		} {
 			c := open(t, Options{Model: model, Env: bridged})
 			err := c.s.Send("sin cuenta")
-			if err == nil || !strings.Contains(err.Error(), want) {
+			if err == nil || !strings.Contains(es.Error(err), want) {
 				t.Fatalf("%s: err = %v", model, err)
 			}
-			if own := strings.Contains(err.Error(), ownDir); own != strings.HasPrefix(model, "claude-bridge/") {
+			if own := strings.Contains(es.Error(err), ownDir); own != strings.HasPrefix(model, "claude-bridge/") {
 				t.Errorf("%s: err = %v", model, err)
 			}
 			c.until(func(e chat.Event) bool { return e.Type == chat.Notice && e.Trouble == chat.TroubleLogin })
@@ -93,15 +93,15 @@ func TestProviders(t *testing.T) {
 			"linux":   unix,
 			"darwin":  unix,
 		} {
-			got := withLogin("no", "claude-bridge/opus", home, goos)
+			got := withLogin(es, "no", "claude-bridge/opus", home, goos)
 			if want := "no\nPara entrar, corré afuera:\n\t" + command; got != want {
 				t.Errorf("%s: %q, want %q", goos, got, want)
 			}
-			if again := withLogin(got, "casa/chico", home, goos); again != got {
+			if again := withLogin(es, got, "casa/chico", home, goos); again != got {
 				t.Errorf("%s: said twice: %q", goos, again)
 			}
 			want := "no\nPara entrar, corré afuera (o poné su clave en el entorno):\n\tpi auth login casa"
-			if got := withLogin("no", "casa/chico", home, goos); got != want {
+			if got := withLogin(es, "no", "casa/chico", home, goos); got != want {
 				t.Errorf("%s: %q, want %q", goos, got, want)
 			}
 		}
@@ -119,7 +119,7 @@ func TestProviders(t *testing.T) {
 		if !errors.As(err, &problem) {
 			t.Fatalf("err = %v", err)
 		}
-		if got := c.notices(); len(got) != 1 || got[0] != err.Error() {
+		if got := c.notices(); len(got) != 1 || got[0] != es.Error(err) {
 			t.Errorf("notices = %q, want %q", got, err)
 		}
 	})

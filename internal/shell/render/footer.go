@@ -1,17 +1,18 @@
 package render
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // View is what there is to draw.
 type View struct {
+	Words  *words.Words // of the language the person reads
 	Chat   chat.Chat
 	Text   string // of the box
 	Cursor int    // byte of Text the cursor is before
@@ -50,7 +51,7 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol int) {
 	}
 
 	if v.Menu != nil {
-		menu, col := menuRows(*v.Menu, v.Width, max(room-len(foot)-len(above), min(room-len(foot), 4)), noColor)
+		menu, col := menuRows(v.Words, *v.Menu, v.Width, max(room-len(foot)-len(above), min(room-len(foot), 4)), noColor)
 		if over := len(above) + len(menu) + len(foot) - room; over > 0 {
 			above = above[min(over, len(above)):]
 		}
@@ -79,40 +80,45 @@ func statusLines(v View) []line {
 	c := v.Chat
 	var out []line
 	if c.Retry != nil {
-		out = append(out, retryLine(*c.Retry))
+		out = append(out, retryLine(v.Words, *c.Retry))
 	}
 	if c.Compacting {
-		out = append(out, text("Compactando la charla…", dim))
+		out = append(out, text(v.Words.Say("shell.status.compacting"), dim))
 	}
 	// while a question is open it is the person who is awaited
 	waits := slices.ContainsFunc(c.Items, func(it chat.Item) bool { return it.Kind == chat.KindQuestion && it.Open })
 	if len(out) == 0 && c.Turn.Running && !waits {
-		out = append(out, text("Trabajando…", dim))
+		out = append(out, text(v.Words.Say("shell.status.working"), dim))
 	}
 	for _, queued := range [][]string{c.Queue.Steering, c.Queue.FollowUp} {
 		for _, m := range queued {
-			out = append(out, line{spans: []span{{"en cola: " + oneLine(m), dim}}, cut: true})
+			out = append(out, line{spans: []span{{v.Words.Say("shell.status.queued", "message", oneLine(m)), dim}}, cut: true})
 		}
 	}
 	for _, l := range strings.Split(v.Hint, "\n") {
-		if words := oneLine(strings.TrimPrefix(l, chat.Command)); words != "" {
-			out = append(out, text(words, attention))
+		if said := oneLine(strings.TrimPrefix(l, chat.Command)); said != "" {
+			out = append(out, text(said, attention))
 		}
 	}
 	return out
 }
 
-func retryLine(a chat.Attempt) line {
-	s := fmt.Sprintf("Reintento %d", a.Number)
-	if a.Max > 0 {
-		s += fmt.Sprintf(" de %d", a.Max)
+func retryLine(w *words.Words, a chat.Attempt) line {
+	name := TroubleWords(w, a.Trouble)
+	first, n := utf8.DecodeRuneInString(name)
+	trouble := strings.ToLower(string(first)) + name[n:]
+	seconds := (a.DelayMS + 999) / 1000
+	var s string
+	switch {
+	case a.Max > 0 && a.DelayMS > 0:
+		s = w.Say("shell.retry.of_in", "number", a.Number, "max", a.Max, "seconds", seconds, "trouble", trouble)
+	case a.Max > 0:
+		s = w.Say("shell.retry.of", "number", a.Number, "max", a.Max, "trouble", trouble)
+	case a.DelayMS > 0:
+		s = w.Say("shell.retry.in", "number", a.Number, "seconds", seconds, "trouble", trouble)
+	default:
+		s = w.Say("shell.retry.plain", "number", a.Number, "trouble", trouble)
 	}
-	if a.DelayMS > 0 {
-		s += fmt.Sprintf(" en %ds", (a.DelayMS+999)/1000)
-	}
-	words := TroubleWords(a.Trouble)
-	first, n := utf8.DecodeRuneInString(words)
-	s += ": " + strings.ToLower(string(first)) + words[n:]
 	if why := oneLine(a.Error); why != "" {
 		s += " (" + why + ")"
 	}
@@ -166,9 +172,9 @@ func footerLine(v View) line {
 	c := v.Chat
 	missed := responded(c)
 	// unknown is what is said of a datum that is not known
-	unknown := func(words string) string {
+	unknown := func(said string) string {
 		if missed {
-			return words
+			return said
 		}
 		return ""
 	}
@@ -178,23 +184,23 @@ func footerLine(v View) line {
 	case found:
 		who += " · " + model
 	case who == "":
-		who = unknown("modelo sin informar")
+		who = unknown(v.Words.Say("shell.footer.model_unknown"))
 	}
-	effort := unknown("effort sin informar")
+	effort := unknown(v.Words.Say("shell.footer.effort_unknown"))
 	if c.Effort != "" {
-		effort = "effort " + oneLine(c.Effort)
+		effort = v.Words.Say("shell.footer.effort", "effort", oneLine(c.Effort))
 	}
 	// the context is asked for when a turn ends or the conversation is compacted:
 	// before that, its absence says nothing
 	asked := c.Context != nil || !c.Turn.Running && c.Turn.Result != ""
-	said := slices.DeleteFunc([]string{who, effort, contextWords(c.Context, missed && asked), spentWords(c.Usage, missed)},
+	said := slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context, missed && asked), spentWords(v.Words, c.Usage, missed)},
 		func(s string) bool { return s == "" })
 	var l line
 	if len(said) > 0 {
 		l = text(strings.Join(said, " · "), dim)
 	}
 	if v.NoAsk {
-		lead := []span{{"no pide permisos", attention}}
+		lead := []span{{v.Words.Say("shell.footer.no_ask"), attention}}
 		if len(said) > 0 {
 			lead = append(lead, span{" · ", dim})
 		}
@@ -214,22 +220,22 @@ func responded(c chat.Chat) bool {
 	return false
 }
 
-func contextWords(u *chat.ContextUse, missed bool) string {
+func contextWords(w *words.Words, u *chat.ContextUse, missed bool) string {
 	switch {
 	case u == nil || u.Used == nil && u.Window == nil:
 		if !missed {
 			return ""
 		}
-		return "contexto sin informar"
+		return w.Say("shell.footer.context_unknown")
 	case u.Used == nil:
 		if !missed {
-			return "contexto máx. " + tokens(*u.Window)
+			return w.Say("shell.footer.context_max", "max", tokens(*u.Window))
 		}
-		return "contexto sin informar (máx. " + tokens(*u.Window) + ")"
+		return w.Say("shell.footer.context_unknown_max", "max", tokens(*u.Window))
 	case u.Window == nil || *u.Window <= 0:
-		return "contexto " + tokens(*u.Used)
+		return w.Say("shell.footer.context_used", "used", tokens(*u.Used))
 	}
-	return fmt.Sprintf("contexto %s/%s (%d%%)", tokens(*u.Used), tokens(*u.Window), *u.Used*100 / *u.Window)
+	return w.Say("shell.footer.context_of", "used", tokens(*u.Used), "window", tokens(*u.Window), "percent", *u.Used*100 / *u.Window)
 }
 
 func tokens(n int) string {
@@ -243,20 +249,20 @@ func tokens(n int) string {
 	return strconv.Itoa(n)
 }
 
-func spentWords(s chat.Spend, missed bool) string {
+func spentWords(w *words.Words, s chat.Spend, missed bool) string {
 	if s.Cost == nil {
 		if !missed {
 			return ""
 		}
-		return "gasto sin informar"
+		return w.Say("shell.footer.spent_unknown")
 	}
 	decimals := 2
 	if *s.Cost > 0 && *s.Cost < 0.01 {
 		decimals = 4
 	}
-	words := "$" + strconv.FormatFloat(*s.Cost, 'f', decimals, 64)
+	cost := "$" + strconv.FormatFloat(*s.Cost, 'f', decimals, 64)
 	if s.Partial {
-		return "gasto al menos " + words
+		return w.Say("shell.footer.spent_at_least", "cost", cost)
 	}
-	return "gasto " + words
+	return w.Say("shell.footer.spent", "cost", cost)
 }

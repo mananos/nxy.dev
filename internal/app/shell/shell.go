@@ -12,20 +12,20 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // sizeEvery is how often the size of the terminal is looked at.
 const sizeEvery = 100 * time.Millisecond
 
-const unsavedNotice = "La charla ya no se guarda: salí y volvé a abrirla."
-
 // Config is what the shell runs with.
 type Config struct {
 	Screen  Screen
 	Chat    Chat
-	NoAsk   bool // tools run without asking
-	NoColor bool // NO_COLOR was asked for
-	Choose  bool // the list of models opens at the start
+	Words   *words.Words // of the language the person reads
+	NoAsk   bool         // tools run without asking
+	NoColor bool         // NO_COLOR was asked for
+	Choose  bool         // the list of models opens at the start
 	// Asked is the model that was asked for and cannot be used, if Choose;
 	// empty leaves the one of the conversation.
 	Asked   string
@@ -104,7 +104,7 @@ func Run(ctx context.Context, c Config) error {
 	}
 	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1),
 		refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), gone: ctx.Done(), ctx: ctx}
-	s.painter.NoColor = c.NoColor
+	s.painter.Words, s.painter.NoColor = c.Words, c.NoColor
 	snapshot, last := c.Chat.Snapshot()
 	s.chat, s.last = snapshot, last
 	s.follow(last)
@@ -162,7 +162,7 @@ func Run(ctx context.Context, c Config) error {
 		case c := <-s.changes:
 			s.changed(c)
 		case err := <-s.refused:
-			s.hint = failure(err)
+			s.hint = s.failure(err)
 		case queued := <-s.stops:
 			s.stopped = &queued
 		case <-s.leaving:
@@ -214,17 +214,13 @@ func (s *shell) delivered(err error) {
 }
 
 // failure says why something could not be done, by its kind.
-func failure(err error) string {
+func (s *shell) failure(err error) string {
 	var p *chat.Problem
 	if errors.As(err, &p) {
-		return render.Explain(p.Trouble, err.Error())
+		return render.Explain(s.Words, p.Trouble, s.Words.Error(err))
 	}
-	return err.Error()
+	return s.Words.Error(err)
 }
-
-// backNotice is all that is left to say of a failure the conversation already
-// tells.
-const backNotice = "El mensaje volvió a la caja."
 
 // echo is a hint that says what a notice or the end of a turn may say too.
 type echo struct {
@@ -237,10 +233,10 @@ type echo struct {
 // failed shows why something was not done. restored: a message went back to the
 // box.
 func (s *shell) failed(err error, restored bool) {
-	s.hint = failure(err)
-	s.echo = echo{hint: s.hint, said: err.Error()}
-	if restored {
-		s.echo.left = backNotice
+	s.hint = s.failure(err)
+	s.echo = echo{hint: s.hint, said: s.Words.Error(err)}
+	if restored { // all that is left to say once the conversation tells it
+		s.echo.left = s.Words.Say("shell.back_to_box")
 	}
 }
 
@@ -266,7 +262,7 @@ func (s *shell) hush() {
 func (s *shell) unsaved() {
 	s.chat.Apply(chat.Event{Type: chat.TurnEnded, Result: chat.Done})
 	s.chat.Apply(chat.Event{Type: chat.Queue})
-	s.chat.Apply(chat.Event{Type: chat.Notice, Level: "error", Text: unsavedNotice})
+	s.chat.Apply(chat.Event{Type: chat.Notice, Level: "error", Text: s.Words.Say("shell.unsaved")})
 }
 
 // measure reads the size of the terminal and reports whether it changed.
@@ -293,10 +289,10 @@ func (s *shell) view() render.View {
 	}
 	hint := s.hint
 	if s.leaving != nil {
-		hint = leaveHint
+		hint = s.Words.Say("shell.leave_hint")
 	}
 	return render.View{
-		Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
+		Words: s.Words, Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
 		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(), Menu: s.menuView(),
 	}
 }

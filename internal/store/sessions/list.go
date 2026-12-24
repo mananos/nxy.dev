@@ -105,7 +105,7 @@ func (s *Store) summary(base string) (h session.Header, sum session.Summary, siz
 	}
 	first, err := bufio.NewReader(io.NewSectionReader(f, 0, info.Size())).ReadBytes('\n')
 	if errors.Is(err, io.EOF) {
-		return h, sum, 0, errors.New("session: empty file or cut header")
+		return h, sum, 0, session.ErrCutHeader
 	}
 	if err != nil {
 		return h, sum, 0, err

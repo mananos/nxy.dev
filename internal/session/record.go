@@ -5,20 +5,22 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // Version is the version of the file format this package writes.
 const Version = 1
 
 // ErrNewer: the file was written by a nxy with a newer format.
-var ErrNewer = errors.New("session saved by a newer version of nxy")
+var ErrNewer = words.NewFault("session.newer")
+
+// ErrCutHeader: the file has not a whole first line.
+var ErrCutHeader = words.NewFault("session.cut_header")
 
 // Header is the first line of a session file.
 type Header struct {
@@ -59,13 +61,13 @@ func encode(v any) ([]byte, error) {
 func ReadHeader(line []byte) (Header, error) {
 	var h Header
 	if err := json.Unmarshal(line, &h); err != nil {
-		return Header{}, fmt.Errorf("session header: %w", err)
+		return Header{}, words.NewFault("session.bad_header").Because(err)
 	}
 	switch {
 	case h.Version > Version:
 		return Header{}, ErrNewer
 	case h.Version < 1 || !ValidID(h.ID):
-		return Header{}, errors.New("session header: no version or no valid id")
+		return Header{}, words.NewFault("session.bad_header_value")
 	}
 	return h, nil
 }
@@ -74,10 +76,10 @@ func ReadHeader(line []byte) (Header, error) {
 func ReadRecord(line []byte) (Record, error) {
 	var r Record
 	if err := json.Unmarshal(line, &r); err != nil {
-		return Record{}, fmt.Errorf("session record: %w", err)
+		return Record{}, words.NewFault("session.bad_record").Because(err)
 	}
 	if r.N < 1 || (r.Title == nil && (r.Event == nil || r.Event.Type == "")) {
-		return Record{}, errors.New("session record: no number or nothing in it")
+		return Record{}, words.NewFault("session.bad_record_value")
 	}
 	return r, nil
 }

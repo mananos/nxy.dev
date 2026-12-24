@@ -4,11 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // maxLine is the longest record that is read, without its line ending.
@@ -124,8 +124,8 @@ func writeLines(w io.WriteCloser) *outbox[[]byte] {
 }
 
 // lineTooLong is the notice of a record that readLines dropped.
-func lineTooLong() chat.Event {
-	return warning(fmt.Sprintf("Pi mandó una línea de más de %d MB y se descartó", maxLine>>20))
+func lineTooLong(w *words.Words) chat.Event {
+	return warning(w.Say("pi.line_too_long", "max", maxLine>>20))
 }
 
 func warning(text string) chat.Event {

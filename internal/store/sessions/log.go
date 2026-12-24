@@ -2,7 +2,6 @@ package sessions
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -11,6 +10,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // file is what a Log does with the session file.
@@ -51,7 +51,7 @@ func (l *Log) write(r session.Record, sync bool) (session.Record, error) {
 	defer l.mu.Unlock()
 	switch {
 	case l.f == nil:
-		return session.Record{}, fmt.Errorf("session: %w", os.ErrClosed)
+		return session.Record{}, words.NewFault("sessions.closed").Because(os.ErrClosed)
 	case l.broken != nil:
 		return session.Record{}, l.broken
 	}

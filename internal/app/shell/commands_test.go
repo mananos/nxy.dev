@@ -14,6 +14,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // catalog is an engine that also has models, levels and commands of its own.
@@ -78,7 +79,7 @@ func startCatalog(t *testing.T, rows int) (*world, *catalog) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		w.done <- Run(ctx, Config{Screen: short{w.screen, rows}, Chat: c, NoColor: true, Guard: -1})
+		w.done <- Run(ctx, Config{Screen: short{w.screen, rows}, Chat: c, Words: words.New("es"), NoColor: true, Guard: -1})
 	}()
 	return w, c
 }
@@ -102,6 +103,145 @@ func (c *catalog) choseNothing(t *testing.T) {
 	case got := <-c.chosen:
 		t.Fatalf("chose %q", got)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestShellLanguages(t *testing.T) {
+	// texts are what each language says of the same things
+	type texts struct {
+		help                                                     []string
+		unknown, usage, renamed, noSessions, level, nothing      string
+		unreadable, noResume, gone, unsaved, saving, back, leave string
+	}
+	languages := map[string]texts{
+		"es": {
+			help:       []string{"Ayuda", "Teclas", "Comandos", "elige el modelo", "elige otra charla", "le pone nombre", "esta explicación"},
+			unknown:    "No conozco /inventado. /help muestra los comandos.",
+			usage:      "Escribí el nombre: /rename nombre",
+			renamed:    "La charla ahora se llama «Lo del login».",
+			noSessions: "Acá no hay charlas guardadas.",
+			level:      "«max» no es un nivel de este modelo.",
+			nothing:    "No hay nada para elegir.",
+			unreadable: "rota · no se puede leer: la charla está abierta en otro lado",
+			noResume:   "la charla no guardó con qué retomarla",
+			gone:       "El modelo alfa/retirado ya no está disponible: elegí otro.",
+			unsaved:    "La charla ya no se guarda",
+			saving:     "no pude guardar la charla: disco lleno",
+			back:       "El mensaje volvió a la caja.",
+			leave:      "Ctrl+C otra vez para salir",
+		},
+		"en": {
+			help:       []string{"Help", "Keys", "Commands", "choose the model", "choose another chat", "name the chat", "this help"},
+			unknown:    "I don't know /inventado. /help shows the commands.",
+			usage:      "Type the name: /rename name",
+			renamed:    "The chat is now called \"Lo del login\".",
+			noSessions: "There are no saved chats in this folder.",
+			level:      "\"max\" is not a level of this model.",
+			nothing:    "Nothing to choose from.",
+			unreadable: "rota · could not be read: this chat is open somewhere else",
+			noResume:   "this chat did not save what it needs to be resumed",
+			gone:       "The model alfa/retirado is no longer available: choose another one.",
+			unsaved:    "The chat is no longer being saved",
+			saving:     "could not save the chat: disco lleno",
+			back:       "The message is back in the box.",
+			leave:      "Ctrl+C again to exit",
+		},
+	}
+	begin := func(t *testing.T, e *engine, c Config, lang string) *world {
+		t.Helper()
+		c.Words = words.New(lang)
+		return startWith(t, e, c)
+	}
+	for lang, want := range languages {
+		t.Run(lang, func(t *testing.T) {
+			t.Run("the help, with the same commands", func(t *testing.T) {
+				w := begin(t, newEngine(), Config{}, lang)
+				w.type_("/help\r")
+				w.expect("--resume")
+				shown := w.screen.text()
+				for _, text := range want.help {
+					if !strings.Contains(shown, text) {
+						t.Errorf("%q is not in the help:\n%s", text, shown)
+					}
+				}
+				for name := range own {
+					if !regexp.MustCompile(`\s/` + name + `\s`).MatchString(shown) {
+						t.Errorf("/%s is not in the help:\n%s", name, shown)
+					}
+				}
+			})
+
+			t.Run("what the commands answer", func(t *testing.T) {
+				c := &catalog{engine: newEngine(), levels: make(chan []string, 1), commands: nil}
+				w := begin(t, c.engine, Config{Chat: c}, lang)
+				w.type_("/inventado\r")
+				w.expect(want.unknown)
+				w.type_("\x15/rename\r")
+				w.expect(want.usage)
+				w.type_("/rename Lo del login\r")
+				w.expect(want.renamed)
+				w.type_("/sessions\r")
+				w.expect(want.noSessions)
+				c.levels <- []string{"off"}
+				w.type_("/effort max\r")
+				w.expect(want.level)
+				w.type_("\x1b")
+				time.Sleep(4 * input.EscWait)
+				w.type_("/model\r")
+				w.expect(want.nothing)
+				w.type_("\x1b")
+				time.Sleep(4 * input.EscWait)
+				w.type_("\x03")
+				w.expect(want.leave)
+			})
+
+			t.Run("saved chats that cannot be read or gone on with", func(t *testing.T) {
+				broken := damaged("rota")
+				broken.Err = words.NewFault("sessions.busy")
+				s := newShelf(broken)
+				s.open["rota"] = func() (Opened, error) { return Opened{}, words.NewFault("conversation.no_resume") }
+				w := begin(t, newEngine(), Config{Sessions: s, ID: "ahora"}, lang)
+				w.type_("/sessions\r")
+				w.expect(want.unreadable)
+				w.type_("\r")
+				s.chose(t, "rota")
+				w.expect(want.noResume)
+			})
+
+			t.Run("a model that is gone", func(t *testing.T) {
+				was := said("vieja", 1)
+				was.Model = "alfa/retirado"
+				c := &catalog{engine: newEngine()}
+				w := begin(t, c.engine, Config{Chat: snapshotted{c, was}, Resumed: true, Choose: true}, lang)
+				w.expect(want.gone)
+			})
+
+			t.Run("a chat that cannot be saved", func(t *testing.T) {
+				e := newEngine()
+				w := begin(t, e, Config{}, lang)
+				close(e.records)
+				w.expect(want.unsaved)
+				w.type_("otra\r")
+				w.gets("otra")
+				w.accept(words.NewFault("conversation.unsaved").Because(errors.New("disco lleno")))
+				w.expect(want.saving)
+			})
+
+			t.Run("a failure the chat already tells", func(t *testing.T) {
+				w := begin(t, newEngine(), Config{}, lang)
+				refused := words.NewFault("conversation.no_resume")
+				why := words.New(lang).Error(refused)
+				w.happen(chat.Event{Type: chat.Notice, Level: "error", Text: why})
+				w.expect(want.noResume)
+				w.type_("caro\r")
+				w.gets("caro")
+				w.accept(refused)
+				w.expect(want.back)
+				if got := w.screen.text(); strings.Count(got, want.noResume) != 1 {
+					t.Fatalf("said again:\n%s", got)
+				}
+			})
+		})
 	}
 }
 

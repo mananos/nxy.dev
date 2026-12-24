@@ -13,6 +13,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // folder makes a folder to open conversations in.
@@ -110,7 +111,7 @@ func (h halfFile) WriteAt(b []byte, off int64) (int, error) {
 func TestStore(t *testing.T) {
 	t.Run("round trip", func(t *testing.T) {
 		root := filepath.Join(t.TempDir(), "sessions")
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		var live chat.Chat
 		write(t, l, &live, turn...)
@@ -162,7 +163,7 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("a header without a date gets one", func(t *testing.T) {
-		s, dir, before := New(t.TempDir()), folder(t, "p"), time.Now()
+		s, dir, before := New(t.TempDir(), words.New("es")), folder(t, "p"), time.Now()
 		l, err := s.Create(session.Header{ID: "s1", Dir: dir, Engine: "pi"})
 		if err != nil {
 			t.Fatal(err)
@@ -177,7 +178,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("bad ids and existing sessions", func(t *testing.T) {
 		base := t.TempDir()
-		s, dir := New(filepath.Join(base, "sessions")), folder(t, "p")
+		s, dir := New(filepath.Join(base, "sessions"), words.New("es")), folder(t, "p")
 		for _, id := range []string{"", "../x", "a/b", `a\b`, "con"} {
 			if _, err := s.Create(header(id, dir)); err == nil {
 				t.Errorf("Create(%q) worked", id)
@@ -212,7 +213,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("cut last line", func(t *testing.T) {
 		root := t.TempDir()
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		var live chat.Chat
 		write(t, l, &live, turn...)
@@ -242,7 +243,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("open turn", func(t *testing.T) {
 		root := t.TempDir()
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		var live chat.Chat
 		write(t, l, &live, turn...)
@@ -289,7 +290,7 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("lock being released", func(t *testing.T) {
-		s, dir := New(t.TempDir()), folder(t, "p")
+		s, dir := New(t.TempDir(), words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		go func() {
 			time.Sleep(30 * time.Millisecond)
@@ -304,7 +305,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("half a write is undone", func(t *testing.T) {
 		root := t.TempDir()
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		var live chat.Chat
 		write(t, l, &live, turn...)
@@ -326,7 +327,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("a damaged file does not take the others", func(t *testing.T) {
 		root := t.TempDir()
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		for _, id := range []string{"bad", "newer", "good"} {
 			create(t, s, id, dir).Close()
 		}
@@ -362,7 +363,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("spaces, accents and symlinks", func(t *testing.T) {
 		root := filepath.Join(t.TempDir(), "mis charlas ñ")
-		s, dir := New(root), folder(t, "Proyecto con espacios y acentós")
+		s, dir := New(root, words.New("es")), folder(t, "Proyecto con espacios y acentós")
 		create(t, s, "abc", dir).Close()
 		if name := filepath.Base(filepath.Dir(only(t, root, "abc"))); !strings.Contains(strings.ToLower(name), "acentós") {
 			t.Fatalf("project directory = %s", name)

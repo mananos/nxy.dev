@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // What belongs to one provider is here and nowhere else, and it only applies
@@ -18,7 +20,8 @@ const providersVar = "NXY_PROVIDERS"
 type providerTraits struct {
 	// env is set in Pi while the provider is chosen; home is the folder of nxy.
 	env func(home string) map[string]string
-	// notice is told to the person when the provider is chosen.
+	// notice is the key of what is told to the person when the provider is
+	// chosen.
 	notice string
 	// login is the command to run outside to log in; home as above, on the
 	// system goos.
@@ -32,7 +35,7 @@ var providers = map[string]providerTraits{
 		env: func(home string) map[string]string {
 			return map[string]string{"CLAUDE_CONFIG_DIR": bridgeDir(home)}
 		},
-		notice: "Con una suscripción de Claude, este puente es sólo para uso propio; para otras personas hace falta una API key.",
+		notice: "pi.bridge.notice",
 		login: func(home, goos string) string {
 			return withVariable(goos, "CLAUDE_CONFIG_DIR", bridgeDir(home), "claude auth login")
 		},
@@ -45,6 +48,12 @@ func bridgeDir(home string) string { return filepath.Join(home, "pi", "claude") 
 func providerOf(model string) string {
 	provider, _, _ := strings.Cut(model, "/")
 	return provider
+}
+
+// noticed says if the notice of a provider is among those a conversation has, in
+// whatever language it was said.
+func noticed(notices []string, key string) bool {
+	return slices.ContainsFunc(words.Every(key), func(text string) bool { return slices.Contains(notices, text) })
 }
 
 // providerEnv is the value of providersVar.
@@ -69,19 +78,17 @@ func withVariable(goos, name, value, command string) string {
 	return name + "='" + strings.ReplaceAll(value, "'", `'\''`) + "' " + command
 }
 
-// loginHead starts what is said of how to log in.
-const loginHead = "Para entrar, corré afuera"
-
 // withLogin adds to the error of a login how to log in to the provider of model,
-// on the system goos, unless it already says how.
-func withLogin(text, model, home, goos string) string {
-	if strings.Contains(text, loginHead) {
+// on the system goos, unless it already says how in the language of w.
+func withLogin(w *words.Words, text, model, home, goos string) string {
+	start := w.Say("pi.login.head")
+	if strings.Contains(text, start) {
 		return text
 	}
 	name := providerOf(model)
-	head, command := loginHead+" (o poné su clave en el entorno):", "pi auth login "+cmp.Or(name, "<proveedor>")
+	head, command := start+" "+w.Say("pi.login.or_key")+":", "pi auth login "+cmp.Or(name, w.Say("pi.login.provider"))
 	if p := providers[name]; p.login != nil {
-		head, command = loginHead+":", p.login(home, goos)
+		head, command = start+":", p.login(home, goos)
 	}
 	hint := head + "\n" + chat.Command + command
 	if text == "" {

@@ -39,12 +39,12 @@ func TestPreflight(t *testing.T) {
 			t.Fatalf("err = %v, want %v", err, want)
 		}
 		for _, w := range words {
-			if !strings.Contains(err.Error(), w) {
+			if !strings.Contains(es.Error(err), w) {
 				t.Errorf("err = %q, want it to say %q", err, w)
 			}
 		}
 		for _, name := range []string{"claude", "anthropic", "openai", "gemini", "google"} {
-			if strings.Contains(strings.ToLower(err.Error()), name) {
+			if strings.Contains(strings.ToLower(es.Error(err)), name) {
 				t.Errorf("err = %q names %q", err, name)
 			}
 		}
@@ -62,14 +62,14 @@ func TestPreflight(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setup(t, c.packageJSON, c.node)
-			_, err := Open(Options{Dir: t.TempDir()})
+			_, err := Open(Options{Dir: t.TempDir(), Words: es})
 			says(t, err, c.want, c.says...)
 		})
 	}
 
 	t.Run("neither Pi nor node: both are said", func(t *testing.T) {
 		setup(t, "", "")
-		_, err := Open(Options{Dir: t.TempDir()})
+		_, err := Open(Options{Dir: t.TempDir(), Words: es})
 		says(t, err, ErrNoPi, "npm i -g")
 		says(t, err, ErrNoNode, "https://nodejs.org")
 	})
@@ -84,11 +84,11 @@ func TestPreflight(t *testing.T) {
 	})
 
 	t.Run("no permissions", func(t *testing.T) {
-		says(t, noPermissions("no cargó"), ErrNoPermissions, "no cargó", "npm i -g @earendil-works/pi-coding-agent@latest")
+		says(t, noPermissions(errors.New("no cargó")), ErrNoPermissions, "no cargó", "npm i -g @earendil-works/pi-coding-agent@latest")
 	})
 
 	t.Run("no session file", func(t *testing.T) {
-		_, err := Open(Options{Dir: t.TempDir(), Session: "no-esta.jsonl"})
+		_, err := Open(Options{Dir: t.TempDir(), Words: es, Session: "no-esta.jsonl"})
 		says(t, err, ErrNoSession, "no-esta.jsonl", "nxy shell --resume")
 	})
 

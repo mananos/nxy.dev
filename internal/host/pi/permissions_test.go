@@ -72,6 +72,8 @@ func (c *client) free(tool, input string) {
 const (
 	allowed = `{"allow":true}`
 	ls      = `{"command":"ls"}`
+	// refused is a no without a reason: the sentence is whole
+	refused = `{"allow":false,"reason":"La persona no dio permiso para usar esta herramienta"}`
 )
 
 func TestPermissions(t *testing.T) {
@@ -125,7 +127,7 @@ func TestPermissions(t *testing.T) {
 		c.answerAsk("bash", `{"command":"ls -a"}`, chat.Answer{Confirmed: &no})
 		c.answerAsk("edit", `{"path":"a"}`, chat.Answer{Confirmed: &yes, Always: true})
 		c.free("write", `{"path":"b"}`)
-		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed, `{"allow":false}`, allowed, allowed}) {
+		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed, refused, allowed, allowed}) {
 			t.Errorf("verdicts = %q", got)
 		}
 	})
@@ -186,7 +188,7 @@ func TestPermissions(t *testing.T) {
 			t.Errorf("answer = %+v", it.Answer)
 		}
 		c.answerAsk("bash", ls, chat.Answer{}) // a no is not remembered either
-		want := []string{`{"allow":false,"reason":"mejor no"}`, `{"allow":false}`}
+		want := []string{`{"allow":false,"reason":"La persona no dio permiso para usar esta herramienta: mejor no"}`, refused}
 		if got := c.verdicts(); !reflect.DeepEqual(got, want) {
 			t.Errorf("verdicts = %q", got)
 		}
@@ -228,10 +230,20 @@ func TestPermissions(t *testing.T) {
 		}
 	}
 	type given struct {
-		Allow   bool   `json:"allow"`
-		Blocked bool   `json:"blocked"`
-		Reason  string `json:"reason"`
-		Text    string `json:"text"`
+		Allow  bool   `json:"allow"`
+		Reason string `json:"reason"`
+		Text   string `json:"text"`
+	}
+	// ended is how the last tool ended.
+	ended := func(t *testing.T, c *client) chat.Event {
+		t.Helper()
+		for _, e := range slices.Backward(c.events) {
+			if e.Type == chat.ToolEnded {
+				return e
+			}
+		}
+		t.Fatalf("no tool ended: %+v", c.events)
+		return chat.Event{}
 	}
 	// lastVerdict is the last thing the extension got back.
 	lastVerdict := func(t *testing.T, c *client) (v given) {
@@ -257,9 +269,14 @@ func TestPermissions(t *testing.T) {
 				{"write", `{"path":"sub/server.pem"}`},
 				{"read", `{"path":7}`},
 			} {
-				c.free(call[0], call[1])
-				if v := lastVerdict(t, c); v.Allow || !v.Blocked || !strings.Contains(v.Reason, "claves") {
+				// a turn that runs the tool, so it is seen how it ended
+				c.send("corre " + call[0] + " " + call[1])
+				c.turn()
+				if v := lastVerdict(t, c); v.Allow || !strings.Contains(v.Reason, "claves") {
 					t.Errorf("%s %s: verdict = %+v", call[0], call[1], v)
+				}
+				if e := ended(t, c); !e.Blocked {
+					t.Errorf("%s %s: ended = %+v", call[0], call[1], e)
 				}
 			}
 			for _, call := range [][2]string{
@@ -310,19 +327,9 @@ func TestPermissions(t *testing.T) {
 
 	t.Run("a blocked tool ends blocked", func(t *testing.T) {
 		c := open(t, Options{})
-		ended := func() chat.Event {
-			t.Helper()
-			for _, e := range slices.Backward(c.events) {
-				if e.Type == chat.ToolEnded {
-					return e
-				}
-			}
-			t.Fatalf("no tool ended: %+v", c.events)
-			return chat.Event{}
-		}
 		c.send(`corre read {"path":".env"}`)
 		c.turn()
-		if e := ended(); !e.Blocked || !e.Failed || !strings.Contains(e.Text, "claves") {
+		if e := ended(t, c); !e.Blocked || !e.Failed || !strings.Contains(e.Text, "claves") {
 			t.Errorf("ended = %+v", e)
 		}
 		// one the person said no to was not blocked
@@ -330,7 +337,7 @@ func TestPermissions(t *testing.T) {
 		c.until(ofType(chat.Question))
 		c.answer(c.lastQuestion(), chat.Answer{Confirmed: &no})
 		c.turn()
-		if e := ended(); e.Blocked {
+		if e := ended(t, c); e.Blocked {
 			t.Errorf("ended = %+v", e)
 		}
 	})

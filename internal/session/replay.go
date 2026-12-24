@@ -2,13 +2,9 @@ package session
 
 import (
 	"bytes"
-	"errors"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 )
-
-// unfinished is the error of a turn that was still open in the file.
-const unfinished = "La charla se cortó antes de que terminara el turno."
 
 // Replayed is what a session file holds.
 type Replayed struct {
@@ -27,7 +23,7 @@ type Replayed struct {
 func Replay(data []byte) (Replayed, error) {
 	out := Replayed{Size: bytes.LastIndexByte(data, '\n') + 1}
 	if out.Size == 0 {
-		return Replayed{}, errors.New("session: empty file or cut header")
+		return Replayed{}, ErrCutHeader
 	}
 	lines := bytes.Split(data[:out.Size-1], []byte("\n"))
 	h, err := ReadHeader(lines[0])
@@ -52,14 +48,14 @@ func Replay(data []byte) (Replayed, error) {
 
 // Closing returns the events that close what a conversation nobody is going on
 // with left open: the queue, the questions, a compaction and the turn, which
-// ends as failed. Applied to c, nothing stays waiting.
-func Closing(c chat.Chat) []chat.Event {
+// ends as failed with cut as its error. Applied to c, nothing stays waiting.
+func Closing(c chat.Chat, cut string) []chat.Event {
 	var out []chat.Event
 	if len(c.Queue.Steering)+len(c.Queue.FollowUp) > 0 {
 		out = append(out, chat.Event{Type: chat.Queue})
 	}
 	if c.Turn.Running { // ending it closes everything else
-		return append(out, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: unfinished, Trouble: chat.TroubleCut})
+		return append(out, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: cut, Trouble: chat.TroubleCut})
 	}
 	for _, it := range c.Items {
 		if it.Kind == chat.KindQuestion && it.Open {

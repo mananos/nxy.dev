@@ -124,6 +124,8 @@ func configShow(cwd string, w io.Writer) int {
 			g = "Roles (sin valor = lo que dice el agente)"
 		} else if strings.HasPrefix(f.ID, "review.") {
 			g = "Review"
+		} else if strings.HasPrefix(f.ID, "shell.") {
+			g = "Shell"
 		}
 		if g != group {
 			fmt.Fprintf(w, "\n%s\n", g)

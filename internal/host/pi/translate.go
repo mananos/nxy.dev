@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // record is the fields of Pi's events that are read, all types together.
@@ -75,8 +76,9 @@ type usage struct {
 }
 
 // translator turns the records of one Pi process into chat events. The zero
-// value is ready to use; it is not safe for concurrent use.
+// value only needs words; it is not safe for concurrent use.
 type translator struct {
+	words *words.Words // of what nxy says in the events
 	// messages counts the assistant messages: Pi starts contentIndex again in
 	// each one, so a block id needs both.
 	messages int
@@ -124,7 +126,7 @@ func (t *translator) translate(line []byte) []chat.Event {
 	case "compaction_start":
 		return one(chat.Event{Type: chat.Compacting})
 	case "compaction_end":
-		return compacted(r)
+		return t.compacted(r)
 	case "thinking_level_changed":
 		return one(chat.Event{Type: chat.Effort, Effort: r.Level})
 	}
@@ -235,18 +237,18 @@ func (t *translator) settled(aborted bool) chat.Event {
 		e.Result, e.Text, e.Trouble = chat.Failed, t.failure, trouble(t.failure)
 	case t.stopReason == "length":
 		e.Result, e.Trouble = chat.Failed, chat.TroubleTooLong
-		e.Text = cmp.Or(t.failure, "La respuesta quedó cortada: llegó al largo máximo.")
+		e.Text = cmp.Or(t.failure, t.words.Say("pi.cut_answer"))
 	}
 	t.stopReason, t.failure = "", ""
 	return e
 }
 
 // compacted ends a compaction. Without a result it was aborted or failed.
-func compacted(r record) []chat.Event {
+func (t *translator) compacted(r record) []chat.Event {
 	if r.Result == nil {
 		out := one(chat.Event{Type: chat.Compacted, Failed: true})
 		if r.ErrorMessage != "" {
-			out = append(out, warning("No se pudo compactar: "+r.ErrorMessage))
+			out = append(out, warning(t.words.Say("pi.compaction_failed", "why", r.ErrorMessage)))
 		}
 		return out
 	}

@@ -15,11 +15,11 @@ import (
 // feed translates a stream of Pi records the way the process reader does.
 func feed(t *testing.T, r io.Reader) []chat.Event {
 	t.Helper()
-	var tr translator
+	tr := translator{words: es}
 	var out []chat.Event
 	err := readLines(r,
 		func(line []byte) { out = append(out, tr.translate(line)...) },
-		func() { out = append(out, lineTooLong()) })
+		func() { out = append(out, lineTooLong(es)) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func texts(c chat.Chat) []string {
 
 func TestTranslate(t *testing.T) {
 	t.Run("what a tool does and the lines of an edit", func(t *testing.T) {
-		var tr translator
+		tr := translator{words: es}
 		event := func(line string) chat.Event {
 			t.Helper()
 			out := tr.translate([]byte(line))

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // extensionSource is the extension of Pi that asks before a tool runs.
@@ -26,9 +26,30 @@ const (
 	searchTitle        = "nxy:grep"     // of the input that sends what grep found
 )
 
+// wordsVar carries to the extension the texts it says by itself.
+const wordsVar = "NXY_WORDS"
+
+// extensionWords is the value of wordsVar in the language of w.
+func extensionWords(w *words.Words) string {
+	b, _ := json.Marshal(map[string]string{ // only strings: it cannot fail
+		"asks":      w.Say("pi.extension.asks"),
+		"denied":    w.Say("pi.permission.denied"),
+		"unchecked": w.Say("pi.search.unchecked"),
+	})
+	return string(b)
+}
+
+// denied is the verdict of a no, with the reason the person gave, if any.
+func denied(w *words.Words, reason string) verdict {
+	if reason == "" {
+		return verdict{Reason: w.Say("pi.permission.denied")}
+	}
+	return verdict{Reason: w.Say("pi.permission.denied_why", "reason", reason)}
+}
+
 // ErrNoPermissions is why a Session takes no message when Pi did not load the
 // extension of permissions: without it every tool would run without asking.
-var ErrNoPermissions = errors.New("no cargó la extensión de permisos de nxy")
+var ErrNoPermissions = words.NewFault("pi.no_permissions")
 
 // writeExtension leaves the extension in the folder of nxy and returns its path.
 // The folder is named after the content, so two versions of nxy do not share a
@@ -72,15 +93,16 @@ func guarded(commands []piCommand) bool {
 
 // unguarded gives up on a process that runs without the extension: nothing was
 // sent to it yet, and nothing will.
-func (s *Session) unguarded(why string) {
+func (s *Session) unguarded(why error) {
 	err := noPermissions(why)
-	s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: err.Error(), Trouble: chat.TroubleOther})
+	text := s.opts.Words.Error(err)
+	s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: text, Trouble: chat.TroubleOther})
 	s.destroy()
-	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: err.Error(), Trouble: chat.TroubleOther}, err)
+	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: text, Trouble: chat.TroubleOther}, err)
 }
 
-func noPermissions(why string) error {
-	return &chat.Problem{Trouble: chat.TroubleOther, Err: explain(fmt.Errorf("%w: %s", ErrNoPermissions, why))}
+func noPermissions(why error) error {
+	return &chat.Problem{Trouble: chat.TroubleOther, Err: explain(fmt.Errorf("%w: %w", ErrNoPermissions, why))}
 }
 
 // permissionRequest is what the extension puts in the placeholder of its input.
@@ -95,11 +117,9 @@ type permissionRequest struct {
 
 // verdict is what the extension gets back.
 type verdict struct {
-	Allow  bool   `json:"allow"`
+	Allow bool `json:"allow"`
+	// Reason is the whole of what the model gets of a no.
 	Reason string `json:"reason,omitempty"`
-	// Blocked: it is nxy that says no, and Reason is the whole of what the model
-	// gets.
-	Blocked bool `json:"blocked,omitempty"`
 }
 
 // permission blocks the files with keys, answers what is free or the person
@@ -114,12 +134,12 @@ func (s *Session) permission(r uiRequest) {
 		dir := s.folder(p.Dir)
 		// before any yes, and without asking too
 		if reads(p.Tool) || editing(p.Tool) {
-			if why := blockedWhy(dir, p.Tool, p.Input); why != "" {
+			if why := blockedWhy(s.opts.Words, dir, p.Tool, p.Input); why != "" {
 				if s.blocked == nil {
 					s.blocked = map[string]bool{}
 				}
 				s.blocked[p.ID] = true
-				s.decide(r.ID, verdict{Reason: why, Blocked: true})
+				s.decide(r.ID, verdict{Reason: why})
 				return
 			}
 		} else {
@@ -173,7 +193,7 @@ func (s *Session) searched(r uiRequest) {
 		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
 		return
 	}
-	b, _ := json.Marshal(map[string]string{"text": hideSecrets(s.folder(p.Dir), p.Input, p.Output)}) // a string: it cannot fail
+	b, _ := json.Marshal(map[string]string{"text": hideSecrets(s.opts.Words, s.folder(p.Dir), p.Input, p.Output)}) // a string: it cannot fail
 	text := string(b)
 	s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Value: &text})
 }

@@ -51,6 +51,7 @@ var settingLabels = map[string]string{
 	"batches.pause":  "Frenar entre lotes",
 	"branch.propose": "Proponer rama al aprobar",
 	"review.engine":  "Motor de la review",
+	"shell.lang":     "Idioma de nxy shell",
 }
 
 // BuildConfig joins the values read with the fixed tables (stage and "does" per role, the models and

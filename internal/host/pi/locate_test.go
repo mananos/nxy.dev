@@ -96,7 +96,7 @@ func TestLocate(t *testing.T) {
 			}
 		}
 		for _, s := range says {
-			if !strings.Contains(err.Error(), s) {
+			if !strings.Contains(es.Error(err), s) {
 				t.Fatalf("err = %q, want it to say %q", err, s)
 			}
 		}
