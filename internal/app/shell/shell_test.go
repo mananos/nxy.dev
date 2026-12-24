@@ -11,6 +11,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 const wait = 10 * time.Second
@@ -102,7 +103,9 @@ func startGuarded(t *testing.T, guard time.Duration) *world {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go func() { w.done <- Run(ctx, Config{Screen: w.screen, Chat: w.engine, NoColor: true, Guard: guard}) }()
+	go func() {
+		w.done <- Run(ctx, Config{Screen: w.screen, Chat: w.engine, Words: words.New("es"), NoColor: true, Guard: guard})
+	}()
 	return w
 }
 

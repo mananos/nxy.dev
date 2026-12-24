@@ -11,6 +11,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // saved is a resumed conversation: an engine with something already said.
@@ -99,7 +100,7 @@ func startWith(t *testing.T, e *engine, c Config) *world {
 	w := &world{t: t, screen: &screen{input: make(chan []byte)}, engine: e, done: make(chan error, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	c.Screen, c.NoColor, c.Guard = w.screen, true, -1
+	c.Screen, c.NoColor, c.Guard, c.Words = w.screen, true, -1, words.New("es")
 	if c.Chat == nil {
 		c.Chat = e
 	}

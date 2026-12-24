@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // AskView is how far the person got with the answer to an open question.
@@ -24,44 +25,43 @@ type AskView struct {
 
 // Choices are what a question can be answered with by choosing: none for one
 // that is answered writing.
-func Choices(q chat.Ask) []string {
+func Choices(w *words.Words, q chat.Ask) []string {
 	switch q.Kind {
 	case chat.AskSelect:
 		return q.Options
 	case chat.AskConfirm:
-		return []string{"sí", "no"}
+		return []string{w.Say("shell.ask.yes"), w.Say("shell.ask.no")}
 	case chat.AskPermission:
-		const no = "no, y decir por qué"
+		no := w.Say("shell.ask.no_why")
 		switch {
 		case q.Covers != chat.CoversOnce:
-			return []string{"sí", forTheChat(q), no}
+			return []string{w.Say("shell.ask.yes"), forTheChat(w, q), no}
 		case q.Secret != "":
-			return []string{"sí", no}
+			return []string{w.Say("shell.ask.yes"), no}
 		}
-		return []string{forTheChat(q), no}
+		return []string{forTheChat(w, q), no}
 	}
 	return nil
 }
 
 // forTheChat is the yes for the whole chat, saying what it allows without
 // asking again.
-func forTheChat(q chat.Ask) string {
-	const lead = "sí, en esta charla: "
+func forTheChat(w *words.Words, q chat.Ask) string {
 	switch q.Covers {
 	case chat.CoversProject:
-		return lead + "todas las ediciones en esta carpeta"
+		return w.Say("shell.ask.chat.project")
 	case chat.CoversFile:
 		file := visible(q.File)
 		if strings.ContainsAny(file, "\n\t") { // it would draw rows that look like options
 			file = strconv.Quote(q.File)
 		}
-		return lead + "sólo este archivo, " + file
+		return w.Say("shell.ask.chat.file", "file", file)
 	case chat.CoversCommand:
-		return lead + "sólo este comando"
+		return w.Say("shell.ask.chat.command")
 	case chat.CoversCall:
-		return lead + "sólo esta herramienta con esta misma entrada"
+		return w.Say("shell.ask.chat.call")
 	}
-	return "sí, sólo esta vez: no se puede saber qué abarcaría"
+	return w.Say("shell.ask.chat.once")
 }
 
 // asked is the open question of the view.
@@ -91,31 +91,31 @@ func askLines(v View) []line {
 	}
 	switch {
 	case v.Ask.Reason:
-		return []line{text("Motivo del no (puede ir vacío) y Enter:", attention)}
+		return []line{text(v.Words.Say("shell.ask.reason"), attention)}
 	case q.Kind == chat.AskInput:
-		return []line{text("Escribí la respuesta y Enter:", attention)}
+		return []line{text(v.Words.Say("shell.ask.input"), attention)}
 	case q.Kind == chat.AskEditor:
-		return []line{text("Escribí la respuesta (Ctrl+J, otra línea) y Enter:", attention)}
+		return []line{text(v.Words.Say("shell.ask.editor"), attention)}
 	}
 	var out []line
-	choices := Choices(*q)
+	choices := Choices(v.Words, *q)
 	n := v.Ask.Selected
 	switch q.Kind {
 	case chat.AskSelect: // the options are with the question, and may be many
 		if n > 0 && n <= len(choices) {
-			out = append(out, line{spans: []span{{fmt.Sprintf("Elegida: %d. %s", n, oneLine(choices[n-1])), bold}}, cut: true})
+			out = append(out, line{spans: []span{{v.Words.Say("shell.ask.chosen", "number", n, "option", oneLine(choices[n-1])), bold}}, cut: true})
 		}
 	default:
 		if q.Kind == chat.AskPermission && v.inHistory {
 			// it is up in the history: which one is asked about
-			out = append(out, line{spans: []span{{"¿Permitir " + oneLine(q.Title) + " " + about(*q) + "?", attention}}, cut: true})
+			out = append(out, line{spans: []span{{v.Words.Say("shell.ask.allow", "title", oneLine(q.Title), "what", about(*q)), attention}}, cut: true})
 		}
 		if q.Secret != "" {
-			who := "la herramienta"
+			file := oneLine(visible(q.Secret))
+			warning := v.Words.Say("shell.ask.secret.tool", "file", file)
 			if q.Title == "bash" {
-				who = "el comando"
+				warning = v.Words.Say("shell.ask.secret.command", "file", file)
 			}
-			warning := "Aviso: " + who + " nombra un archivo con claves: " + oneLine(visible(q.Secret))
 			out = append(out, line{spans: []span{{warning, attention}}, hang: 2})
 		}
 		for i, c := range choices {
@@ -126,9 +126,9 @@ func askLines(v View) []line {
 			out = append(out, line{spans: []span{{fmt.Sprintf("%s%d. %s", lead, i+1, c), st}}, hang: 5})
 		}
 	}
-	how := line{spans: []span{{"El número o ↑↓, y Enter. Esc frena.", dim}}, cut: true}
+	how := line{spans: []span{{v.Words.Say("shell.ask.how"), dim}}, cut: true}
 	if v.Ask.Message {
-		how = text("Enter lo deja en cola; la pregunta sigue abierta. Esc frena.", attention)
+		how = text(v.Words.Say("shell.ask.queued"), attention)
 	}
 	return append(out, how)
 }
@@ -206,7 +206,7 @@ func value(out *bytes.Buffer, indent, name string, v any) {
 }
 
 // questionLines shows the whole of what is asked: nothing is allowed unseen.
-func questionLines(it chat.Item, brief bool) []line {
+func questionLines(w *words.Words, it chat.Item, brief bool) []line {
 	q := it.Question
 	if q == nil {
 		return nil
@@ -214,7 +214,7 @@ func questionLines(it chat.Item, brief bool) []line {
 	title := oneLine(q.Title)
 	message := q.Message
 	if q.Kind == chat.AskPermission {
-		title = "Permiso para " + title
+		title = w.Say("shell.permission.title", "title", title)
 	}
 	out := []line{text(title, attention)}
 	if !brief {
@@ -231,27 +231,27 @@ func questionLines(it chat.Item, brief bool) []line {
 			out = append(out, text("  "+oneLine(q.Placeholder), dim))
 		}
 	}
-	if answer := answered(it); answer != "" {
+	if answer := answered(w, it); answer != "" {
 		out = append(out, line{spans: []span{{"  → " + answer, dim}}, hang: 4})
 	}
 	return out
 }
 
-func answered(it chat.Item) string {
+func answered(w *words.Words, it chat.Item) string {
 	a := it.Answer
 	switch {
 	case it.Cancelled || a != nil && a.Cancelled:
-		return "cancelada"
+		return w.Say("shell.answer.cancelled")
 	case a == nil:
 		return ""
 	case a.Confirmed == nil:
 		return oneLine(a.Value)
 	case *a.Confirmed && a.Always:
-		return "sí en esta charla"
+		return w.Say("shell.answer.always")
 	case *a.Confirmed:
-		return "sí"
+		return w.Say("shell.ask.yes")
 	case a.Value != "":
-		return "no: " + oneLine(a.Value)
+		return w.Say("shell.answer.no_why", "reason", oneLine(a.Value))
 	}
-	return "no"
+	return w.Say("shell.ask.no")
 }

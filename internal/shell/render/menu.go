@@ -1,5 +1,7 @@
 package render
 
+import "github.com/mananos/nxy.dev/v2/internal/words"
+
 // Menu is a list that takes the place of the box: to choose from, or only to be
 // read.
 type Menu struct {
@@ -22,10 +24,10 @@ type MenuEntry struct {
 
 // menuRows draws a menu in at most `most` rows, which scroll to keep the
 // selected entry in view, and finds where the cursor goes: after the filter.
-func menuRows(m Menu, width, most int, noColor bool) (out []row, cursorCol int) {
-	title, help := m.Title, "Escribí para filtrar · ↑↓ y Enter · Esc cierra"
+func menuRows(w *words.Words, m Menu, width, most int, noColor bool) (out []row, cursorCol int) {
+	title, help := m.Title, w.Say("shell.menu.help")
 	if m.Info {
-		help = "↑↓ · Esc, Enter o escribir cierran"
+		help = w.Say("shell.menu.help_info")
 	} else {
 		title += ": " + oneLine(m.Filter)
 	}
@@ -39,13 +41,13 @@ func menuRows(m Menu, width, most int, noColor bool) (out []row, cursorCol int) 
 		n--
 	}
 	if n > 0 {
-		out = append(out, listRows(m, width, n, noColor)...)
+		out = append(out, listRows(w, m, width, n, noColor)...)
 	}
 	return append(out, foot...), cursorCol
 }
 
 // listRows are the n rows of the entries that are shown.
-func listRows(m Menu, width, n int, noColor bool) []row {
+func listRows(w *words.Words, m Menu, width, n int, noColor bool) []row {
 	var all []line
 	var group []int // of each line, the one that names its group; -1 for none
 	at, header := 0, -1
@@ -64,7 +66,7 @@ func listRows(m Menu, width, n int, noColor bool) []row {
 		}
 		s := lead + oneLine(e.Text)
 		if e.Current {
-			s += " · actual"
+			s += " · " + w.Say("shell.menu.current")
 		}
 		all, group = append(all, line{spans: []span{{s, st}}, cut: true}), append(group, header)
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/store/sessions"
 	"github.com/mananos/nxy.dev/v2/internal/terminal"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 const shellUsage = "uso: nxy shell [--continue | --resume [id]] [--model proveedor/modelo] [--effort nivel] [--no-ask]"
@@ -90,7 +91,7 @@ func converse(stdout io.Writer, f shellFlags) error {
 	held := &shellSessions{
 		store: sessions.New(filepath.Join(user, "sessions")), dir: dir, noAsk: f.noAsk, told: &pi.Told{},
 	}
-	config := shell.Config{NoAsk: f.noAsk, Sessions: held}
+	config := shell.Config{Words: words.New("es"), NoAsk: f.noAsk, Sessions: held}
 	var missing string // the model asked for, if it cannot be used
 	if f.last {
 		entries, err := held.List()

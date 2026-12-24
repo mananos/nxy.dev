@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // outputLines is how much of the output of a tool is shown: its end, which is
@@ -63,7 +64,7 @@ func asksFor(q chat.Item, tool string) bool {
 // itemLines draws an item. current is the id of the question that is being
 // answered, and brief is for a question, at i or of the tool at i, whose whole
 // text is already in the history.
-func itemLines(c chat.Chat, i int, current string, brief bool) []line {
+func itemLines(w *words.Words, c chat.Chat, i int, current string, brief bool) []line {
 	it := c.Items[i]
 	var out []line
 	switch it.Kind {
@@ -79,26 +80,26 @@ func itemLines(c chat.Chat, i int, current string, brief bool) []line {
 		}
 	case chat.KindThinking: // only while it goes on
 		if l := lines(it.Text); !final(c, i) && len(l) > 0 {
-			out = []line{{spans: []span{{"pensando: " + l[len(l)-1], dim}}, cut: true}}
+			out = []line{{spans: []span{{w.Say("shell.thinking", "text", l[len(l)-1]), dim}}, cut: true}}
 		}
 	case chat.KindTool:
 		k := permissionOf(c, i)
 		switch {
 		case k < 0:
-			out = toolLines(it, nil)
+			out = toolLines(w, it, nil)
 		case c.Items[k].Open && c.Items[k].ID == current: // in place of the row
 			if !brief {
-				out = questionLines(c.Items[k], false)
+				out = questionLines(w, c.Items[k], false)
 			}
 		default:
-			out = toolLines(it, &c.Items[k])
+			out = toolLines(w, it, &c.Items[k])
 		}
 	case chat.KindQuestion:
 		switch {
 		case it.Question == nil || it.Question.Kind != chat.AskPermission:
-			out = questionLines(it, brief)
+			out = questionLines(w, it, brief)
 		case toolOf(c, i) < 0 && (!it.Open || it.ID == current):
-			out = questionLines(it, brief)
+			out = questionLines(w, it, brief)
 		}
 	case chat.KindNotice:
 		st := plain
@@ -109,12 +110,12 @@ func itemLines(c chat.Chat, i int, current string, brief bool) []line {
 			st = dim
 		}
 		if it.Trouble != "" {
-			out = troubleLines(it.Trouble, it.Text)
+			out = troubleLines(w, it.Trouble, it.Text)
 			break
 		}
 		out = noticeLines(it.Text, st)
 	case chat.KindCompacted:
-		out = []line{text("— Se compactó la charla —", dim)}
+		out = []line{text(w.Say("shell.compacted"), dim)}
 	}
 	if len(out) == 0 || i == 0 {
 		return out
@@ -152,7 +153,7 @@ func noticeLines(s string, st style) []line {
 
 // toolLines draws a tool. permission is the question asked for it, nil if none
 // was.
-func toolLines(it chat.Item, permission *chat.Item) []line {
+func toolLines(w *words.Words, it chat.Item, permission *chat.Item) []line {
 	var answer chat.Answer
 	cancelled := it.Cancelled
 	if permission != nil {
@@ -166,13 +167,13 @@ func toolLines(it chat.Item, permission *chat.Item) []line {
 	status := span{" …", dim}
 	switch {
 	case denied:
-		status = span{" ✗ no lo permitiste", attention}
+		status = span{" ✗ " + w.Say("shell.tool.denied"), attention}
 	case cancelled:
-		status = span{" cancelada", dim}
+		status = span{" " + w.Say("shell.tool.cancelled"), dim}
 	case it.Blocked: // it did not run, so it did not fail
-		status = span{" ✗ bloqueada", attention}
+		status = span{" ✗ " + w.Say("shell.tool.blocked"), attention}
 	case it.Failed:
-		status = span{" ✗ falló", attention}
+		status = span{" ✗ " + w.Say("shell.tool.failed"), attention}
 	case !it.Open && it.Lines != nil:
 		status = span{fmt.Sprintf(" ✓ +%d −%d", it.Lines.Added, it.Lines.Removed), plain}
 	case !it.Open:
@@ -200,20 +201,13 @@ func toolLines(it chat.Item, permission *chat.Item) []line {
 	// why it did not run is read whole
 	whole := denied || it.Blocked
 	if hidden := len(printed) - outputLines; hidden > 0 && !denied {
-		out = append(out, text("  … "+count(hidden, "línea", "líneas")+" antes", dim))
+		out = append(out, text("  "+w.Say("shell.tool.earlier", "n", hidden), dim))
 		printed = printed[hidden:]
 	}
 	for _, l := range printed {
 		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, cut: !whole})
 	}
 	return out
-}
-
-func count(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
 }
 
 // summaryMax keeps the line of a tool short whatever it was given.
@@ -247,46 +241,46 @@ func summary(input json.RawMessage) string {
 }
 
 var troubles = map[chat.Trouble]string{
-	chat.TroubleLimit:   "Límite de uso",
-	chat.TroubleLogin:   "Login: faltan las credenciales, están mal o vencieron",
-	chat.TroubleServer:  "Falló el proveedor",
-	chat.TroubleCut:     "Se cortó la conexión o el motor",
-	chat.TroubleTooLong: "Demasiado largo: la charla o la respuesta no entran",
+	chat.TroubleLimit:   "shell.trouble.limit",
+	chat.TroubleLogin:   "shell.trouble.login",
+	chat.TroubleServer:  "shell.trouble.server",
+	chat.TroubleCut:     "shell.trouble.cut",
+	chat.TroubleTooLong: "shell.trouble.too_long",
 }
 
 // TroubleWords names a kind of failure.
-func TroubleWords(t chat.Trouble) string {
-	if words, ok := troubles[t]; ok {
-		return words
+func TroubleWords(w *words.Words, t chat.Trouble) string {
+	if key, ok := troubles[t]; ok {
+		return w.Say(key)
 	}
-	return "Error"
+	return w.Say("shell.trouble.other")
 }
 
 var todos = map[chat.Trouble]string{
-	chat.TroubleLimit:   "Esperá un rato o cambiá de modelo con /model.",
-	chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo.",
-	chat.TroubleServer:  "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /model.",
-	chat.TroubleCut:     "Mandá el mensaje de nuevo.",
-	chat.TroubleTooLong: "Achicá lo que pediste, o empezá otra charla: salí con /exit y abrí nxy shell.",
+	chat.TroubleLimit:   "shell.todo.limit",
+	chat.TroubleLogin:   "shell.todo.login",
+	chat.TroubleServer:  "shell.todo.server",
+	chat.TroubleCut:     "shell.todo.cut",
+	chat.TroubleTooLong: "shell.todo.too_long",
 }
 
 // todo says what to do about a failure told with why. One of no known kind that
 // takes more than a line brings its own instructions.
-func todo(t chat.Trouble, why string) string {
-	if words, ok := todos[t]; ok {
-		return words
+func todo(w *words.Words, t chat.Trouble, why string) string {
+	if key, ok := todos[t]; ok {
+		return w.Say(key)
 	}
 	if len(lines(why)) > 1 {
 		return ""
 	}
-	return "Mandá el mensaje de nuevo; si se repite, probá otro modelo con /model."
+	return w.Say("shell.todo.other")
 }
 
 // Explain is a failure told in a text: what happened and what to do.
-func Explain(t chat.Trouble, why string) string {
-	out := TroubleWords(t) + ": " + why
-	if words := todo(t, why); words != "" {
-		out += "\n" + words
+func Explain(w *words.Words, t chat.Trouble, why string) string {
+	out := TroubleWords(w, t) + ": " + why
+	if next := todo(w, t, why); next != "" {
+		out += "\n" + next
 	}
 	return out
 }
@@ -309,21 +303,21 @@ func whyLines(why string, indent string) []line {
 
 // troubleLines draws a failure: what kind it is, what was said of it and what to
 // do.
-func troubleLines(t chat.Trouble, why string) []line {
-	out := append([]line{text(TroubleWords(t), attention)}, whyLines(why, "  ")...)
-	if words := todo(t, why); words != "" {
-		out = append(out, line{spans: []span{{words, attention}}})
+func troubleLines(w *words.Words, t chat.Trouble, why string) []line {
+	out := append([]line{text(TroubleWords(w, t), attention)}, whyLines(why, "  ")...)
+	if next := todo(w, t, why); next != "" {
+		out = append(out, line{spans: []span{{next, attention}}})
 	}
 	return out
 }
 
 // endLines says how a turn that did not finish well ended.
-func endLines(t chat.Turn) []line {
+func endLines(w *words.Words, t chat.Turn) []line {
 	switch t.Result {
 	case chat.Stopped:
-		return []line{{}, text("Frenado.", dim)}
+		return []line{{}, text(w.Say("shell.turn.stopped"), dim)}
 	case chat.Failed:
-		return append([]line{{}}, troubleLines(t.Trouble, t.Error)...)
+		return append([]line{{}}, troubleLines(w, t.Trouble, t.Error)...)
 	}
 	return nil
 }

@@ -7,16 +7,19 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // Painter draws a conversation that goes on. It remembers what it already left
 // in the history of the terminal, which it never draws again, and where the rows
-// it still draws are. The zero value is ready. It is not safe for concurrent use.
+// it still draws are. It is ready once it has Words. It is not safe for
+// concurrent use.
 //
 // The terminal has to be one that understands ANSI sequences and, when it gets
 // narrower, wraps again what it shows.
 type Painter struct {
-	NoColor bool // NO_COLOR was asked for
+	Words   *words.Words // of the conversation and the earlier entries
+	NoColor bool         // NO_COLOR was asked for
 
 	done  int          // items whole in the history
 	skip  int          // logical lines of item done that are there too
@@ -56,7 +59,7 @@ func (p *Painter) Paint(v View) string {
 
 	var history []row
 	if p.left > 0 {
-		history = p.rows([]line{text("— "+count(p.left, "entrada anterior", "entradas anteriores")+" —", dim)}, v.Width)
+		history = p.rows([]line{text(p.Words.Say("shell.earlier", "n", p.left), dim)}, v.Width)
 		p.left = 0
 	}
 	for p.done < len(c.Items) && final(c, p.done) {
@@ -73,14 +76,14 @@ func (p *Painter) Paint(v View) string {
 		if permission && i != asking {
 			continue
 		}
-		whole := p.rows(itemLines(c, i, current, false), v.Width)
+		whole := p.rows(itemLines(p.Words, c, i, current, false), v.Width)
 		needed := len(whole)
 		// in place of its tool, what follows the tool takes room from it too
 		if host := toolOf(c, i); permission && host >= 0 {
-			whole = p.rows(itemLines(c, host, current, false), v.Width)
-			needed = len(p.rows(itemLines(c, host, current, false), v.Width))
+			whole = p.rows(itemLines(p.Words, c, host, current, false), v.Width)
+			needed = len(p.rows(itemLines(p.Words, c, host, current, false), v.Width))
 			for k := host + 1; k < len(c.Items); k++ {
-				needed += len(p.rows(itemLines(c, k, current, false), v.Width))
+				needed += len(p.rows(itemLines(p.Words, c, k, current, false), v.Width))
 			}
 		}
 		if needed > room {
@@ -100,7 +103,7 @@ func (p *Painter) Paint(v View) string {
 	live := p.rest(c, current, v.Width)
 	// what does not fit and will not change goes to the history
 	for len(live) > room && p.done < len(c.Items) && c.Items[p.done].Kind == chat.KindText {
-		l := itemLines(c, p.done, current, false)
+		l := itemLines(p.Words, c, p.done, current, false)
 		if p.skip >= len(l)-1 {
 			break
 		}
@@ -157,7 +160,7 @@ func (p *Painter) end(c chat.Chat) []line {
 	if c.Turn.Running || p.ended != nil && *p.ended == c.Turn {
 		return nil
 	}
-	return endLines(c.Turn)
+	return endLines(p.Words, c.Turn)
 }
 
 // commit gives what is left of item done, and takes it as drawn.
@@ -174,7 +177,7 @@ func (p *Painter) item(c chat.Chat, i int, current string) []line {
 	if c.Items[i].Kind == chat.KindTool {
 		question = permissionOf(c, i)
 	}
-	return itemLines(c, i, current, p.asked[question])
+	return itemLines(p.Words, c, i, current, p.asked[question])
 }
 
 // rest draws the items that are not in the history.

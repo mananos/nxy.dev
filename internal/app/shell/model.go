@@ -142,7 +142,7 @@ func (s *shell) changed(c change) {
 			return // it was closed meanwhile
 		}
 		if c.err != nil {
-			s.menu, s.hint = nil, failure(c.err)
+			s.menu, s.hint = nil, s.failure(c.err)
 			return
 		}
 		c.list.options, c.list.loading = c.loaded, false

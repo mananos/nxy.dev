@@ -89,7 +89,7 @@ func (s *shell) answerKey(k input.Key) bool {
 	if a.message {
 		return false
 	}
-	n := len(render.Choices(a.q))
+	n := len(render.Choices(s.Words, a.q))
 	switch k.Kind {
 	case input.Up:
 		a.typed = ""
@@ -142,7 +142,7 @@ func (s *shell) compose() {
 // choose sends the option selected, if there is one.
 func (s *shell) choose() {
 	a := s.ask
-	choices := render.Choices(a.q)
+	choices := render.Choices(s.Words, a.q)
 	if a.selected < 1 || a.selected > len(choices) {
 		return
 	}

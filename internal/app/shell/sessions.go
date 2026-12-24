@@ -67,7 +67,7 @@ func (s *shell) switchTo(id string) {
 func (s *shell) entered(c change) {
 	s.switching, s.hint = false, ""
 	if c.err != nil {
-		s.hint = failure(c.err)
+		s.hint = s.failure(c.err)
 		s.follow(s.last) // what came meanwhile is not lost
 		s.restore()
 		return
@@ -80,7 +80,7 @@ func (s *shell) entered(c change) {
 	s.follow(s.last)
 	s.ask, s.answered, s.menu = nil, nil, nil
 	if o.Warning != nil {
-		s.hint = failure(o.Warning)
+		s.hint = s.failure(o.Warning)
 	}
 	s.resumed(o.Missing, o.Asked)
 }

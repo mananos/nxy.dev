@@ -9,7 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
+
+var es = words.New("es")
 
 // screen is a terminal that only knows what the painter is allowed to send. Rows
 // that scrolled off cannot be reached again, and anything else is a failure.
@@ -146,8 +149,8 @@ func TestRender(t *testing.T) {
 
 	t.Run("screen", func(t *testing.T) {
 		s := newScreen(t, 60, 100)
-		p := &Painter{}
-		s.write(p.Paint(View{Chat: c, Width: 60, Height: 100}))
+		p := &Painter{Words: es}
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 60, Height: 100}))
 		want := `
 > hola
 
@@ -181,8 +184,8 @@ informar · gasto sin informar`
 			chat.Event{Type: chat.Text, ID: "1.0", Text: "- alfa beta gamma delta\n漢字漢字漢字漢字\nabcdefghijklmnopqrstuvwxyz"},
 			chat.Event{Type: chat.TurnEnded, Result: chat.Done})
 		s := newScreen(t, 12, 100)
-		p := &Painter{}
-		s.write(p.Paint(View{Chat: c, Width: 12, Height: 100}))
+		p := &Painter{Words: es}
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 12, Height: 100}))
 		mustContain(t, s.text(), "• alfa beta\n  gamma\n  delta\n漢字漢字漢字\n漢字\nabcdefghijkl\nmnopqrstuvwx\nyz\n")
 	})
 
@@ -192,7 +195,7 @@ informar · gasto sin informar`
 			Usage:   chat.Spend{Cost: ptr(0.5)}}
 		draw := func(c chat.Chat) string {
 			s := newScreen(t, 120, 100)
-			s.write((&Painter{}).Paint(View{Chat: c, Width: 120, Height: 100}))
+			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 120, Height: 100}))
 			return s.text()
 		}
 		mustContain(t, draw(f), "casa · otro/chico · effort low · contexto 12k/200k (6%) · gasto $0.50")
@@ -210,7 +213,7 @@ informar · gasto sin informar`
 			c := chat.Chat{Model: model}
 			apply(&c, events...)
 			s := newScreen(t, 120, 100)
-			s.write((&Painter{}).Paint(View{Chat: c, Width: 120, Height: 100, NoAsk: noAsk}))
+			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 120, Height: 100, NoAsk: noAsk}))
 			return s.text()
 		}
 		started := chat.Event{Type: chat.TurnStarted}
@@ -251,7 +254,7 @@ informar · gasto sin informar`
 		apply(&c, chat.Event{Type: chat.Notice, Level: "note", Text: "uso propio"},
 			chat.Event{Type: chat.Notice, Level: "warning", Text: "ojo"},
 			chat.Event{Type: chat.Notice, Level: "error", Text: "mal"})
-		got := (&Painter{}).Paint(View{Chat: c, Width: 80, Height: 100})
+		got := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 80, Height: 100})
 		mustContain(t, got, "\x1b[2muso propio\x1b[0m", "\x1b[33mojo\x1b[0m", "\x1b[33mmal\x1b[0m")
 	})
 
@@ -274,13 +277,13 @@ informar · gasto sin informar`
 			chat.TroubleOther:   "/model",
 		} {
 			for where, c := range failed(trouble, "se rompió") {
-				got := (&Painter{}).Paint(View{Chat: c, Width: 200, Height: 100})
+				got := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 200, Height: 100})
 				for _, old := range []string{"/modelo", "/ayuda", "/sesiones", "/titulo", "/salir"} {
 					if strings.Contains(got, old) {
 						t.Errorf("%s, %s: %s is named in %q", trouble, where, old, got)
 					}
 				}
-				for _, want := range []string{TroubleWords(trouble), "se rompió", todo} {
+				for _, want := range []string{TroubleWords(es, trouble), "se rompió", todo} {
 					if n := strings.Count(got, want); n != 1 {
 						t.Errorf("%s, %s: %q is %d times in %q", trouble, where, want, n, got)
 					}
@@ -291,7 +294,7 @@ informar · gasto sin informar`
 
 	t.Run("one that brings its own instructions gets no other", func(t *testing.T) {
 		for where, c := range failed(chat.TroubleOther, "falta el modelo.\nElegí otro con /model.") {
-			got := (&Painter{}).Paint(View{Chat: c, Width: 200, Height: 100})
+			got := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 200, Height: 100})
 			if strings.Count(got, "/model") != 1 || strings.Contains(got, "Mandá") {
 				t.Errorf("%s: %q", where, got)
 			}
@@ -301,7 +304,7 @@ informar · gasto sin informar`
 	t.Run("a command to run is one row, however long", func(t *testing.T) {
 		command := "VARIABLE='/una carpeta/" + strings.Repeat("larga ", 20) + "' entrar"
 		for where, c := range failed(chat.TroubleLogin, "sin cuenta\n\t"+command) {
-			got := (&Painter{}).Paint(View{Chat: c, Width: 30, Height: 100})
+			got := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 30, Height: 100})
 			if !strings.Contains(got, "\r\n"+command+"\r\n") {
 				t.Errorf("%s: %q", where, got)
 			}
@@ -312,7 +315,7 @@ informar · gasto sin informar`
 		command := "instalar " + strings.Repeat("paquete ", 20) + "fin"
 		var c chat.Chat
 		apply(&c, chat.Event{Type: chat.Notice, Level: "warning", Text: "falta algo:\n" + chat.Command + command + "\ndespués"})
-		got := (&Painter{}).Paint(View{Chat: c, Width: 30, Height: 100})
+		got := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 30, Height: 100})
 		if !strings.Contains(got, "\r\n"+command+"\r\n") {
 			t.Errorf("%q", got)
 		}
@@ -321,7 +324,7 @@ informar · gasto sin informar`
 
 	t.Run("a hint of many lines", func(t *testing.T) {
 		s := newScreen(t, 80, 100)
-		s.write((&Painter{}).Paint(View{Width: 80, Height: 100, Hint: "no anduvo\n\tentrar ya\nprobá de nuevo"}))
+		s.write((&Painter{Words: es}).Paint(View{Words: es, Width: 80, Height: 100, Hint: "no anduvo\n\tentrar ya\nprobá de nuevo"}))
 		mustContain(t, s.text(), "no anduvo\nentrar ya\nprobá de nuevo")
 	})
 
@@ -336,8 +339,8 @@ informar · gasto sin informar`
 			chat.Event{Type: chat.Retry, Retry: &chat.Attempt{Number: 2, Max: 3, DelayMS: 4000, Trouble: chat.TroubleServer, Error: "overloaded"}},
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después esto"}}})
 		s := newScreen(t, 80, 100)
-		p := &Painter{}
-		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
+		p := &Painter{Words: es}
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
 			Ask: &AskView{ID: "q"}}))
 		mustContain(t, s.text(), "ojo", "Se compactó la charla", "Permiso para edit", "Reintento 2 de 3",
 			"falló el proveedor", "en cola: después esto", "una pista", "> uno\n  dos", "no pide permisos")
@@ -346,7 +349,7 @@ informar · gasto sin informar`
 		}
 		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false), Value: "no quiero"}},
 			chat.Event{Type: chat.Compacting})
-		s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100}))
 		mustContain(t, s.text(), "● edit a.go ✗ no lo permitiste\n  no quiero", "Compactando")
 		if strings.Contains(s.text(), "Permiso para") {
 			t.Errorf("an answered permission stays:\n%s", s.text())
@@ -365,12 +368,12 @@ informar · gasto sin informar`
 		return chat.Event{Type: chat.Answered, ID: id, Answer: &a}
 	}
 	paint := func(c chat.Chat, current string) string {
-		v := View{Chat: c, Width: 80, Height: 100}
+		v := View{Words: es, Chat: c, Width: 80, Height: 100}
 		if current != "" {
 			v.Ask = &AskView{ID: current}
 		}
 		s := newScreen(t, 80, 100)
-		s.write((&Painter{}).Paint(v))
+		s.write((&Painter{Words: es}).Paint(v))
 		out, _, _ := strings.Cut(s.text(), "\nmodelo sin informar")
 		return out
 	}
@@ -465,9 +468,9 @@ informar · gasto sin informar`
 			apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "x"},
 				chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: "detalle", Trouble: trouble})
 			s := newScreen(t, 80, 100)
-			p := &Painter{}
-			s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
-			s.write(p.Paint(View{Chat: c, Width: 80, Height: 100}))
+			p := &Painter{Words: es}
+			s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100}))
+			s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100}))
 			mustContain(t, s.text(), word, "detalle")
 			if n := strings.Count(s.text(), "detalle"); n != 1 {
 				t.Errorf("%s: the error is drawn %d times", trouble, n)
@@ -482,7 +485,7 @@ func TestRenderAsk(t *testing.T) {
 		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &ask})
 		view.ID = "q"
 		s := newScreen(t, 90, 200)
-		s.write((&Painter{}).Paint(View{Chat: c, Width: 90, Height: 200, Text: "borrador", Ask: &view}))
+		s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 200, Text: "borrador", Ask: &view}))
 		return s.text()
 	}
 	covers := map[string]chat.Covers{"edit": chat.CoversProject, "write": chat.CoversProject, "bash": chat.CoversCommand, "otra": chat.CoversCall}
@@ -505,7 +508,7 @@ func TestRenderAsk(t *testing.T) {
 		Kind: chat.AskPermission, Title: "edit", Message: `{"path":"enlace"}`, Covers: chat.CoversFile, File: file,
 	}})
 	s := newScreen(t, 30, 200)
-	s.write((&Painter{}).Paint(View{Chat: narrow, Width: 30, Height: 200, Ask: &AskView{ID: "q"}}))
+	s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: narrow, Width: 30, Height: 200, Ask: &AskView{ID: "q"}}))
 	mustContain(t, strings.NewReplacer("\n", "", " ", "").Replace(s.text()), "sóloestearchivo,"+file)
 
 	// nor does its name give the terminal orders or hide part of it
@@ -535,7 +538,7 @@ func TestRenderAsk(t *testing.T) {
 		mustContain(t, permission("write", string(input)), "rm -rf ~", `echo \`)
 	}
 
-	// a command that names a file with keys: only yes or no, and it says why
+	// a command that names a file with secrets: only yes or no, and it says why
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "cat .env", Covers: chat.CoversOnce, Secret: ".env"}, AskView{})
 	mustContain(t, got, "nombra un archivo con claves: .env", "1. sí", "2. no, y decir por qué")
 	if strings.Contains(got, "en esta charla") || strings.Contains(got, "3. ") {
@@ -549,7 +552,7 @@ func TestRenderAsk(t *testing.T) {
 		chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "read", Input: json.RawMessage(`{"path":".env"}`)},
 		chat.Event{Type: chat.ToolEnded, ID: "t", Text: why, Failed: true, Blocked: true})
 	n := newScreen(t, 30, 200)
-	n.write((&Painter{}).Paint(View{Chat: blocked, Width: 30, Height: 200}))
+	n.write((&Painter{Words: es}).Paint(View{Words: es, Chat: blocked, Width: 30, Height: 200}))
 	mustContain(t, n.text(), "bloqueada", "secreto")
 	if strings.Contains(n.text(), "falló") {
 		t.Errorf("a blocked tool says it failed:\n%s", n.text())
@@ -581,10 +584,10 @@ func TestPainter(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var c chat.Chat
 		s := newScreen(t, 40, 8)
-		p := &Painter{}
+		p := &Painter{Words: es}
 		paint := func(width int) {
 			s.width = width
-			s.write(p.Paint(View{Chat: c, Width: width, Height: 8, Text: "borrador", Cursor: 8}))
+			s.write(p.Paint(View{Words: es, Chat: c, Width: width, Height: 8, Text: "borrador", Cursor: 8}))
 		}
 		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "contá"})
 		paint(40)
@@ -611,10 +614,10 @@ func TestPainter(t *testing.T) {
 	t.Run("a notice in the middle of an answer", func(t *testing.T) {
 		var c chat.Chat
 		s := newScreen(t, 40, 20)
-		p := &Painter{}
+		p := &Painter{Words: es}
 		paint := func(events ...chat.Event) {
 			apply(&c, events...)
-			s.write(p.Paint(View{Chat: c, Width: 40, Height: 20}))
+			s.write(p.Paint(View{Words: es, Chat: c, Width: 40, Height: 20}))
 		}
 		paint(chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Text, ID: "1.0", Delta: "antes"})
 		paint(chat.Event{Type: chat.Notice, Level: "warning", Text: "ojo"})
@@ -625,14 +628,14 @@ func TestPainter(t *testing.T) {
 	t.Run("a line longer than the screen", func(t *testing.T) {
 		var c chat.Chat
 		s := newScreen(t, 20, 6)
-		p := &Painter{}
+		p := &Painter{Words: es}
 		apply(&c, chat.Event{Type: chat.TurnStarted})
 		for range 40 {
 			apply(&c, chat.Event{Type: chat.Text, ID: "1.0", Delta: "palabra "})
-			s.write(p.Paint(View{Chat: c, Width: 20, Height: 6, Text: strings.Repeat("a\n", 20), Cursor: 0}))
+			s.write(p.Paint(View{Words: es, Chat: c, Width: 20, Height: 6, Text: strings.Repeat("a\n", 20), Cursor: 0}))
 		}
 		apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
-		s.write(p.Paint(View{Chat: c, Width: 20, Height: 6}))
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 20, Height: 6}))
 		if n := strings.Count(s.text(), "palabra"); n != 40 {
 			t.Errorf("%d words:\n%s", n, s.text())
 		}
@@ -649,9 +652,9 @@ func TestPainter(t *testing.T) {
 			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{
 				Kind: chat.AskPermission, Title: "bash", Message: strings.Join(command, "\n"), Tool: "t", Covers: chat.CoversCommand}})
 		s := newScreen(t, 60, 14)
-		p := &Painter{}
+		p := &Painter{Words: es}
 		view := func(current string) {
-			v := View{Chat: c, Width: 60, Height: 14}
+			v := View{Words: es, Chat: c, Width: 60, Height: 14}
 			if current != "" {
 				v.Ask = &AskView{ID: current}
 			}
@@ -675,14 +678,14 @@ func TestPainter(t *testing.T) {
 		var c chat.Chat
 		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Text, ID: "1.0", Text: "a medias"})
 		s := newScreen(t, 40, 20)
-		p := &Painter{}
-		s.write(p.Paint(View{Chat: c, Width: 40, Height: 20}))
+		p := &Painter{Words: es}
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 40, Height: 20}))
 		s.write(p.Close(c, 40))
 		if got := strings.Trim(s.text(), "\n"); got != "a medias" || s.col != 0 {
 			t.Errorf("got %q at col %d", got, s.col)
 		}
 		p.Reset()
-		s.write(p.Paint(View{Chat: c, Width: 40, Height: 20}))
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 40, Height: 20}))
 		if strings.Count(s.text(), "a medias") != 2 {
 			t.Errorf("after Reset:\n%s", s.text())
 		}
@@ -690,8 +693,8 @@ func TestPainter(t *testing.T) {
 
 	t.Run("NO_COLOR", func(t *testing.T) {
 		c := chat.Chat{Items: []chat.Item{{Kind: chat.KindText, Text: "# t\n`c`"}, {Kind: chat.KindNotice, Level: "error", Text: "mal"}}}
-		color := (&Painter{}).Paint(View{Chat: c, Width: 40, Height: 20, NoAsk: true})
-		plain := (&Painter{NoColor: true}).Paint(View{Chat: c, Width: 40, Height: 20, NoAsk: true})
+		color := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 40, Height: 20, NoAsk: true})
+		plain := (&Painter{Words: es, NoColor: true}).Paint(View{Words: es, Chat: c, Width: 40, Height: 20, NoAsk: true})
 		if !strings.Contains(color, "\x1b[33m") {
 			t.Errorf("no yellow in %q", color)
 		}
@@ -743,9 +746,193 @@ func TestClean(t *testing.T) {
 		chat.Event{Type: chat.Model, Model: evil + "/" + evil},
 		chat.Event{Type: chat.Effort, Effort: evil})
 	s := newScreen(t, 30, 200) // fails on any order it does not expect from the painter
-	p := &Painter{}
-	s.write(p.Paint(View{Chat: c, Width: 30, Height: 200, Text: evil, Cursor: 3, Hint: evil}))
+	p := &Painter{Words: es}
+	s.write(p.Paint(View{Words: es, Chat: c, Width: 30, Height: 200, Text: evil, Cursor: 3, Hint: evil}))
 	apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: evil})
-	s.write(p.Paint(View{Chat: c, Width: 30, Height: 200}))
+	s.write(p.Paint(View{Words: es, Chat: c, Width: 30, Height: 200}))
 	s.write(p.Close(c, 30))
+}
+
+func TestRenderLanguages(t *testing.T) {
+	paint := func(w *words.Words, v View, from int) string {
+		v.Words, v.Width, v.Height = w, 200, 200
+		p := &Painter{Words: w}
+		p.From(from)
+		s := newScreen(t, v.Width, v.Height)
+		s.write(p.Paint(v))
+		return s.text()
+	}
+	chatOf := func(events ...chat.Event) chat.Chat {
+		var c chat.Chat
+		apply(&c, events...)
+		return c
+	}
+	started := chat.Event{Type: chat.TurnStarted}
+	done := chat.Event{Type: chat.TurnEnded, Result: chat.Done}
+	asks := func(a chat.Ask, view AskView) View {
+		view.ID = "q"
+		return View{Chat: chatOf(started, chat.Event{Type: chat.Question, ID: "q", Question: &a}), Ask: &view}
+	}
+	permission := func(covers chat.Covers, view AskView) View {
+		return asks(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: covers, File: "/a.go"}, view)
+	}
+	tool := func(end chat.Event) View {
+		end.Type, end.ID = chat.ToolEnded, "t"
+		return View{Chat: chatOf(started, chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Action: chat.ActionRun}, end)}
+	}
+	answered := func(a chat.Answer) View {
+		return View{Chat: chatOf(started,
+			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskConfirm, Title: "?"}},
+			chat.Event{Type: chat.Answered, ID: "q", Answer: &a})}
+	}
+	retry := func(a chat.Attempt) View {
+		return View{Chat: chatOf(chat.Event{Type: chat.Retry, Retry: &a})}
+	}
+	footer := func(c chat.Chat) View { return View{Chat: c} }
+	said := []chat.Item{{Kind: chat.KindText, Text: "x"}}
+
+	cases := []struct {
+		name   string
+		view   View
+		from   int
+		es, en []string
+	}{
+		{name: "footer", view: View{NoAsk: true, Chat: chat.Chat{Model: "a/b", Effort: "low",
+			Context: &chat.ContextUse{Used: ptr(12000), Window: ptr(200000)}, Usage: chat.Spend{Cost: ptr(0.5)}}},
+			es: []string{"no pide permisos · a · b · effort low · contexto 12k/200k (6%) · gasto $0.50"},
+			en: []string{"not asking for permission · a · b · effort low · context 12k/200k (6%) · spent $0.50"}},
+		{name: "nothing known", view: footer(chat.Chat{Items: said, Turn: chat.Turn{Result: chat.Done}}),
+			es: []string{"modelo sin informar · effort sin informar · contexto sin informar · gasto sin informar"},
+			en: []string{"model not reported · effort not reported · context not reported · cost not reported"}},
+		{name: "window only", view: footer(chat.Chat{Context: &chat.ContextUse{Window: ptr(1000)},
+			Usage: chat.Spend{Cost: ptr(1.0), Partial: true}}),
+			es: []string{"contexto máx. 1k · gasto al menos $1.00"},
+			en: []string{"max context 1k · spent at least $1.00"}},
+		{name: "used unknown", view: footer(chat.Chat{Items: said, Turn: chat.Turn{Result: chat.Done}, Context: &chat.ContextUse{Window: ptr(1000)}}),
+			es: []string{"contexto sin informar (máx. 1k)"}, en: []string{"context not reported (max 1k)"}},
+		{name: "used only", view: footer(chat.Chat{Context: &chat.ContextUse{Used: ptr(5)}}),
+			es: []string{"contexto 5"}, en: []string{"context 5"}},
+		{name: "working", view: View{Chat: chatOf(started)}, es: []string{"Trabajando…"}, en: []string{"Working…"}},
+		{name: "compacting and queue", view: View{Chat: chatOf(chat.Event{Type: chat.Compacting},
+			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"y"}}})},
+			es: []string{"Compactando la charla…", "en cola: y"}, en: []string{"Compacting the chat…", "queued: y"}},
+		{name: "compacted", view: View{Chat: chatOf(chat.Event{Type: chat.Compacted})},
+			es: []string{"— Se compactó la charla —"}, en: []string{"— The chat was compacted —"}},
+		{name: "retry", view: retry(chat.Attempt{Number: 2, Trouble: chat.TroubleServer, Error: "e"}),
+			es: []string{"Reintento 2: falló el proveedor (e)"}, en: []string{"Retry 2: the provider failed (e)"}},
+		{name: "retry of", view: retry(chat.Attempt{Number: 2, Max: 3, Trouble: chat.TroubleLimit}),
+			es: []string{"Reintento 2 de 3: límite de uso"}, en: []string{"Retry 2 of 3: usage limit"}},
+		{name: "retry in", view: retry(chat.Attempt{Number: 2, DelayMS: 4000, Trouble: chat.TroubleCut}),
+			es: []string{"Reintento 2 en 4s: se cortó"}, en: []string{"Retry 2 in 4s: the connection"}},
+		{name: "retry of in", view: retry(chat.Attempt{Number: 2, Max: 3, DelayMS: 4000}),
+			es: []string{"Reintento 2 de 3 en 4s: error"}, en: []string{"Retry 2 of 3 in 4s: error"}},
+		{name: "thinking", view: View{Chat: chatOf(started, chat.Event{Type: chat.Thinking, ID: "1", Text: "z"})},
+			es: []string{"pensando: z"}, en: []string{"thinking: z"}},
+		{name: "one hidden line", view: tool(chat.Event{Text: "1\n2\n3\n4\n5\n6"}),
+			es: []string{"… 1 línea antes"}, en: []string{"… 1 earlier line\n"}},
+		{name: "hidden lines", view: tool(chat.Event{Text: "1\n2\n3\n4\n5\n6\n7"}),
+			es: []string{"… 2 líneas antes"}, en: []string{"… 2 earlier lines"}},
+		{name: "failed", view: tool(chat.Event{Failed: true}), es: []string{"✗ falló"}, en: []string{"✗ failed"}},
+		{name: "blocked", view: tool(chat.Event{Failed: true, Blocked: true}), es: []string{"✗ bloqueada"}, en: []string{"✗ blocked"}},
+		{name: "tool cancelled", view: View{Chat: chat.Chat{Items: []chat.Item{{Kind: chat.KindTool, Tool: "bash", Cancelled: true}}}},
+			es: []string{"bash cancelada"}, en: []string{"bash cancelled"}},
+		{name: "denied", view: View{Chat: chatOf(started, chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash"},
+			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskPermission, Title: "bash", Tool: "t"}},
+			chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false)}})},
+			es: []string{"✗ no lo permitiste"}, en: []string{"✗ you did not allow it"}},
+		{name: "yes", view: answered(chat.Answer{Confirmed: ptr(true)}), es: []string{"→ sí"}, en: []string{"→ yes"}},
+		{name: "always", view: answered(chat.Answer{Confirmed: ptr(true), Always: true}),
+			es: []string{"→ sí en esta charla"}, en: []string{"→ yes, for this chat"}},
+		{name: "no", view: answered(chat.Answer{Confirmed: ptr(false)}), es: []string{"→ no"}, en: []string{"→ no"}},
+		{name: "no with why", view: answered(chat.Answer{Confirmed: ptr(false), Value: "v"}), es: []string{"→ no: v"}, en: []string{"→ no: v"}},
+		{name: "answer cancelled", view: answered(chat.Answer{Cancelled: true}), es: []string{"→ cancelada"}, en: []string{"→ cancelled"}},
+		{name: "project", view: permission(chat.CoversProject, AskView{}),
+			es: []string{"Permiso para edit", "1. sí", "2. sí, en esta charla: todas las ediciones en esta carpeta", "3. no, y decir por qué", "El número o ↑↓, y Enter. Esc frena."},
+			en: []string{"Permission for edit", "1. yes", "2. yes, for this chat: every edit in this folder", "3. no, and say why", "Type the number or use ↑↓, then Enter. Esc stops."}},
+		{name: "file", view: permission(chat.CoversFile, AskView{}),
+			es: []string{"sólo este archivo, /a.go"}, en: []string{"yes, for this chat: only this file, /a.go"}},
+		{name: "command", view: permission(chat.CoversCommand, AskView{}),
+			es: []string{"sólo este comando"}, en: []string{"yes, for this chat: only this command"}},
+		{name: "call", view: permission(chat.CoversCall, AskView{}),
+			es: []string{"sólo esta herramienta con esta misma entrada"}, en: []string{"yes, for this chat: only this tool with this same input"}},
+		{name: "once", view: permission(chat.CoversOnce, AskView{}),
+			es: []string{"sí, sólo esta vez: no se puede saber qué abarcaría", "2. no, y decir"},
+			en: []string{"yes, just this once: there is no way to tell what else it would cover", "2. no, and say"}},
+		{name: "secret of a command", view: asks(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x", Secret: ".env"}, AskView{}),
+			es: []string{"Aviso: el comando nombra un archivo con claves: .env"}, en: []string{"Warning: the command names a file with secrets: .env"}},
+		{name: "secret of a tool", view: asks(chat.Ask{Kind: chat.AskPermission, Title: "read", Message: "{}", Secret: ".env"}, AskView{}),
+			es: []string{"Aviso: la herramienta nombra un archivo con claves: .env"}, en: []string{"Warning: the tool names a file with secrets: .env"}},
+		{name: "reason", view: permission(chat.CoversProject, AskView{Reason: true}),
+			es: []string{"Motivo del no (puede ir vacío) y Enter:"}, en: []string{"Why not (you can leave it empty), then Enter:"}},
+		{name: "message", view: permission(chat.CoversProject, AskView{Message: true}),
+			es: []string{"Enter lo deja en cola; la pregunta sigue abierta. Esc frena."},
+			en: []string{"Enter queues it; the question stays open. Esc stops."}},
+		{name: "input", view: asks(chat.Ask{Kind: chat.AskInput, Title: "?"}, AskView{}),
+			es: []string{"Escribí la respuesta y Enter:"}, en: []string{"Type your answer, then Enter:"}},
+		{name: "editor", view: asks(chat.Ask{Kind: chat.AskEditor, Title: "?"}, AskView{}),
+			es: []string{"Escribí la respuesta (Ctrl+J, otra línea) y Enter:"}, en: []string{"Type your answer (Ctrl+J for a new line), then Enter:"}},
+		{name: "confirm", view: asks(chat.Ask{Kind: chat.AskConfirm, Title: "?"}, AskView{}),
+			es: []string{"1. sí", "2. no"}, en: []string{"1. yes", "2. no"}},
+		{name: "select", view: asks(chat.Ask{Kind: chat.AskSelect, Title: "?", Options: []string{"alfa"}}, AskView{Selected: 1}),
+			es: []string{"Elegida: 1. alfa"}, en: []string{"Chosen: 1. alfa"}},
+		{name: "menu", view: View{Menu: &Menu{Title: "t", Entries: []MenuEntry{{Text: "m", Current: true}}}},
+			es: []string{"m · actual", "Escribí para filtrar · ↑↓ y Enter · Esc cierra"},
+			en: []string{"m · current", "Type to filter · ↑↓ and Enter · Esc closes"}},
+		{name: "menu to read", view: View{Menu: &Menu{Title: "t", Info: true}},
+			es: []string{"↑↓ · Esc, Enter o escribir cierran"}, en: []string{"↑↓ · Esc, Enter or typing closes it"}},
+		{name: "one earlier", view: View{Chat: chat.Chat{Items: said}}, from: 1,
+			es: []string{"— 1 entrada anterior —"}, en: []string{"— 1 earlier entry —"}},
+		{name: "earlier", view: View{Chat: chat.Chat{Items: []chat.Item{said[0], said[0]}}}, from: 2,
+			es: []string{"— 2 entradas anteriores —"}, en: []string{"— 2 earlier entries —"}},
+		{name: "stopped", view: View{Chat: chatOf(started, chat.Event{Type: chat.TurnEnded, Result: chat.Stopped})},
+			es: []string{"Frenado."}, en: []string{"Stopped."}},
+		{name: "done", view: View{Chat: chatOf(started, done)}},
+	}
+	en := words.New("en")
+	for _, c := range cases {
+		mustContain(t, paint(es, c.view, c.from)+"\n", c.es...)
+		mustContain(t, paint(en, c.view, c.from)+"\n", c.en...)
+	}
+
+	troubles := []struct {
+		trouble chat.Trouble
+		es, en  []string
+	}{
+		{chat.TroubleLimit, []string{"Límite de uso", "Esperá un rato o cambiá de modelo con /model."},
+			[]string{"Usage limit", "Wait a while or switch models with /model."}},
+		{chat.TroubleLogin, []string{"Login: faltan las credenciales, están mal o vencieron", "Entrá con tu cuenta y mandá el mensaje de nuevo."},
+			[]string{"Login: the credentials are missing, wrong or expired", "Sign in with your account and send the message again."}},
+		{chat.TroubleServer, []string{"Falló el proveedor", "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /model."},
+			[]string{"The provider failed", "Send the message again; if it keeps failing, switch models with /model."}},
+		{chat.TroubleCut, []string{"Se cortó la conexión o el motor", "Mandá el mensaje de nuevo."},
+			[]string{"The connection dropped or the engine stopped", "Send the message again."}},
+		{chat.TroubleTooLong, []string{"Demasiado largo: la charla o la respuesta no entran", "Achicá lo que pediste, o empezá otra charla: salí con /exit y abrí nxy shell."},
+			[]string{"Too long: the chat or the answer does not fit", "Ask for less, or start a new chat: leave with /exit and run nxy shell."}},
+		{chat.TroubleOther, []string{"Error", "Mandá el mensaje de nuevo; si se repite, probá otro modelo con /model."},
+			[]string{"Error", "Send the message again; if it happens again, try another model with /model."}},
+	}
+	for _, c := range troubles {
+		for _, in := range []struct {
+			w     *words.Words
+			wants []string
+		}{{es, c.es}, {en, c.en}} {
+			v := View{Chat: chatOf(started, chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Trouble: c.trouble, Text: "why"})}
+			mustContain(t, paint(in.w, v, 0), in.wants...)
+			if got, want := Explain(in.w, c.trouble, "why"), in.wants[0]+": why\n"+in.wants[1]; got != want {
+				t.Errorf("Explain: %q, want %q", got, want)
+			}
+		}
+	}
+
+	// the same options, in the same order, in both
+	for _, covers := range []chat.Covers{chat.CoversProject, chat.CoversFile, chat.CoversCommand, chat.CoversCall, chat.CoversOnce} {
+		q := chat.Ask{Kind: chat.AskPermission, Covers: covers}
+		if a, b := len(Choices(es, q)), len(Choices(en, q)); a != b {
+			t.Errorf("%v: %d options in es, %d in en", covers, a, b)
+		}
+	}
+
+	// Close draws with the words of the painter
+	got := (&Painter{Words: en}).Close(chatOf(started, chat.Event{Type: chat.TurnEnded, Result: chat.Stopped}), 80)
+	mustContain(t, got, "Stopped.")
 }

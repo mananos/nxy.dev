@@ -14,6 +14,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // catalog is an engine that also has models, levels and commands of its own.
@@ -78,7 +79,7 @@ func startCatalog(t *testing.T, rows int) (*world, *catalog) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		w.done <- Run(ctx, Config{Screen: short{w.screen, rows}, Chat: c, NoColor: true, Guard: -1})
+		w.done <- Run(ctx, Config{Screen: short{w.screen, rows}, Chat: c, Words: words.New("es"), NoColor: true, Guard: -1})
 	}()
 	return w, c
 }
