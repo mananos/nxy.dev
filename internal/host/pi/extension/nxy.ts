@@ -65,6 +65,42 @@ export default function (pi: ExtensionAPI) {
 		if (next.size !== active.length || active.some((name) => !next.has(name))) pi.setActiveTools([...next]);
 	});
 
+	// Asked by nxy for /login: the providers and how each one is signed in to,
+	// never a credential. With an id that provider is read again first, to take
+	// what was saved outside this process.
+	pi.registerCommand("nxy-proveedores", {
+		handler: async (args, ctx) => {
+			const registry = ctx.modelRegistry;
+			const id = args.trim();
+			if (id) {
+				try {
+					await registry.refresh({ providers: [id], signal: AbortSignal.timeout(15_000) });
+				} catch {
+					// the list says how it stayed
+				}
+			}
+			// those of other extensions are not there for pi auth login
+			const added = registry.getRegisteredProviderIds();
+			const theirs = new Set(added.filter((name) => !(name in own)));
+			const names = new Set([...registry.getAll().map((model) => model.provider), ...added]);
+			const list = [...names].flatMap((name) => {
+				const provider = theirs.has(name) ? undefined : registry.getProvider(name);
+				if (!provider) return [];
+				return [
+					{
+						id: name,
+						name: registry.getProviderDisplayName(name),
+						ready: registry.getProviderAuthStatus(name).configured,
+						account: Boolean(provider.auth?.oauth),
+						key: Boolean(provider.auth?.apiKey?.login),
+					},
+				];
+			});
+			// The key is reserved: nxy takes it as the list of providers.
+			ctx.ui.setStatus("nxy:proveedores", JSON.stringify(list));
+		},
+	});
+
 	// Pi lists it in get_commands: that is how nxy knows this file loaded.
 	pi.registerCommand("nxy-permisos", {
 		description: say("asks"),

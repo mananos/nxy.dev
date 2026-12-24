@@ -19,6 +19,11 @@ import (
 // being killed hard), and "echo" is a process to converse with.
 func TestMain(m *testing.M) {
 	switch os.Getenv("NXY_PT_ROLE") {
+	case "attached":
+		if err := os.WriteFile("got", []byte(os.Getenv("NXY_PT_VALUE")), 0o644); err != nil {
+			os.Exit(2)
+		}
+		os.Exit(7)
 	case "echo":
 		echoRole()
 	case "starttree":

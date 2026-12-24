@@ -273,7 +273,7 @@ informar · gasto sin informar`
 			chat.TroubleServer:  "Mandá el mensaje de nuevo",
 			chat.TroubleCut:     "Mandá el mensaje de nuevo",
 			chat.TroubleTooLong: "empezá otra charla: salí con /exit",
-			chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo",
+			chat.TroubleLogin:   "Entrá con /login y mandá el mensaje de nuevo",
 			chat.TroubleOther:   "/model",
 		} {
 			for where, c := range failed(trouble, "se rompió") {
@@ -576,6 +576,34 @@ func TestRenderAsk(t *testing.T) {
 		mustContain(t, got, "Enter lo deja en cola", "la pregunta sigue abierta", "> borrador")
 		if strings.Contains(got, "→ ") || strings.Contains(got, "Elegida") || strings.Contains(got, "El número") {
 			t.Errorf("%s: it still looks like choosing:\n%s", ask.Kind, got)
+		}
+	}
+}
+
+// Clear takes away what is still being drawn, for another program to write
+// there; the next Paint draws it again below what that one left.
+func TestPainterClear(t *testing.T) {
+	var c chat.Chat
+	apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "contá"},
+		chat.Event{Type: chat.Text, ID: "1.0", Delta: "a medias"})
+	s := newScreen(t, 40, 20)
+	p := &Painter{Words: es}
+	view := View{Words: es, Chat: c, Width: 40, Height: 20, Text: "borrador", Cursor: 8}
+	s.write(p.Paint(view))
+	s.write(p.Clear(40))
+	if got := s.text(); strings.Contains(got, "borrador") || strings.Contains(got, "a medias") || !strings.Contains(got, "> contá") {
+		t.Fatalf("after Clear:\n%s", got)
+	}
+	s.write("del programa\r\n")
+	s.write(p.Paint(view))
+	got := s.text()
+	mustContain(t, got, "> contá", "del programa", "a medias", "borrador")
+	if strings.Index(got, "a medias") < strings.Index(got, "del programa") {
+		t.Errorf("not drawn below:\n%s", got)
+	}
+	for _, once := range []string{"> contá", "a medias", "borrador"} {
+		if strings.Count(got, once) != 1 {
+			t.Errorf("%q is repeated:\n%s", once, got)
 		}
 	}
 }
@@ -900,8 +928,8 @@ func TestRenderLanguages(t *testing.T) {
 	}{
 		{chat.TroubleLimit, []string{"Límite de uso", "Esperá un rato o cambiá de modelo con /model."},
 			[]string{"Usage limit", "Wait a while or switch models with /model."}},
-		{chat.TroubleLogin, []string{"Login: faltan las credenciales, están mal o vencieron", "Entrá con tu cuenta y mandá el mensaje de nuevo."},
-			[]string{"Login: the credentials are missing, wrong or expired", "Sign in with your account and send the message again."}},
+		{chat.TroubleLogin, []string{"Login: faltan las credenciales, están mal o vencieron", "Entrá con /login y mandá el mensaje de nuevo."},
+			[]string{"Login: the credentials are missing, wrong or expired", "Sign in with /login and send the message again."}},
 		{chat.TroubleServer, []string{"Falló el proveedor", "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /model."},
 			[]string{"The provider failed", "Send the message again; if it keeps failing, switch models with /model."}},
 		{chat.TroubleCut, []string{"Se cortó la conexión o el motor", "Mandá el mensaje de nuevo."},

@@ -2,13 +2,13 @@ package pi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +25,10 @@ const (
 	closeGrace   = 3 * time.Second  // for Pi to leave once its stdin closed
 	drainGrace   = time.Second      // for the events left after Close to be read
 )
+
+// noCurrentDir keeps Windows from running a program of the folder of a process
+// before the one of PATH.
+const noCurrentDir = "NoDefaultCurrentDirectoryInExePath=1"
 
 // The ways Send fails besides Pi rejecting the message, to be told apart with
 // errors.Is.
@@ -54,6 +58,9 @@ type Options struct {
 	// Notices are the texts of the notices the conversation already has; the
 	// notice of a provider among them is not told again.
 	Notices []string
+	// CheckLogin runs the controls of the providers that have their own while Pi
+	// starts, so that Preflight does not add their time to the one of Pi.
+	CheckLogin bool
 
 	// swapped by the tests
 	argv    []string // instead of the located Pi
@@ -80,6 +87,15 @@ type Session struct {
 	events  chan chat.Event
 	closing sync.Once
 
+	// Of the controls of the providers that have their own. closed ends with
+	// Close; atOpen are the ones started by Open, which alone writes it and
+	// stopControls, and is nil without CheckLogin.
+	closed       context.Context
+	cancel       context.CancelFunc
+	controls     sync.WaitGroup
+	atOpen       map[string]*signInCheck
+	stopControls context.CancelFunc
+
 	// Owned by the loop goroutine.
 	opts       Options // Model, Effort and Session follow what Pi reports
 	out        *outbox[chat.Event]
@@ -100,6 +116,7 @@ type Session struct {
 	written  map[string]*chat.Lines
 	home     string // folder of nxy
 	provider string // of the last Model event
+	listed   string // the providers Pi told, until the response of who asked
 
 	// Of the preparation of the process, and what waits for its end.
 	preparing bool
@@ -159,7 +176,10 @@ type envelope struct {
 	ID      string `json:"id"`
 	Success bool   `json:"success"`
 	Error   string `json:"error"`
-	Data    struct {
+	// providers is the status that came before the response of the command of
+	// the providers.
+	providers string
+	Data      struct {
 		Disposition string `json:"disposition"`
 		Model       *struct {
 			Provider string `json:"provider"`
@@ -234,6 +254,11 @@ func Open(o Options) (*Session, error) {
 	if err := s.launch(); err != nil {
 		return nil, err
 	}
+	s.closed, s.cancel = context.WithCancel(context.Background())
+	s.stopControls = func() {}
+	if o.CheckLogin {
+		s.startControls(s.home) // here and not in launch: once
+	}
 	abandon := make(chan struct{})
 	go func() {
 		defer close(s.events)
@@ -276,8 +301,12 @@ func (s *Session) Send(text string) error {
 // Close asks Pi to leave, kills it if it does not, and waits for it. It can be
 // repeated.
 func (s *Session) Close() error {
-	s.closing.Do(func() { close(s.quit) })
+	s.closing.Do(func() {
+		close(s.quit)
+		s.cancel()
+	})
 	<-s.done
+	s.controls.Wait()
 	return nil
 }
 
@@ -363,7 +392,7 @@ func (s *Session) launch() error {
 	// on Windows a bare name is looked for in the folder of the child before
 	// PATH: without this a rg.exe or fd.exe of the project would run unasked
 	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home),
-		wordsVar+"="+extensionWords(s.opts.Words), "NoDefaultCurrentDirectoryInExePath=1")
+		wordsVar+"="+extensionWords(s.opts.Words), noCurrentDir)
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
 		return words.NewFault("pi.launch").Because(err)
@@ -565,7 +594,7 @@ func (s *Session) response(r envelope) {
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error
 		if kind == chat.TroubleLogin {
-			why = withLogin(s.opts.Words, why, s.opts.Model, s.home, runtime.GOOS)
+			why = withLogin(s.opts.Words, why, s.opts.Model)
 		}
 		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.rejected", "why", why)}
 		// an event too: a rejected message stays in the session with its kind
@@ -620,7 +649,7 @@ func (s *Session) emit(e chat.Event) {
 		s.opts.Effort = e.Effort
 	}
 	if e.Trouble == chat.TroubleLogin {
-		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model, s.home, runtime.GOOS)
+		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model)
 	}
 	s.out.push(e)
 	if e.Type == chat.Model && providerOf(e.Model) != s.provider {

@@ -29,6 +29,7 @@ func command(text string) (name, arg string, ok bool) {
 var own = map[string]func(*shell, string){
 	"model":    (*shell).models,
 	"effort":   (*shell).efforts,
+	"login":    (*shell).login,
 	"help":     (*shell).help,
 	"sessions": (*shell).sessions,
 	"rename":   (*shell).title,

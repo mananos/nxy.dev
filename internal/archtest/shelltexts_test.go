@@ -58,6 +58,7 @@ func extensionProblems(src string) []string {
 // notTexts are the literals with letters that nobody reads as a text, each with
 // why it is here. One that is no longer in the code is to be removed.
 var notTexts = map[string]string{
+	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
 	"command":       "field of the input of a tool",
 	"path":          "field of the input of a tool",
@@ -72,6 +73,7 @@ var notTexts = map[string]string{
 	"model":         "name of a command",
 	"effort":        "name of a command",
 	"help":          "name of a command",
+	"login":         "name of a command",
 	"sessions":      "name of a command",
 	"rename":        "name of a command",
 	"exit":          "name of a command",
@@ -90,8 +92,6 @@ var notTexts = map[string]string{
 	`^/[\p{L}\p{N}_.:-]+$`: "pattern of a command",
 	"m":                    "end of an order to the terminal that changes the style",
 
-	"claude auth login":                    "command to run outside",
-	"pi auth login ":                       "command to run outside",
 	"winget install ":                      "command that installs a program",
 	"brew install ":                        "command that installs a program",
 	"sudo apt install ":                    "command that installs a program",

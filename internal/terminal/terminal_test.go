@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bufio"
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/ptytest"
 )
 
@@ -29,12 +31,90 @@ func TestMain(m *testing.M) {
 	os.Exit(0)
 }
 
+// lendHelper lends the terminal twice, to a program that reads a line and to one
+// that is left with Ctrl+C.
+func lendHelper(before state) error {
+	enableCtrlC()
+	t, err := Open(os.Stdin, os.Stdout)
+	if err != nil {
+		return err
+	}
+	defer t.Close()
+	input := t.Input()
+	run := func(mode string) func() {
+		return func() {
+			during, err := save(os.Stdin, os.Stdout)
+			fmt.Printf("cooked=%v;\r\n", err == nil && during == before)
+			code, interrupted, err := platform.RunAttached(context.Background(), platform.TreeSpec{
+				Argv: []string{os.Args[0]},
+				Env:  []string{helperEnv + "=" + mode},
+			})
+			fmt.Printf("failed=%v;code3=%v;interrupted=%v;\r\n", err != nil, code == 3, interrupted)
+		}
+	}
+	// next reports what is typed up to Enter.
+	next := func() error {
+		var got []byte
+		for b := range input {
+			got = append(got, b...)
+			if strings.ContainsRune(string(got), '\r') {
+				fmt.Fprintf(t, "got=%s;\r\n", hex.EncodeToString(got))
+				return nil
+			}
+		}
+		return errors.New("input closed early")
+	}
+	for _, mode := range []string{"lendread", "lendwait"} {
+		if err := t.Lend(run(mode)); err != nil {
+			return err
+		}
+		during, err := save(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(t, "raw=%v;same=%v;\r\n", during != before, t.Input() == input)
+		if err := next(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// borrower is the program the terminal is lent to, which uses it as it finds it.
+func borrower(mode string) error {
+	if mode == "lendwait" {
+		fmt.Print("waiting;\r\n")
+		_, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		return err
+	}
+	var line []byte
+	for b := make([]byte, 1); ; {
+		if _, err := os.Stdin.Read(b); err != nil {
+			return err
+		}
+		if b[0] == '\n' {
+			break
+		}
+		line = append(line, b[0])
+	}
+	fmt.Printf("child=[%s];\r\n", strings.TrimRight(string(line), "\r"))
+	// what was typed after the line is waiting when the program leaves
+	time.Sleep(500 * time.Millisecond)
+	os.Exit(3)
+	return nil
+}
+
 func helper(mode string) error {
+	if mode == "lendread" || mode == "lendwait" {
+		return borrower(mode)
+	}
 	before, err := save(os.Stdin, os.Stdout)
 	if err != nil {
 		return err
 	}
 	switch mode {
+	case "lend":
+		return lendHelper(before)
 	case "keys":
 		t, err := Open(os.Stdin, os.Stdout)
 		if err != nil {
@@ -104,6 +184,10 @@ func helper(mode string) error {
 		}
 		if _, ok := <-first.Input(); ok {
 			return errors.New("input still open after Close")
+		}
+		ran := false
+		if err := first.Lend(func() { ran = true }); err == nil || ran {
+			return fmt.Errorf("Lend after Close = %v, ran %v", err, ran)
 		}
 		second, err := Open(os.Stdin, os.Stdout)
 		if err != nil {
@@ -244,4 +328,31 @@ func TestTerminal(t *testing.T) {
 			t.Fatalf("Open with pipes = %v, %v; want ErrNotTerminal", term, err)
 		}
 	})
+}
+
+func TestTerminalLend(t *testing.T) {
+	s := start(t, "lend")
+	// The program gets the terminal as it was before Open: it echoes.
+	expect(t, s, "cooked=true;")
+	send(t, s, "typed")
+	expect(t, s, "typed")
+	send(t, s, "\rLEFTOVER")
+	expect(t, s, "child=[typed];")
+	expect(t, s, "failed=false;code3=true;interrupted=false;")
+	expect(t, s, "raw=true;same=true;")
+	if raw := s.Raw(); strings.Count(raw, pasteOn) < 2 || !strings.Contains(raw, pasteOff) {
+		t.Fatalf("bracketed paste not turned off and on again: %q", raw)
+	}
+	send(t, s, "z\r")
+	expect(t, s, "got="+hex.EncodeToString([]byte("z\r"))+";")
+
+	// Ctrl+C ends the program and not the one that lent it the terminal.
+	expect(t, s, "cooked=true;")
+	expect(t, s, "waiting;")
+	send(t, s, "\x03")
+	expect(t, s, "failed=false;code3=false;interrupted=true;")
+	expect(t, s, "raw=true;same=true;")
+	send(t, s, "y\r")
+	expect(t, s, "got="+hex.EncodeToString([]byte("y\r"))+";")
+	exits(t, s)
 }

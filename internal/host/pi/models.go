@@ -3,7 +3,6 @@ package pi
 import (
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"time"
 
@@ -78,12 +77,12 @@ func (s *Session) SetEffort(level string) error {
 }
 
 // Commands names the commands Pi takes in a message: those of extensions,
-// prompts and skills, without the one of the permissions of nxy.
+// prompts and skills, without the ones of nxy.
 func (s *Session) Commands() ([]string, error) {
 	r, err := s.call(command{Type: "get_commands"})
 	var out []string
 	for _, c := range r.Data.Commands {
-		if c.Name != permissionsCommand {
+		if c.Name != permissionsCommand && c.Name != providersCommand {
 			out = append(out, c.Name)
 		}
 	}
@@ -144,7 +143,7 @@ func (s *Session) answered(c *call, r envelope) {
 			if c.cmd.Provider != "" { // of set_model: the one that was asked for
 				model = c.cmd.Provider + "/" + c.cmd.ModelID
 			}
-			why = withLogin(s.opts.Words, why, model, s.home, runtime.GOOS)
+			why = withLogin(s.opts.Words, why, model)
 		}
 		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.change_refused", "why", why)}
 		if c.cmd.Type == "set_model" { // it stays in the session, as a rejected message does
@@ -164,6 +163,9 @@ func (s *Session) answered(c *call, r envelope) {
 		} else {
 			s.emit(chat.Event{Type: chat.Model, Model: s.opts.Model})
 		}
+	}
+	if c.cmd.Type == "prompt" { // the only one called: the list of providers
+		r.providers, s.listed = s.listed, ""
 	}
 	c.reply <- callResult{r: r}
 }

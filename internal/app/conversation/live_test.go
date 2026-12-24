@@ -33,7 +33,10 @@ func (e *fakeEngine) SetModel(string, string) error     { return nil }
 func (e *fakeEngine) Efforts() ([]string, error)        { return nil, nil }
 func (e *fakeEngine) Commands() ([]string, error)       { return nil, nil }
 func (e *fakeEngine) SetEffort(string) error            { return nil }
-func (e *fakeEngine) Close() error                      { e.once.Do(func() { close(e.events) }); return nil }
+func (e *fakeEngine) Providers(refresh string) ([]chat.Provider, error) {
+	return []chat.Provider{{ID: refresh}}, nil
+}
+func (e *fakeEngine) Close() error { e.once.Do(func() { close(e.events) }); return nil }
 func (e *fakeEngine) emit(events ...chat.Event) {
 	for _, ev := range events {
 		e.events <- ev

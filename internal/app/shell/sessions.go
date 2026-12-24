@@ -75,13 +75,21 @@ func (s *shell) entered(c change) {
 	s.before += s.painter.Close(s.chat, s.cols)
 	s.painter.Reset()
 	s.Chat, s.ID = o.Chat, o.ID
+	s.rejected, s.unusable = "", o.Missing
 	s.chat, s.last = o.Chat.Snapshot()
 	s.follow(s.last)
 	s.ask, s.answered, s.menu = nil, nil, nil
+	s.noProvider, s.pick = false, false
+	if o.NoProvider { // the list to sign in goes before the one of the models
+		s.restore() // what was written meanwhile has no provider to go to
+		s.resumed(false, "")
+		s.offerLogin(false, o.Asked)
+	} else {
+		s.resumed(o.Missing, o.Asked)
+	}
 	if o.Warning != nil {
 		s.hint = s.failure(o.Warning)
 	}
-	s.resumed(o.Missing, o.Asked)
 }
 
 // follow takes the records of the conversation saved after from.

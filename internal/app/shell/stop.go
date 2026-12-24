@@ -13,6 +13,9 @@ const leaveWithin = 3 * time.Second
 // press applies keys and reports whether the person leaves.
 func (s *shell) press(keys []input.Key) bool {
 	for _, k := range keys {
+		if s.fatal != nil {
+			return true
+		}
 		if k.Kind == input.CtrlC {
 			if s.leaving != nil {
 				return true
@@ -23,7 +26,14 @@ func (s *shell) press(keys []input.Key) bool {
 		s.leaving = nil
 		if k.Kind == input.Esc {
 			if s.menuView() != nil {
+				closed := s.menu.closed
 				s.menu = nil // closing a list does not stop the turn
+				if s.noProvider {
+					s.hint = s.Words.Say("shell.login.offer_closed")
+				}
+				if closed != nil {
+					closed(s)
+				}
 				continue
 			}
 			s.stop()

@@ -28,6 +28,10 @@ type screen struct {
 
 func (s *screen) Input() <-chan []byte    { return s.input }
 func (s *screen) Size() (int, int, error) { return 100, 30, nil }
+func (s *screen) Lend(run func()) error {
+	run()
+	return nil
+}
 
 func (s *screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
@@ -72,6 +76,9 @@ func (e *engine) Efforts() ([]string, error)        { return nil, nil }
 func (e *engine) SetEffort(string) error            { return nil }
 func (e *engine) Commands() ([]string, error)       { return nil, nil }
 func (e *engine) Rename(string) error               { return nil }
+func (e *engine) Providers(string) ([]chat.Provider, error) {
+	return nil, nil
+}
 
 type world struct {
 	t      *testing.T

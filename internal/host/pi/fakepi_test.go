@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
 // With fakeVar set the test binary is a fake Pi: it speaks RPC on its pipes and
@@ -41,6 +44,11 @@ func TestMain(m *testing.M) {
 		_ = os.WriteFile(plantedMark, nil, 0o644)
 		return
 	}
+	// and one as claude, the fake of the program of the bridge
+	if strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") == "claude" {
+		fakeClaude()
+		return
+	}
 	switch os.Getenv(fakeVar) {
 	case "":
 	case "sleep": // the grandchild of the fake
@@ -56,9 +64,107 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("NXY_HOME", home)
+	// no test reaches the claude of the machine: the fake goes first in PATH
+	if err := plantClaude(filepath.Join(home, "bin")); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)
+}
+
+// fakeClaudeVar makes the fake claude say it is signed out ("fuera") or never
+// answer ("cuelga"); fakeClaudeLogVar names the file where it records its runs.
+const (
+	fakeClaudeVar    = "NXY_FAKE_CLAUDE"
+	fakeClaudeLogVar = "NXY_FAKE_CLAUDE_LOG"
+)
+
+// fakeMeetVar names a folder where the fake Pi and the fake claude leave a mark
+// when they start: neither goes on until it sees the one of the other.
+// fakeClaudeLockVar names a file the fake claude keeps locked while it lives.
+const (
+	fakeMeetVar       = "NXY_FAKE_MEET"
+	fakeClaudeLockVar = "NXY_FAKE_CLAUDE_LOCK"
+	lockTaken         = ".tomado"
+)
+
+func meet(me, other string) bool {
+	dir := os.Getenv(fakeMeetVar)
+	if dir == "" {
+		return true
+	}
+	_ = os.WriteFile(filepath.Join(dir, me), nil, 0o644)
+	return appears(filepath.Join(dir, other))
+}
+
+// appears waits for the file, and says if it showed up.
+func appears(path string) bool {
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeRun is one run of the fake claude.
+type claudeRun struct {
+	Args   []string `json:"args"`
+	Dir    string   `json:"dir"`
+	Config string   `json:"config"` // CLAUDE_CONFIG_DIR
+}
+
+func fakeClaude() {
+	if path := os.Getenv(fakeClaudeLogVar); path != "" {
+		dir, _ := os.Getwd()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			panic(err)
+		}
+		_ = json.NewEncoder(f).Encode(claudeRun{os.Args[1:], dir, os.Getenv("CLAUDE_CONFIG_DIR")})
+		_ = f.Close()
+	}
+	if !meet("claude", "pi") {
+		os.Exit(1)
+	}
+	// held while it lives, and then the mark says that it is
+	if path := os.Getenv(fakeClaudeLockVar); path != "" {
+		lock, err := platform.TryLock(path)
+		if err != nil {
+			panic(err)
+		}
+		defer lock.Unlock()
+		_ = os.WriteFile(path+lockTaken, nil, 0o644)
+	}
+	switch os.Getenv(fakeClaudeVar) {
+	case "fuera":
+		os.Exit(1)
+	case "cuelga":
+		time.Sleep(5 * time.Minute)
+	}
+}
+
+func plantClaude(dir string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	binary, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), binary, 0o755); err != nil {
+		return err
+	}
+	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // fakeEntry is one line of the log of the fake.
@@ -127,6 +233,10 @@ func fakePi() {
 		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
 		fakeLog(fakeEntry{Type: probed})
 	}
+	if !meet("pi", "claude") {
+		fmt.Fprintln(os.Stderr, "claude did not start along")
+		os.Exit(1)
+	}
 	models := fakeModels
 	switch os.Getenv(fakeModeVar) {
 	case "sin modelos":
@@ -135,6 +245,10 @@ func fakePi() {
 		bridged := models[0]
 		bridged.Provider = "claude-bridge"
 		models = append(models, bridged)
+	case "solo puente":
+		bridged := models[0]
+		bridged.Provider = "claude-bridge"
+		models = append(models[:0:0], bridged)
 	}
 	sessionFile := "/sesiones/uno.jsonl"
 	if f := os.Getenv(fakeSessionVar); f != "" {
@@ -179,7 +293,8 @@ func fakePi() {
 		case "get_commands":
 			commands := []map[string]string{}
 			if _, err := os.Stat(extension); err == nil && string(wrong) != "ausente" {
-				commands = append(commands, map[string]string{"name": "nxy-permisos", "source": "extension"})
+				commands = append(commands, map[string]string{"name": "nxy-permisos", "source": "extension"},
+					map[string]string{"name": "nxy-proveedores", "source": "extension"})
 			}
 			respond(c.ID, map[string]any{"commands": commands})
 			continue
@@ -340,6 +455,29 @@ func fakePi() {
 				`{"type":"extension_ui_request","id":"n2","method":"setStatus","statusKey":"k","statusText":"no se ve"}`,
 				`{"type":"extension_ui_request","id":"n3","method":"notify","message":"listo"}`,
 				settled)
+		case text == "/nxy-proveedores", strings.HasPrefix(text, "/nxy-proveedores "):
+			// as the extension: with an id that provider is read again, and its
+			// models are there from then on
+			_, id, _ := strings.Cut(text, " ")
+			if id == "nuevo" {
+				added := fakeModels[0]
+				added.Provider, added.ID, added.Name = "nuevo", "uno", "Uno"
+				models = append(models, added)
+			}
+			if os.Getenv(fakeModeVar) != "sin proveedores" {
+				list, _ := json.Marshal([]map[string]any{
+					{"id": "anthropic", "name": "Anthropic", "ready": true, "account": true, "key": true},
+					{"id": "nuevo", "name": "Nuevo", "ready": id == "nuevo", "account": false, "key": true},
+					{"id": "claude-bridge", "name": "claude-bridge", "ready": true, "account": false, "key": true},
+					{"id": "ambiente", "name": "Ambiente", "ready": true, "account": false, "key": false},
+				})
+				status, _ := json.Marshal(map[string]any{
+					"type": "extension_ui_request", "id": "pv", "method": "setStatus",
+					"statusKey": "nxy:proveedores", "statusText": string(list),
+				})
+				say(string(status))
+			}
+			disposition(c.ID, "handled")
 		case strings.HasPrefix(text, "/"):
 			disposition(c.ID, "handled")
 		case text == "sin cuenta":

@@ -18,6 +18,16 @@ type Screen interface {
 	Input() <-chan []byte
 	// Size is the size of the visible window.
 	Size() (cols, rows int, err error)
+	// Lend leaves the terminal as it was, calls run, which may give it to another
+	// program, and takes it back, without what was typed meanwhile. An error
+	// means run was not called, or that the terminal could not be taken back.
+	Lend(run func()) error
+}
+
+// Entered is how the program of a provider ended, after signing in or not.
+type Entered struct {
+	Code        int
+	Interrupted bool // there was a Ctrl+C while it ran
 }
 
 // Chat is the conversation going on, which is saved as a session.
@@ -47,6 +57,9 @@ type Chat interface {
 	Commands() ([]string, error)
 	// Rename gives the conversation a title.
 	Rename(title string) error
+	// Providers lists the providers that can be signed in to; with the id of one
+	// in refresh, the engine reads it again first.
+	Providers(refresh string) ([]chat.Provider, error)
 }
 
 // Sessions are the saved conversations of the folder of the shell.
@@ -64,5 +77,7 @@ type Opened struct {
 	Chat    Chat
 	Missing bool   // its model cannot be used: another one has to be chosen
 	Asked   string // that model; empty for the one of the conversation
-	Warning error  // of closing the one left
+	// NoProvider: there is no provider ready, one has to be signed in to.
+	NoProvider bool
+	Warning    error // of closing the one left
 }

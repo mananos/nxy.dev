@@ -410,7 +410,7 @@ func TestShellCommands(t *testing.T) {
 			w.expect(text)
 		}
 		shown := w.screen.text()
-		names := []string{"effort", "exit", "help", "model", "rename", "sessions"}
+		names := []string{"effort", "exit", "help", "login", "model", "rename", "sessions"}
 		if got := slices.Sorted(maps.Keys(own)); !slices.Equal(got, names) {
 			t.Fatalf("own = %q", got)
 		}

@@ -21,6 +21,18 @@ type picker struct {
 	selected int
 	loading  bool
 	info     bool // only to be read
+	// start is the value a list offered by itself starts on, the first if it has
+	// none such; nil otherwise.
+	start func() string
+	moved bool // the person moved or filtered: it stays where it is
+	// closed, if set, runs when the list is closed without choosing.
+	closed func(*shell)
+}
+
+// stand selects the value the list starts on.
+func (p *picker) stand() {
+	value := p.start()
+	p.selected = max(slices.IndexFunc(p.shown(), func(o option) bool { return o.value == value }), 0)
 }
 
 // option is one that can be chosen.
@@ -34,13 +46,14 @@ type option struct {
 // change is what came of asking the engine for a list, or for a change.
 type change struct {
 	err      error
-	list     *picker  // the one that was asked for
-	loaded   []option // its options
-	missed   *picker  // to choose from: the argument named none
-	why      string   // of missed
-	said     string   // of what was done
-	opened   *Opened  // the conversation switched to
-	switched bool     // it is what came of a switch
+	list     *picker      // the one that was asked for
+	loaded   []option     // its options
+	missed   *picker      // to choose from: the argument named none
+	why      string       // of missed
+	said     string       // of what was done
+	opened   *Opened      // the conversation switched to
+	switched bool         // it is what came of a switch
+	then     func(*shell) // what is left to do, which the loop runs
 }
 
 // apart runs a request about the model after the ones before it, so that the
@@ -83,6 +96,9 @@ func (s *shell) open(title, value string, list func() ([]option, error), miss fu
 			return change{err: err}
 		}
 		if i := slices.IndexFunc(options, func(o option) bool { return o.value == value }); i >= 0 {
+			if then := options[i].then; then != nil {
+				return change{then: then}
+			}
 			return change{err: options[i].set()}
 		}
 		p.options = options
@@ -146,7 +162,11 @@ func (s *shell) changed(c change) {
 			return
 		}
 		c.list.options, c.list.loading = c.loaded, false
-		c.list.current()
+		if c.list.start != nil && !c.list.moved {
+			c.list.stand()
+		} else {
+			c.list.current()
+		}
 		return
 	}
 	s.changing--
@@ -157,6 +177,8 @@ func (s *shell) changed(c change) {
 	switch {
 	case c.err != nil:
 		s.failed(c.err, s.restore())
+	case c.then != nil:
+		c.then(s)
 	case c.missed != nil:
 		c.missed.current()
 		s.menu, s.hint = c.missed, c.why
@@ -194,9 +216,9 @@ func (s *shell) menuKey(k input.Key) bool {
 	shown := p.shown()
 	switch k.Kind {
 	case input.Up:
-		p.selected = max(p.selected-1, 0)
+		p.selected, p.moved = max(p.selected-1, 0), true
 	case input.Down:
-		p.selected = max(min(p.selected+1, len(shown)-1), 0)
+		p.selected, p.moved = max(min(p.selected+1, len(shown)-1), 0), true
 	case input.Enter:
 		switch {
 		case p.info:
@@ -228,7 +250,7 @@ func (s *shell) menuKey(k input.Key) bool {
 
 func (p *picker) narrow(filter string) {
 	if !p.info {
-		p.filter, p.selected = filter, 0
+		p.filter, p.selected, p.moved = filter, 0, true
 	}
 }
 
