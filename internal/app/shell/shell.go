@@ -38,6 +38,9 @@ type Config struct {
 	// Guard is how long a new question does not take keys; 0 for the usual
 	// time, less for none.
 	Guard time.Duration
+	// Login runs the program that signs in to a provider, with the terminal it
+	// is lent; nil if there is no way to sign in.
+	Login func(provider string, way chat.LoginWay) (Entered, error)
 }
 
 // message is one given to Send, which has not returned yet.
@@ -90,6 +93,10 @@ type shell struct {
 	switching bool                  // another conversation is being opened
 	before    string                // to be written before the next frame
 	quitting  bool                  // /exit was asked for
+
+	rejected string // the message refused for lack of a login, until one is made
+	unusable bool   // the model of the conversation cannot be used
+	fatal    error  // the terminal was not taken back: the shell ends
 }
 
 // Run shows the conversation and takes what is typed until the person leaves,
@@ -114,6 +121,7 @@ func Run(ctx context.Context, c Config) error {
 
 	s.measure()
 	s.nextQuestion()
+	s.unusable = c.Choose
 	switch {
 	case c.Resumed:
 		s.resumed(c.Choose, c.Asked)
@@ -151,6 +159,9 @@ func Run(ctx context.Context, c Config) error {
 			s.last = r.N
 			if r.Event != nil {
 				s.chat.Apply(*r.Event)
+				if r.Event.Type == chat.Model {
+					s.unusable = false
+				}
 				if r.Event.Type == chat.Question {
 					s.reasked(r.Event.ID)
 				}
@@ -171,6 +182,9 @@ func Run(ctx context.Context, c Config) error {
 			if !s.measure() {
 				continue
 			}
+		}
+		if s.fatal != nil {
+			return s.leave()
 		}
 		s.settle()
 		s.nextQuestion()
@@ -206,9 +220,14 @@ func (s *shell) delivered(err error) {
 	s.sending = nil
 	switch {
 	case err == nil:
+		s.rejected = ""
 	case m.stopped: // not a failure: the stop gives it back with the rest
 		s.held = append([]string{m.text}, s.held...)
 	default:
+		var p *chat.Problem
+		if errors.As(err, &p) && p.Trouble == chat.TroubleLogin { // as it goes back to the box
+			s.rejected = strings.Join(append([]string{m.text}, s.waiting...), "\n")
+		}
 		s.failed(err, s.restore(m.text))
 	}
 }
@@ -318,5 +337,5 @@ func (s *shell) paint() error {
 // leave leaves the conversation in the history of the terminal, without the box.
 func (s *shell) leave() error {
 	_, err := io.WriteString(s.Screen, s.before+s.painter.Close(s.chat, s.cols))
-	return err
+	return errors.Join(s.fatal, err)
 }

@@ -75,6 +75,7 @@ func (s *shell) entered(c change) {
 	s.before += s.painter.Close(s.chat, s.cols)
 	s.painter.Reset()
 	s.Chat, s.ID = o.Chat, o.ID
+	s.rejected, s.unusable = "", o.Missing
 	s.chat, s.last = o.Chat.Snapshot()
 	s.follow(s.last)
 	s.ask, s.answered, s.menu = nil, nil, nil

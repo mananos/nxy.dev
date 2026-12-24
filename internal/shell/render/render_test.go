@@ -580,6 +580,34 @@ func TestRenderAsk(t *testing.T) {
 	}
 }
 
+// Clear takes away what is still being drawn, for another program to write
+// there; the next Paint draws it again below what that one left.
+func TestPainterClear(t *testing.T) {
+	var c chat.Chat
+	apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "contá"},
+		chat.Event{Type: chat.Text, ID: "1.0", Delta: "a medias"})
+	s := newScreen(t, 40, 20)
+	p := &Painter{Words: es}
+	view := View{Words: es, Chat: c, Width: 40, Height: 20, Text: "borrador", Cursor: 8}
+	s.write(p.Paint(view))
+	s.write(p.Clear(40))
+	if got := s.text(); strings.Contains(got, "borrador") || strings.Contains(got, "a medias") || !strings.Contains(got, "> contá") {
+		t.Fatalf("after Clear:\n%s", got)
+	}
+	s.write("del programa\r\n")
+	s.write(p.Paint(view))
+	got := s.text()
+	mustContain(t, got, "> contá", "del programa", "a medias", "borrador")
+	if strings.Index(got, "a medias") < strings.Index(got, "del programa") {
+		t.Errorf("not drawn below:\n%s", got)
+	}
+	for _, once := range []string{"> contá", "a medias", "borrador"} {
+		if strings.Count(got, once) != 1 {
+			t.Errorf("%q is repeated:\n%s", once, got)
+		}
+	}
+}
+
 func TestPainter(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var c chat.Chat

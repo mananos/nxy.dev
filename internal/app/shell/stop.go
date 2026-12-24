@@ -13,6 +13,9 @@ const leaveWithin = 3 * time.Second
 // press applies keys and reports whether the person leaves.
 func (s *shell) press(keys []input.Key) bool {
 	for _, k := range keys {
+		if s.fatal != nil {
+			return true
+		}
 		if k.Kind == input.CtrlC {
 			if s.leaving != nil {
 				return true

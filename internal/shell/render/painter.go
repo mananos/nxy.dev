@@ -145,6 +145,13 @@ func (p *Painter) Close(c chat.Chat, width int) string {
 	return p.screen(history, nil, 0, 0, width, 0)
 }
 
+// Clear removes what is below the history, for something else to write there.
+// Nothing of it is taken as said: the next Paint draws it again, below what was
+// written.
+func (p *Painter) Clear(width int) string {
+	return p.screen(nil, nil, 0, 0, width, 0)
+}
+
 // follow takes notice of a conversation that changed under what was drawn.
 func (p *Painter) follow(c chat.Chat) {
 	if len(c.Items) < p.done {

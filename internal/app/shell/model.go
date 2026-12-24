@@ -34,13 +34,14 @@ type option struct {
 // change is what came of asking the engine for a list, or for a change.
 type change struct {
 	err      error
-	list     *picker  // the one that was asked for
-	loaded   []option // its options
-	missed   *picker  // to choose from: the argument named none
-	why      string   // of missed
-	said     string   // of what was done
-	opened   *Opened  // the conversation switched to
-	switched bool     // it is what came of a switch
+	list     *picker      // the one that was asked for
+	loaded   []option     // its options
+	missed   *picker      // to choose from: the argument named none
+	why      string       // of missed
+	said     string       // of what was done
+	opened   *Opened      // the conversation switched to
+	switched bool         // it is what came of a switch
+	then     func(*shell) // what is left to do, which the loop runs
 }
 
 // apart runs a request about the model after the ones before it, so that the
@@ -83,6 +84,9 @@ func (s *shell) open(title, value string, list func() ([]option, error), miss fu
 			return change{err: err}
 		}
 		if i := slices.IndexFunc(options, func(o option) bool { return o.value == value }); i >= 0 {
+			if then := options[i].then; then != nil {
+				return change{then: then}
+			}
 			return change{err: options[i].set()}
 		}
 		p.options = options
@@ -157,6 +161,8 @@ func (s *shell) changed(c change) {
 	switch {
 	case c.err != nil:
 		s.failed(c.err, s.restore())
+	case c.then != nil:
+		c.then(s)
 	case c.missed != nil:
 		c.missed.current()
 		s.menu, s.hint = c.missed, c.why

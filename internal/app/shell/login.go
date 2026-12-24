@@ -1,0 +1,181 @@
+package shell
+
+import (
+	"cmp"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
+	"github.com/mananos/nxy.dev/v2/internal/shell/render"
+)
+
+// wayKeys are the texts of the ways to sign in.
+var wayKeys = map[chat.LoginWay]string{
+	chat.LoginBrowser:   "shell.login.way.browser",
+	chat.LoginNoBrowser: "shell.login.way.no_browser",
+	chat.LoginKey:       "shell.login.way.key",
+}
+
+// login lists the providers to sign in to, or goes to the one named.
+func (s *shell) login(arg string) {
+	switch {
+	case s.Login == nil:
+		s.hint = s.Words.Say("shell.login.none")
+		return
+	case s.busy():
+		s.hint = s.Words.Say("shell.login.busy")
+		return
+	}
+	said, engine := s.Words, s.Chat
+	s.open(said.Say("shell.menu.login"), arg, func() ([]option, error) {
+		providers, err := engine.Providers("")
+		providers = slices.Clone(providers)
+		slices.SortStableFunc(providers, func(a, b chat.Provider) int { // the ready ones first
+			switch {
+			case a.Ready == b.Ready:
+				return 0
+			case a.Ready:
+				return -1
+			}
+			return 1
+		})
+		var out []option
+		for _, p := range providers {
+			group := said.Say("shell.login.missing")
+			if p.Ready {
+				group = said.Say("shell.login.ready")
+			}
+			name := cmp.Or(p.Name, p.ID)
+			if name != p.ID {
+				name += " (" + p.ID + ")"
+			}
+			out = append(out, option{
+				entry: render.MenuEntry{Group: group, Text: name},
+				value: p.ID,
+				then:  func(s *shell) { s.ways(p) },
+			})
+		}
+		return out, err
+	}, func(p *picker) string {
+		p.filter = arg
+		return ""
+	})
+}
+
+// ways asks how to sign in to p, if there is more than one way.
+func (s *shell) ways(p chat.Provider) {
+	if len(p.Ways) == 1 {
+		s.enter(p, p.Ways[0])
+		return
+	}
+	menu := &picker{title: s.Words.Say("shell.menu.way", "provider", cmp.Or(p.Name, p.ID))}
+	for _, way := range p.Ways {
+		menu.options = append(menu.options, option{
+			entry: render.MenuEntry{Text: s.Words.Say(wayKeys[way])},
+			value: string(way),
+			then:  func(s *shell) { s.enter(p, way) },
+		})
+	}
+	s.menu = menu
+}
+
+// busy reports whether something is going on, which lending the terminal would
+// leave unattended.
+func (s *shell) busy() bool {
+	return s.chat.Turn.Running || s.chat.Compacting || s.sending != nil || len(s.waiting) > 0 ||
+		s.stopping || s.changing > 0 || s.ask != nil
+}
+
+// enter lends the terminal to the program of p, and then sees how it went.
+func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
+	if s.busy() { // something may have started since it was asked for
+		s.hint = s.Words.Say("shell.login.busy")
+		return
+	}
+	name := cmp.Or(p.Name, p.ID)
+	s.hint, s.menu = "", nil
+	notice := s.before + s.painter.Clear(s.cols) + s.Words.Say("shell.login.lending", "provider", name) + "\r\n"
+	s.before = ""
+	var (
+		ran   bool
+		ended Entered
+		err   error
+	)
+	_, lost := io.WriteString(s.Screen, notice)
+	if lost == nil {
+		lost = s.Screen.Lend(func() {
+			ran = true
+			ended, err = s.Login(p.ID, way)
+		})
+	}
+	// what was half read before lending does not go on after it
+	s.keys, s.leaving = input.Decoder{}, nil
+	if ran {
+		// the program may have left the cursor in the middle of a line
+		s.before = "\r\n"
+	}
+	switch {
+	case lost != nil && ran:
+		s.fatal = lost
+	case lost != nil:
+		s.loginFailed(p.ID, name, lost)
+	case err != nil:
+		s.loginFailed(p.ID, name, err)
+	default:
+		s.check(p.ID, name, ended)
+	}
+}
+
+func (s *shell) loginFailed(id, name string, why any) {
+	s.hint = s.Words.Say("shell.login.failed", "provider", name, "why", why, "id", id)
+}
+
+// check has the engine read the provider again, and says how signing in went.
+// Messages wait for it, so that they go with what there is now.
+func (s *shell) check(id, name string, ended Entered) {
+	engine := s.Chat
+	s.hint = s.Words.Say("shell.login.checking")
+	s.changing++
+	s.apart(func() change {
+		providers, err := engine.Providers(id)
+		var models []chat.ModelInfo
+		var unlisted error
+		if err == nil {
+			models, unlisted = engine.Models()
+		}
+		return change{then: func(s *shell) {
+			ready := slices.ContainsFunc(providers, func(p chat.Provider) bool { return p.ID == id && p.Ready })
+			switch {
+			case ended.Interrupted:
+				s.hint = s.Words.Say("shell.login.cancelled", "provider", name, "id", id)
+			case ended.Code != 0:
+				s.loginFailed(id, name, s.Words.Say("shell.login.code", "code", ended.Code))
+			case err != nil:
+				s.loginFailed(id, name, err)
+			case !ready:
+				s.hint = s.Words.Say("shell.login.still_out", "provider", name, "id", id)
+			default:
+				s.hint = s.Words.Say("shell.login.done", "provider", name)
+				s.signedIn(id, models, unlisted)
+			}
+		}}
+	})
+}
+
+// signedIn gives back what the lack of a login had rejected, and opens the
+// models of the provider if the conversation has none it can use.
+func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
+	if s.rejected != "" && !strings.Contains(s.box.Text(), s.rejected) {
+		s.box.Restore([]string{s.rejected})
+	}
+	s.rejected = ""
+	usable := !s.unusable && slices.ContainsFunc(models, func(m chat.ModelInfo) bool {
+		return m.Provider+"/"+m.ID == s.chat.Model
+	})
+	if unlisted == nil && !usable && s.ask == nil {
+		s.models("")
+		s.menu.filter = id + "/"
+	}
+}

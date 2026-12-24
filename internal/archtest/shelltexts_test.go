@@ -72,6 +72,7 @@ var notTexts = map[string]string{
 	"model":         "name of a command",
 	"effort":        "name of a command",
 	"help":          "name of a command",
+	"login":         "name of a command",
 	"sessions":      "name of a command",
 	"rename":        "name of a command",
 	"exit":          "name of a command",
