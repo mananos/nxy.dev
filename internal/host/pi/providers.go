@@ -26,6 +26,8 @@ type providerTraits struct {
 	// login is the command to run outside to log in; home as above, on the
 	// system goos.
 	login func(home, goos string) string
+	// ways are the ones to sign in, instead of those Pi tells of.
+	ways []chat.LoginWay
 }
 
 var providers = map[string]providerTraits{
@@ -36,6 +38,7 @@ var providers = map[string]providerTraits{
 			return map[string]string{"CLAUDE_CONFIG_DIR": bridgeDir(home)}
 		},
 		notice: "pi.bridge.notice",
+		ways:   []chat.LoginWay{chat.LoginBrowser, chat.LoginNoBrowser}, // only an account
 		login: func(home, goos string) string {
 			return withVariable(goos, "CLAUDE_CONFIG_DIR", bridgeDir(home), "claude auth login")
 		},
@@ -43,6 +46,22 @@ var providers = map[string]providerTraits{
 }
 
 func bridgeDir(home string) string { return filepath.Join(home, "pi", "claude") }
+
+// loginWays are the ways to sign in to the provider name, which Pi says takes an
+// account, a key or both; the account and the browser go first.
+func loginWays(name string, account, key bool) []chat.LoginWay {
+	if ways := providers[name].ways; ways != nil {
+		return slices.Clone(ways)
+	}
+	var out []chat.LoginWay
+	if account {
+		out = append(out, chat.LoginBrowser, chat.LoginNoBrowser)
+	}
+	if key {
+		out = append(out, chat.LoginKey)
+	}
+	return out
+}
 
 // providerOf is the provider of a model written as provider/id.
 func providerOf(model string) string {

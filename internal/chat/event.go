@@ -127,6 +127,25 @@ type ModelInfo struct {
 	Window   *int   `json:"window,omitempty"` // nil if not known
 }
 
+// Provider is a model service of the engine that can be signed in to.
+type Provider struct {
+	ID    string     `json:"id"`
+	Name  string     `json:"name"`
+	Ready bool       `json:"ready"`
+	Ways  []LoginWay `json:"ways"` // the preferred one first
+}
+
+// LoginWay is a way to sign in to a provider.
+type LoginWay string
+
+// The ways to sign in: with an account, opening the browser or not, or with a
+// key.
+const (
+	LoginBrowser   LoginWay = "browser"
+	LoginNoBrowser LoginWay = "no_browser"
+	LoginKey       LoginWay = "key"
+)
+
 // AskKind is the shape of the answer a question expects.
 type AskKind string
 

@@ -34,6 +34,7 @@
   "pi.no_permissions": "the permissions extension of nxy did not load",
   "pi.no_pi": "Pi was not found",
   "pi.no_provider": "no provider is configured",
+  "pi.no_providers": "could not tell which providers there are",
   "pi.no_question": "there is no open question with that id",
   "pi.no_reply": "Pi did not answer in time",
   "pi.no_session": "Pi's session file is missing",

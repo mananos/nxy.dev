@@ -100,6 +100,7 @@ type Session struct {
 	written  map[string]*chat.Lines
 	home     string // folder of nxy
 	provider string // of the last Model event
+	listed   string // the providers Pi told, until the response of who asked
 
 	// Of the preparation of the process, and what waits for its end.
 	preparing bool
@@ -159,7 +160,10 @@ type envelope struct {
 	ID      string `json:"id"`
 	Success bool   `json:"success"`
 	Error   string `json:"error"`
-	Data    struct {
+	// providers is the status that came before the response of the command of
+	// the providers.
+	providers string
+	Data      struct {
 		Disposition string `json:"disposition"`
 		Model       *struct {
 			Provider string `json:"provider"`

@@ -182,7 +182,7 @@ func (l *Live) Answer(id string, a chat.Answer) error {
 // Stop ends the running turn and returns what was waiting in the queue.
 func (l *Live) Stop() chat.Pending { return l.engine.Stop() }
 
-// Models lists the models the engine has configured. It fails, like the three
+// Models lists the models the engine has configured. It fails, like the four
 // below, once the conversation could not be saved.
 func (l *Live) Models() ([]chat.ModelInfo, error) {
 	if err := l.err(); err != nil {
@@ -221,6 +221,15 @@ func (l *Live) Commands() ([]string, error) {
 		return nil, err
 	}
 	return l.engine.Commands()
+}
+
+// Providers lists the providers that can be signed in to, reading again the one
+// in refresh if there is one.
+func (l *Live) Providers(refresh string) ([]chat.Provider, error) {
+	if err := l.err(); err != nil {
+		return nil, err
+	}
+	return l.engine.Providers(refresh)
 }
 
 // Snapshot is the conversation as saved, and the number of the last record in

@@ -39,11 +39,11 @@ jobs:
         run: choco install ripgrep fd -y --no-progress
       # No model nor account: the tests use the RPC commands bash and get_messages, and a
       # provider of testdata that calls nothing.
-      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches and keeps the folder of Claude
+      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude and lists who to sign in to
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin' -count=1 -v
       - name: the shell holds a conversation with the real Pi
         timeout-minutes: 10
         env:

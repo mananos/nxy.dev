@@ -34,6 +34,7 @@
   "pi.no_permissions": "no cargó la extensión de permisos de nxy",
   "pi.no_pi": "no encontré Pi",
   "pi.no_provider": "no hay ningún proveedor configurado",
+  "pi.no_providers": "no pude saber qué proveedores hay",
   "pi.no_question": "no hay una pregunta abierta con ese id",
   "pi.no_reply": "Pi no contestó a tiempo",
   "pi.no_session": "no está el archivo de sesión de Pi",

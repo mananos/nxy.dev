@@ -69,8 +69,7 @@ func (s *Session) Answer(id string, a chat.Answer) error {
 }
 
 // extensionUI takes what an extension asks of the screen. What is neither a
-// question, a notification nor the status of the programs that are missing is
-// ignored.
+// question, a notification nor a status reserved by nxy is ignored.
 func (s *Session) extensionUI(line []byte) {
 	var r uiRequest
 	// a field of another shape leaves the rest of the request readable
@@ -80,6 +79,8 @@ func (s *Session) extensionUI(line []byte) {
 		s.emit(chat.Event{Type: chat.Notice, Level: cmp.Or(r.NotifyType, "info"), Text: r.Message})
 	case r.Method == "setStatus" && r.StatusKey == searchStatus:
 		s.missingPrograms(r.StatusText)
+	case r.Method == "setStatus" && r.StatusKey == providersStatus:
+		s.listed = r.StatusText // goes with the response of the command
 	case kind == chat.AskInput && r.Title == permissionsTitle:
 		s.permission(r)
 	case kind == chat.AskInput && r.Title == searchTitle:
