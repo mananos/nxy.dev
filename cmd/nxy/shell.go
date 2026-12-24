@@ -318,7 +318,7 @@ func (s *shellSessions) end() (string, error) {
 // in lack.
 func launchPi(noAsk bool, told *pi.Told, said *words.Words, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices, CheckLogin: true})
 		if err != nil {
 			return nil, err
 		}

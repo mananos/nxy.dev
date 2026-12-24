@@ -58,6 +58,9 @@ type Options struct {
 	// Notices are the texts of the notices the conversation already has; the
 	// notice of a provider among them is not told again.
 	Notices []string
+	// CheckLogin runs the controls of the providers that have their own while Pi
+	// starts, so that Preflight does not add their time to the one of Pi.
+	CheckLogin bool
 
 	// swapped by the tests
 	argv    []string // instead of the located Pi
@@ -85,7 +88,8 @@ type Session struct {
 	closing sync.Once
 
 	// Of the controls of the providers that have their own. closed ends with
-	// Close; atOpen are the ones started by Open, which alone writes it.
+	// Close; atOpen are the ones started by Open, which alone writes it and
+	// stopControls, and is nil without CheckLogin.
 	closed       context.Context
 	cancel       context.CancelFunc
 	controls     sync.WaitGroup
@@ -251,7 +255,10 @@ func Open(o Options) (*Session, error) {
 		return nil, err
 	}
 	s.closed, s.cancel = context.WithCancel(context.Background())
-	s.startControls(s.home)
+	s.stopControls = func() {}
+	if o.CheckLogin {
+		s.startControls(s.home) // here and not in launch: once
+	}
 	abandon := make(chan struct{})
 	go func() {
 		defer close(s.events)

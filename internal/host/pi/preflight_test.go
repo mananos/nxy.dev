@@ -2,10 +2,16 @@ package pi
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
 func TestPreflight(t *testing.T) {
@@ -105,6 +111,112 @@ func TestPreflight(t *testing.T) {
 	t.Run("with a provider", func(t *testing.T) {
 		if err := open(t, Options{}).s.Preflight(); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+func TestPreflightParallel(t *testing.T) {
+	slow := func(t *testing.T) {
+		t.Helper()
+		old := controlTimeout
+		controlTimeout = time.Minute
+		t.Cleanup(func() { controlTimeout = old })
+	}
+	// runs is how many times the fake claude ran.
+	runs := func(t *testing.T, log string) int {
+		t.Helper()
+		data, err := os.ReadFile(log)
+		if errors.Is(err, fs.ErrNotExist) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(data), "\n")
+	}
+
+	t.Run("claude is asked while Pi starts", func(t *testing.T) {
+		slow(t)
+		t.Setenv(fakeMeetVar, t.TempDir())
+		c := open(t, Options{CheckLogin: true, Env: []string{fakeModeVar + "=solo puente"}})
+		if err := c.s.Ready(); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.s.Preflight(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a hung claude of another provider is cut", func(t *testing.T) {
+		slow(t)
+		lock := filepath.Join(t.TempDir(), "claude.lock")
+		t.Setenv(fakeClaudeLockVar, lock)
+		t.Setenv(fakeClaudeVar, "cuelga")
+		for _, preflight := range []bool{true, false} {
+			_ = os.Remove(lock + lockTaken)
+			c := open(t, Options{CheckLogin: true})
+			if !appears(lock + lockTaken) {
+				t.Fatal("claude did not start")
+			}
+			start := time.Now()
+			if preflight {
+				if err := c.s.Preflight(); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := c.s.Close(); err != nil { // closing cuts it too
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took > 20*time.Second {
+				t.Fatalf("took %v", took)
+			}
+			held, err := platform.TryLock(lock)
+			for end := time.Now().Add(10 * time.Second); err != nil && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+				held, err = platform.TryLock(lock)
+			}
+			if err != nil {
+				t.Fatalf("claude is still alive: %v", err)
+			}
+			_ = held.Unlock()
+		}
+	})
+
+	t.Run("without CheckLogin it runs in Preflight", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "claude.jsonl")
+		t.Setenv(fakeClaudeLogVar, log)
+		t.Setenv(fakeClaudeVar, "fuera")
+		c := open(t, Options{Env: []string{fakeModeVar + "=solo puente"}})
+		if err := c.s.Ready(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second) // time for one that should not have started
+		if n := runs(t, log); n != 0 {
+			t.Fatalf("claude ran %d times on opening", n)
+		}
+		if err := c.s.Preflight(); !errors.Is(err, ErrNoProvider) {
+			t.Fatalf("err = %v", err)
+		}
+		if n := runs(t, log); n != 1 {
+			t.Fatalf("claude ran %d times", n)
+		}
+	})
+
+	t.Run("a Pi launched again does not repeat it", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "claude.jsonl")
+		t.Setenv(fakeClaudeLogVar, log)
+		c := open(t, Options{CheckLogin: true, Env: []string{fakeModeVar + "=solo puente"}})
+		if err := c.s.Preflight(); err != nil {
+			t.Fatal(err)
+		}
+		c.send("caete")
+		c.until(ofType(chat.TurnEnded))
+		c.send("hola")
+		c.until(ofType(chat.TurnEnded))
+		if n := len(c.launches()); n != 2 {
+			t.Fatalf("launches = %d", n)
+		}
+		if n := runs(t, log); n != 1 {
+			t.Fatalf("claude ran %d times", n)
 		}
 	})
 }

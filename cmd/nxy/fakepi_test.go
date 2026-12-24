@@ -37,7 +37,45 @@ const (
 	fakeModeFail  = "fail"
 	fakeModeWait  = "wait" // until a Ctrl+C
 	fakeCallsFile = "calls.jsonl"
+	// fakeSlowVar set makes the fake Pi wait for claude auth status to start
+	// before it answers. With fakeSlowMeet, claude waits for Pi too; with
+	// fakeSlowHang, it never answers and keeps fakeClaudeLock locked.
+	fakeSlowVar    = "NXY_SHELL_TEST_SLOW"
+	fakeSlowMeet   = "meet"
+	fakeSlowHang   = "hang"
+	fakeClaudeMark = "claude-started"
+	fakePiMark     = "pi-started"
+	fakeClaudeLock = "claude.lock"
 )
+
+// fakeAppears waits for the file of the store, and says if it showed up.
+func fakeAppears(name string) bool {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if fakeSaved(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// fakeSlowStatus is claude auth status when fakeSlowVar is set.
+func fakeSlowStatus(slow string) int {
+	if slow == fakeSlowHang {
+		lock, err := platform.TryLock(fakeStore(fakeClaudeLock))
+		if err != nil {
+			return 1
+		}
+		defer lock.Unlock()
+		_ = os.WriteFile(fakeStore(fakeClaudeMark), nil, 0o600)
+		time.Sleep(5 * time.Minute)
+		return 1
+	}
+	_ = os.WriteFile(fakeStore(fakeClaudeMark), nil, 0o600)
+	if !fakeAppears(fakePiMark) {
+		return 1
+	}
+	return 0
+}
 
 // fakeCall is one run of a fake program.
 type fakeCall struct {
@@ -116,6 +154,9 @@ func fakeClaudeProgram(args []string) int {
 		}
 		return fakeSignIn("claude-in")
 	case "auth status":
+		if slow := os.Getenv(fakeSlowVar); slow != "" {
+			return fakeSlowStatus(slow)
+		}
 		if fakeSaved("claude-in") {
 			return 0
 		}
@@ -212,6 +253,13 @@ func fakeShellPi() {
 		os.Exit(1)
 	}
 	defer lock.Unlock()
+	if os.Getenv(fakeSlowVar) != "" {
+		_ = os.WriteFile(fakeStore(fakePiMark), nil, 0o600)
+		if !fakeAppears(fakeClaudeMark) {
+			fmt.Fprintln(os.Stderr, "claude did not start along")
+			os.Exit(1)
+		}
+	}
 	say := func(v any) {
 		b, _ := json.Marshal(v)
 		fmt.Println(string(b))

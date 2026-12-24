@@ -153,21 +153,45 @@ func (s *Session) startControls(home string) {
 // signedOut says if every model is of a provider whose own control says that
 // nobody is signed in. With any other one, the controls are not waited for.
 func (s *Session) signedOut(models []chat.ModelInfo) bool {
-	var checks []*signInCheck
 	for _, m := range models {
-		check := s.atOpen[m.Provider]
-		if check == nil {
+		if providers[m.Provider].status == nil {
 			s.stopControls()
 			return false
 		}
-		checks = append(checks, check)
 	}
-	for _, check := range checks {
-		if <-check.done; !check.known || check.ready {
+	asked := map[string]bool{}
+	for _, m := range models {
+		if asked[m.Provider] {
+			continue
+		}
+		asked[m.Provider] = true
+		if ready, known := s.control(m.Provider); !known || ready {
 			return false
 		}
 	}
 	return true
+}
+
+// control is what the control of a provider says: the one started by Open, or,
+// without CheckLogin, one run now.
+func (s *Session) control(provider string) (ready, known bool) {
+	if s.atOpen != nil {
+		check := s.atOpen[provider]
+		if check == nil {
+			return false, false // its program is not there
+		}
+		<-check.done
+		return check.ready, check.known
+	}
+	home, err := nxyDir()
+	if err != nil {
+		return false, false
+	}
+	spec, ok := statusProgram(provider, home)
+	if !ok {
+		return false, false
+	}
+	return signedIn(s.closed, spec, controlTimeout)
 }
 
 // Providers lists the providers that can be signed in to. With the id of one in

@@ -155,6 +155,7 @@ func TestPreflightBridge(t *testing.T) {
 		controlTimeout = time.Minute
 		t.Cleanup(func() { controlTimeout = old })
 		for _, o := range []Options{{Env: []string{fakeModeVar + "=puente"}}, bridged} {
+			o.CheckLogin = true
 			c := open(t, o)
 			if err := c.s.Ready(); err != nil {
 				t.Fatal(err)

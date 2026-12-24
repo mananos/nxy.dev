@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
 // openBridge is open with the model of the bridge, which the line below names.
@@ -348,5 +350,41 @@ func TestShellNoProvider(t *testing.T) {
 		w.send("chau\r")
 		w.expect("eco:chau")
 		w.quit()
+	})
+}
+
+// TestShellOpenSlowClaude: opening does not wait for claude after Pi, and a hung
+// one does not hold back a chat of another provider nor outlives the shell.
+func TestShellOpenSlowClaude(t *testing.T) {
+	t.Run("only the bridge: both at once", func(t *testing.T) {
+		w := newShellWorld(t)
+		t.Setenv(fakeBridgeVar, fakeBridgeOnly)
+		t.Setenv(fakeSlowVar, fakeSlowMeet)
+		w.openBridge()
+		w.send("hola\r")
+		w.expect("eco:hola")
+		if strings.Contains(w.s.Output(), "No hay ningún proveedor listo") {
+			t.Fatalf("signed in:\n%s", w.s.Output())
+		}
+		w.quit()
+		w.onePi()
+	})
+
+	t.Run("another provider and claude hung", func(t *testing.T) {
+		w := newShellWorld(t)
+		t.Setenv(fakeSlowVar, fakeSlowHang)
+		w.open()
+		w.send("hola\r")
+		w.expect("eco:hola")
+		w.quit()
+		w.onePi()
+		if !fakeSaved(fakeClaudeMark) {
+			t.Fatal("claude did not start")
+		}
+		lock, err := platform.TryLock(fakeStore(fakeClaudeLock))
+		if err != nil {
+			t.Fatalf("claude is still alive: %v", err)
+		}
+		_ = lock.Unlock()
 	})
 }

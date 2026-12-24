@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
 // With fakeVar set the test binary is a fake Pi: it speaks RPC on its pipes and
@@ -78,6 +80,34 @@ const (
 	fakeClaudeLogVar = "NXY_FAKE_CLAUDE_LOG"
 )
 
+// fakeMeetVar names a folder where the fake Pi and the fake claude leave a mark
+// when they start: neither goes on until it sees the one of the other.
+// fakeClaudeLockVar names a file the fake claude keeps locked while it lives.
+const (
+	fakeMeetVar       = "NXY_FAKE_MEET"
+	fakeClaudeLockVar = "NXY_FAKE_CLAUDE_LOCK"
+	lockTaken         = ".tomado"
+)
+
+func meet(me, other string) bool {
+	dir := os.Getenv(fakeMeetVar)
+	if dir == "" {
+		return true
+	}
+	_ = os.WriteFile(filepath.Join(dir, me), nil, 0o644)
+	return appears(filepath.Join(dir, other))
+}
+
+// appears waits for the file, and says if it showed up.
+func appears(path string) bool {
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // claudeRun is one run of the fake claude.
 type claudeRun struct {
 	Args   []string `json:"args"`
@@ -94,6 +124,18 @@ func fakeClaude() {
 		}
 		_ = json.NewEncoder(f).Encode(claudeRun{os.Args[1:], dir, os.Getenv("CLAUDE_CONFIG_DIR")})
 		_ = f.Close()
+	}
+	if !meet("claude", "pi") {
+		os.Exit(1)
+	}
+	// held while it lives, and then the mark says that it is
+	if path := os.Getenv(fakeClaudeLockVar); path != "" {
+		lock, err := platform.TryLock(path)
+		if err != nil {
+			panic(err)
+		}
+		defer lock.Unlock()
+		_ = os.WriteFile(path+lockTaken, nil, 0o644)
 	}
 	switch os.Getenv(fakeClaudeVar) {
 	case "fuera":
@@ -190,6 +232,10 @@ func fakePi() {
 	if os.Getenv(fakeProbeVar) != "" { // as Pi probes for a program it needs
 		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
 		fakeLog(fakeEntry{Type: probed})
+	}
+	if !meet("pi", "claude") {
+		fmt.Fprintln(os.Stderr, "claude did not start along")
+		os.Exit(1)
 	}
 	models := fakeModels
 	switch os.Getenv(fakeModeVar) {
