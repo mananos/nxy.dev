@@ -11,7 +11,13 @@ const esc = 0x1b
 // terminal an order: escape sequences, control characters and the marks that
 // reorder what is shown. Only "\n" is left to move the cursor: tabs become
 // spaces and a lone "\r" a new line.
-func Clean(s string) string {
+func Clean(s string) string { return clean(s, "    ") }
+
+// CleanReply is Clean for a text that goes elsewhere than the screen, where its
+// tabs are kept: what the screen hides does not go with it.
+func CleanReply(s string) string { return clean(s, "\t") }
+
+func clean(s, tab string) string {
 	s = strings.ToValidUTF8(s, "\ufffd")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	var out strings.Builder
@@ -26,7 +32,7 @@ func Clean(s string) string {
 		case r == '\n' || r == '\r':
 			out.WriteByte('\n')
 		case r == '\t':
-			out.WriteString("    ")
+			out.WriteString(tab)
 		case control(r), reorders(r):
 		case r == 0x2028 || r == 0x2029:
 			out.WriteByte(' ')

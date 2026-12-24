@@ -83,33 +83,36 @@ func writing(v View) bool {
 	return q != nil && (v.Ask.Reason || q.Kind == chat.AskInput || q.Kind == chat.AskEditor)
 }
 
-// askLines say how to answer the open question, right above the box.
-func askLines(v View) []line {
+// askParts say how to answer the open question, under what it asks: the options
+// with what is to be known before choosing, which of them is chosen, -1 for
+// none, and how to do it, nil for nothing.
+func askParts(v View) (out []line, chosen int, how *line) {
+	chosen = -1
 	q := asked(v)
 	if q == nil {
-		return nil
+		return nil, chosen, nil
+	}
+	told := func(key string) ([]line, int, *line) {
+		l := text(v.Words.Say(key), attention)
+		return nil, -1, &l
 	}
 	switch {
 	case v.Ask.Reason:
-		return []line{text(v.Words.Say("shell.ask.reason"), attention)}
+		return told("shell.ask.reason")
 	case q.Kind == chat.AskInput:
-		return []line{text(v.Words.Say("shell.ask.input"), attention)}
+		return told("shell.ask.input")
 	case q.Kind == chat.AskEditor:
-		return []line{text(v.Words.Say("shell.ask.editor"), attention)}
+		return told("shell.ask.editor")
 	}
-	var out []line
 	choices := Choices(v.Words, *q)
 	n := v.Ask.Selected
 	switch q.Kind {
 	case chat.AskSelect: // the options are with the question, and may be many
 		if n > 0 && n <= len(choices) {
+			chosen = 0
 			out = append(out, line{spans: []span{{v.Words.Say("shell.ask.chosen", "number", n, "option", oneLine(choices[n-1])), bold}}, cut: true})
 		}
 	default:
-		if q.Kind == chat.AskPermission && v.inHistory {
-			// it is up in the history: which one is asked about
-			out = append(out, line{spans: []span{{v.Words.Say("shell.ask.allow", "title", oneLine(q.Title), "what", about(*q)), attention}}, cut: true})
-		}
 		if q.Secret != "" {
 			file := oneLine(visible(q.Secret))
 			warning := v.Words.Say("shell.ask.secret.tool", "file", file)
@@ -119,29 +122,18 @@ func askLines(v View) []line {
 			out = append(out, line{spans: []span{{warning, attention}}, hang: 2})
 		}
 		for i, c := range choices {
-			lead, st := "  ", plain
+			lead, st := span{"  ", plain}, plain
 			if i+1 == n {
-				lead, st = "→ ", bold
+				lead, st, chosen = span{"› ", live}, bold, len(out)
 			}
-			out = append(out, line{spans: []span{{fmt.Sprintf("%s%d. %s", lead, i+1, c), st}}, hang: 5})
+			out = append(out, line{spans: []span{lead, {fmt.Sprintf("%d. %s", i+1, c), st}}, hang: 5})
 		}
 	}
-	how := line{spans: []span{{v.Words.Say("shell.ask.how"), dim}}, cut: true}
+	said := line{spans: []span{{v.Words.Say("shell.ask.how"), dim}}, cut: true}
 	if v.Ask.Message {
-		how = text(v.Words.Say("shell.ask.queued"), attention)
+		said = text(v.Words.Say("shell.ask.queued"), attention)
 	}
-	return append(out, how)
-}
-
-// about says in one line what a permission is asked for.
-func about(q chat.Ask) string {
-	if q.Title != "bash" {
-		if s := summary(json.RawMessage(q.Message)); s != "" {
-			return s
-		}
-	}
-	first, _, _ := strings.Cut(strings.TrimSpace(visible(q.Message)), "\n")
-	return oneLine(first)
+	return out, chosen, &said
 }
 
 // wanted is what a permission shows: the whole command, or the whole input of
@@ -206,7 +198,7 @@ func value(out *bytes.Buffer, indent, name string, v any) {
 }
 
 // questionLines shows the whole of what is asked: nothing is allowed unseen.
-func questionLines(w *words.Words, it chat.Item, brief bool) []line {
+func questionLines(w *words.Words, it chat.Item) []line {
 	q := it.Question
 	if q == nil {
 		return nil
@@ -217,19 +209,17 @@ func questionLines(w *words.Words, it chat.Item, brief bool) []line {
 		title = w.Say("shell.permission.title", "title", title)
 	}
 	out := []line{text(title, attention)}
-	if !brief {
-		if q.Kind == chat.AskPermission {
-			message = visible(wanted(*q))
-		}
-		for _, l := range lines(message) {
-			out = append(out, line{spans: []span{{"  " + l, plain}}, hang: 2})
-		}
-		for n, o := range q.Options {
-			out = append(out, line{spans: []span{{fmt.Sprintf("  %d. %s", n+1, oneLine(o)), plain}}, hang: 5})
-		}
-		if q.Placeholder != "" && it.Open {
-			out = append(out, text("  "+oneLine(q.Placeholder), dim))
-		}
+	if q.Kind == chat.AskPermission {
+		message = visible(wanted(*q))
+	}
+	for _, l := range lines(message) {
+		out = append(out, line{spans: []span{{"  " + l, plain}}, hang: 2})
+	}
+	for n, o := range q.Options {
+		out = append(out, line{spans: []span{{fmt.Sprintf("  %d. %s", n+1, oneLine(o)), plain}}, hang: 5})
+	}
+	if q.Placeholder != "" && it.Open {
+		out = append(out, text("  "+oneLine(q.Placeholder), dim))
 	}
 	if answer := answered(w, it); answer != "" {
 		out = append(out, line{spans: []span{{"  → " + answer, dim}}, hang: 4})

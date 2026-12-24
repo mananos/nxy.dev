@@ -16,6 +16,9 @@ func (s *shell) press(keys []input.Key) bool {
 		if s.fatal != nil {
 			return true
 		}
+		if s.mouseKey(k) || s.scrollKey(k) {
+			continue
+		}
 		if k.Kind == input.CtrlC {
 			if s.leaving != nil {
 				return true
@@ -36,12 +39,16 @@ func (s *shell) press(keys []input.Key) bool {
 				}
 				continue
 			}
+			if s.paneView() != nil {
+				s.pane = nil // back to the conversation, which goes on
+				continue
+			}
 			s.stop()
 			s.nextQuestion() // the stop cancels them: none takes keys now
 			continue
 		}
 		// with a question open the list is hidden, and takes no key
-		if s.answerKey(k) || s.ask == nil && s.menuKey(k) {
+		if s.answerKey(k) || s.ask == nil && (s.menuKey(k) || s.paneKey(k)) {
 			continue
 		}
 		before := s.box.Text()
@@ -70,7 +77,7 @@ func (s *shell) stop() {
 		s.sending.stopped = true
 	}
 	engine := s.Chat
-	go func() { s.stops <- engine.Stop() }()
+	s.aside(func() { s.stops <- engine.Stop() })
 }
 
 // settle puts back in the box what was queued, once the engine stopped and the

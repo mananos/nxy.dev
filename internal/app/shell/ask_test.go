@@ -3,6 +3,7 @@ package shell
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,6 +116,26 @@ func TestShellAsk(t *testing.T) {
 		w.noAnswer()
 		w.type_("no toques eso\r")
 		w.answers("3", chat.Answer{Confirmed: yes(false), Value: "no toques eso"})
+		w.nothingSent()
+	})
+
+	t.Run("a long permission is gone through with the pages and the wheel", func(t *testing.T) {
+		w := start(t)
+		var command strings.Builder
+		for i := range 80 {
+			fmt.Fprintf(&command, "paso %02d\n", i)
+		}
+		w.happen(chat.Event{Type: chat.TurnStarted}, permission("l", "bash", command.String()))
+		w.sees("te espera", "paso 00", "1. sí")
+		w.type_(pageDown)
+		w.until("a page down", func(s string) bool { return !strings.Contains(s, "paso 00") && strings.Contains(s, "1. sí") })
+		w.type_(strings.Repeat(pageDown, 20))
+		w.sees("paso 79", "1. sí")
+		w.type_(wheelUp)
+		w.until("the wheel goes up", func(s string) bool { return !strings.Contains(s, "paso 79") })
+		w.noAnswer()
+		w.type_("1\r") // the answer goes by its place in the list
+		w.answers("l", chat.Answer{Confirmed: yes(true)})
 		w.nothingSent()
 	})
 
@@ -308,7 +329,7 @@ func TestShellAsk(t *testing.T) {
 		queued(w, "hola")
 		w.type_("1\r")
 		w.answers("q", chat.Answer{Value: "o1"})
-		w.expect("Elegí el modelo")
+		w.expect("¿Con cuál seguimos?")
 	})
 
 	t.Run("esc stops the turn", func(t *testing.T) {

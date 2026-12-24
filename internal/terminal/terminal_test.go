@@ -104,9 +104,120 @@ func borrower(mode string) error {
 	return nil
 }
 
+// The modes of the full screen, as the terminal must be asked for them.
+const (
+	screenOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l"
+	screenOff = "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+)
+
+// fullHelper keeps what the terminal is asked for, in order: the simulated
+// terminal of Windows does not pass every sequence on as it was written.
+func fullHelper() error {
+	var asked strings.Builder
+	check := func(step, want string) error {
+		if got := asked.String(); got != want {
+			return fmt.Errorf("%s: asked %q, want %q", step, got, want)
+		}
+		asked.Reset()
+		return nil
+	}
+	open := func() (*Terminal, error) {
+		t, err := Open(os.Stdin, os.Stdout)
+		if err == nil {
+			t.control = &asked
+		}
+		return t, err
+	}
+	lent := func() { asked.WriteString("lent") }
+
+	t, err := open()
+	if err != nil {
+		return err
+	}
+	if err := t.Lend(lent); err != nil {
+		return err
+	}
+	if err := check("lend before Full", pasteOff+"lent"+pasteOn); err != nil {
+		return err
+	}
+	if err := errors.Join(t.Full(true), t.Full(true)); err != nil {
+		return err
+	}
+	if err := check("on", screenOn); err != nil {
+		return err
+	}
+	var whileLent error
+	if err := t.Lend(func() { lent(); whileLent = t.Full(false) }); err != nil {
+		return err
+	}
+	if !errors.Is(whileLent, ErrNotHeld) {
+		return fmt.Errorf("Full while lent = %v", whileLent)
+	}
+	if err := check("lend", screenOff+pasteOff+"lent"+pasteOn+screenOn); err != nil {
+		return err
+	}
+	if err := errors.Join(t.Full(false), t.Full(false)); err != nil {
+		return err
+	}
+	if err := check("off", screenOff); err != nil {
+		return err
+	}
+	if err := t.Lend(lent); err != nil {
+		return err
+	}
+	if err := check("lend after off", pasteOff+"lent"+pasteOn); err != nil {
+		return err
+	}
+	if err := errors.Join(t.Full(true), t.Close(), t.Close()); err != nil {
+		return err
+	}
+	if err := check("close", screenOn+screenOff+pasteOff); err != nil {
+		return err
+	}
+	if err := t.Full(true); !errors.Is(err, ErrNotHeld) {
+		return fmt.Errorf("Full after Close = %v", err)
+	}
+
+	func() {
+		defer func() { _ = recover() }()
+		t, err := open()
+		if err != nil {
+			panic(err)
+		}
+		defer t.Close()
+		if err := t.Full(true); err != nil {
+			panic(err)
+		}
+		panic("boom")
+	}()
+	if err := check("panic", screenOn+screenOff+pasteOff); err != nil {
+		return err
+	}
+
+	t, err = open()
+	if err != nil {
+		return err
+	}
+	if err := t.Full(true); err != nil {
+		return err
+	}
+	if err := t.Lend(func() { asked.Reset(); _ = t.Close() }); err != nil {
+		return err
+	}
+	// what the other program left is not touched
+	if err := check("closed while lent", pasteOff); err != nil {
+		return err
+	}
+	fmt.Print("full=ok;\r\n")
+	return nil
+}
+
 func helper(mode string) error {
 	if mode == "lendread" || mode == "lendwait" {
 		return borrower(mode)
+	}
+	if mode == "full" {
+		return fullHelper()
 	}
 	before, err := save(os.Stdin, os.Stdout)
 	if err != nil {
@@ -327,7 +438,23 @@ func TestTerminal(t *testing.T) {
 		if term, err := Open(r, w); !errors.Is(err, ErrNotTerminal) || term != nil {
 			t.Fatalf("Open with pipes = %v, %v; want ErrNotTerminal", term, err)
 		}
+		null, err := os.Open(os.DevNull)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer null.Close()
+		for _, f := range []*os.File{r, w, null} {
+			if Is(f) {
+				t.Errorf("%s is said to be a terminal", f.Name())
+			}
+		}
 	})
+}
+
+func TestTerminalFull(t *testing.T) {
+	s := start(t, "full")
+	expect(t, s, "full=ok;")
+	exits(t, s)
 }
 
 func TestTerminalLend(t *testing.T) {

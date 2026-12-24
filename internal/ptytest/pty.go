@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	"github.com/mananos/nxy.dev/v2/internal/screentest"
 )
 
 // ErrUnsupported is returned by Start where there is no simulated terminal.
@@ -28,13 +31,74 @@ type screen struct {
 	mu   sync.Mutex
 	raw  []byte
 	seen int // end of the last text expected, in the clean output
+
+	shown *screentest.Screen // what is seen of it
+	half  []byte             // the start of a character cut in two writes
 }
 
 func (s *screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.raw = append(s.raw, p...)
+	s.show(p)
 	return len(p), nil
+}
+
+// show draws p, keeping for later a character that is not whole yet. The lock
+// is held.
+func (s *screen) show(p []byte) {
+	if s.shown == nil {
+		return
+	}
+	text := append(s.half, p...)
+	end := len(text)
+	for i := end - 1; i >= 0 && i >= end-utf8.UTFMax; i-- {
+		if utf8.RuneStart(text[i]) {
+			if !utf8.FullRune(text[i:]) {
+				end = i
+			}
+			break
+		}
+	}
+	_, _ = s.shown.Write(text[:end])
+	s.half = append([]byte(nil), text[end:]...)
+}
+
+// size sets that of the screen seen.
+func (s *screen) size(cols, rows int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shown == nil {
+		s.shown = screentest.New(cols, rows)
+		s.shown.Console = true
+		return
+	}
+	s.shown.Resize(cols, rows)
+}
+
+// Shown is what is seen on the terminal: what scrolled off and the screen, not
+// all that was written to it.
+func (s *screen) Shown() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shown == nil {
+		return ""
+	}
+	return s.shown.History() + "\n" + s.shown.Text()
+}
+
+// Alternate reports whether the other screen is the one shown.
+func (s *screen) Alternate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shown != nil && s.shown.Alternate()
+}
+
+// CursorHidden reports whether the cursor is not shown.
+func (s *screen) CursorHidden() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shown != nil && s.shown.CursorHidden()
 }
 
 // Output is everything the program wrote so far, without terminal sequences.

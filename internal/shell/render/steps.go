@@ -1,0 +1,324 @@
+package render
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
+)
+
+// verbs name what a tool does: once done, and while it goes on.
+var verbs = map[chat.Action]struct{ past, present string }{
+	chat.ActionRead:   {"shell.step.read", "shell.step.reading"},
+	chat.ActionSearch: {"shell.step.searched", "shell.step.searching"},
+	chat.ActionRun:    {"shell.step.ran", "shell.step.running"},
+	chat.ActionEdit:   {"shell.step.edited", "shell.step.editing"},
+}
+
+// column is where what a verb is about starts: the same for every one of them.
+func column(w *words.Words) int {
+	col := 0
+	for _, v := range verbs {
+		col = max(col, Width(w.Say(v.past)), Width(w.Say(v.present)))
+	}
+	return col + 2
+}
+
+// step is a tool and what was answered to the permission asked for it.
+type step struct {
+	chat.Item
+	permission *chat.Item // nil if none was asked
+	answer     chat.Answer
+	cancelled  bool
+	denied     bool
+	waiting    bool // for the permission
+}
+
+func stepOf(c chat.Chat, i int) step {
+	s := step{Item: c.Items[i]}
+	s.cancelled = s.Cancelled
+	if k := permissionOf(c, i); k >= 0 {
+		s.permission = &c.Items[k]
+		if a := s.permission.Answer; a != nil {
+			s.answer = *a
+		}
+		s.cancelled = s.cancelled || s.permission.Cancelled || s.answer.Cancelled
+		s.waiting = s.permission.Open
+	}
+	s.denied = !s.answer.Cancelled && s.answer.Confirmed != nil && !*s.answer.Confirmed
+	return s
+}
+
+// ran reports whether it was let run and was not cut.
+func (s step) ran() bool { return !s.denied && !s.cancelled && !s.Blocked }
+
+func (s step) running() bool { return s.Open && !s.waiting && s.ran() }
+
+// joins reports whether it can be told together with others of its kind: it is
+// known, it ended well and has nothing of its own to show.
+func (s step) joins() bool {
+	return s.Action != "" && !s.Open && !s.waiting && !s.Failed && s.ran() && !s.card() &&
+		(s.Action != chat.ActionRun || len(lines(s.Text)) == 0)
+}
+
+// card reports whether it is an edit that is shown with the lines it changed.
+func (s step) card() bool {
+	return s.Action == chat.ActionEdit && len(s.Changes) > 0 && !s.Open && !s.Failed && s.ran()
+}
+
+// began is when it started to run: not while the permission was waited for.
+func (s step) began() time.Time {
+	if s.permission != nil && s.permission.Ended.After(s.Began) {
+		return s.permission.Ended
+	}
+	return s.Began
+}
+
+// took is how long it ran, if it is known.
+func (s step) took() (time.Duration, bool) {
+	from := s.began()
+	if from.IsZero() || s.Ended.IsZero() {
+		return 0, false
+	}
+	return s.Ended.Sub(from), true
+}
+
+// elapsed says a time: with tenths the short ones that are over.
+func elapsed(w *words.Words, d time.Duration, running bool) string {
+	d = max(d, 0)
+	switch {
+	case d >= time.Minute:
+		return w.Say("shell.time.minutes", "minutes", int(d/time.Minute), "seconds", int(d%time.Minute/time.Second))
+	case running || d >= 10*time.Second:
+		return w.Say("shell.time.seconds", "seconds", int(d/time.Second))
+	}
+	tenths := int(d.Round(100*time.Millisecond) / (100 * time.Millisecond))
+	return w.Say("shell.time.tenths", "whole", tenths/10, "tenth", tenths%10)
+}
+
+// silent reports whether item i draws nothing, so it does not part two steps.
+func silent(c chat.Chat, i int) bool {
+	switch it := c.Items[i]; it.Kind {
+	case chat.KindText:
+		return strings.Trim(Clean(it.Text), "\n") == ""
+	case chat.KindThinking:
+		return final(c, i)
+	case chat.KindQuestion:
+		return it.Question != nil && it.Question.Kind == chat.AskPermission && toolOf(c, i) >= 0
+	}
+	return false
+}
+
+// joined is the step next to i, going by dir, that is told together with it. It
+// is never one of another turn, nor of those before from.
+func joined(c chat.Chat, i, dir, from int) (int, bool) {
+	a := stepOf(c, i)
+	if !a.joins() {
+		return 0, false
+	}
+	for k := i + dir; k >= from && k < len(c.Items); k += dir {
+		if (k < c.Turn.Start) != (i < c.Turn.Start) {
+			break
+		}
+		if silent(c, k) {
+			continue
+		}
+		if c.Items[k].Kind != chat.KindTool {
+			break
+		}
+		b := stepOf(c, k)
+		return k, b.joins() && b.Action == a.Action
+	}
+	return 0, false
+}
+
+// what is what a tool was asked to do, or its name if nothing is told.
+func (s step) what() string {
+	if out := summary(s.Input); out != "" {
+		return out
+	}
+	return oneLine(s.Tool)
+}
+
+// about are the spans of what a step is about: what was searched for goes
+// quoted, apart from where.
+func (s step) about(w *words.Words) []span {
+	var in struct{ Pattern, Path string }
+	if s.Action != chat.ActionSearch || json.Unmarshal(s.Input, &in) != nil || in.Pattern == "" {
+		return []span{{s.what(), plain}}
+	}
+	out := []span{{`"` + oneLine(visible(unescaped(in.Pattern))) + `"`, good}}
+	if where := oneLine(visible(in.Path)); where != "" && where != "." {
+		out = append(out, span{" " + w.Say("shell.step.in", "path", where), plain})
+	}
+	return out
+}
+
+// unescaped is a pattern without the marks that only make a sign be itself.
+func unescaped(pattern string) string {
+	return escaped.ReplaceAllString(pattern, "$1")
+}
+
+var escaped = regexp.MustCompile(`\\([][(){}.*+?^$|\\])`)
+
+// results are how much it read, found or changed, and how long it took, of what
+// is known.
+func (s step) results(w *words.Words) []string {
+	if s.Open || !s.ran() {
+		return nil
+	}
+	var out []string
+	switch {
+	case s.Failed:
+	case s.Action == chat.ActionRead && s.Count != nil:
+		out = append(out, w.Say("shell.step.lines", "n", *s.Count))
+	case s.Action == chat.ActionSearch && s.Count != nil:
+		out = append(out, w.Say("shell.step.results", "n", *s.Count))
+	case s.Lines != nil:
+		out = append(out, w.Say("shell.step.changed", "added", s.Lines.Added, "removed", s.Lines.Removed))
+	}
+	if d, ok := s.took(); ok {
+		out = append(out, elapsed(w, d, false))
+	}
+	return out
+}
+
+func right(parts []string) []span {
+	if len(parts) == 0 {
+		return nil
+	}
+	return []span{{strings.Join(parts, "   "), dim}}
+}
+
+// stepLines draws the tool at i. The first of those that are joined draws them
+// all, and the others nothing.
+func stepLines(s scene, i int) []line {
+	if _, ok := joined(s.chat, i, -1, s.from); ok {
+		return nil
+	}
+	group := []step{stepOf(s.chat, i)}
+	for k, ok := joined(s.chat, i, 1, s.from); ok; k, ok = joined(s.chat, k, 1, s.from) {
+		group = append(group, stepOf(s.chat, k))
+	}
+	if len(group) == 1 {
+		return oneStep(s, group[0])
+	}
+	w, first := s.words, group[0]
+	col := column(w)
+	verb := w.Say(verbs[first.Action].past)
+	lead := verb + strings.Repeat(" ", col-Width(verb))
+	if first.Action == chat.ActionRead { // in one row, with the time of all
+		var names []string
+		var total time.Duration
+		known := true
+		for _, g := range group {
+			names = append(names, g.what())
+			d, ok := g.took()
+			total, known = total+d, known && ok
+		}
+		row := line{spans: []span{{lead, dim}, {strings.Join(names, "  "), plain}}, hang: col}
+		if known {
+			row.right = right([]string{elapsed(w, total, false)})
+		}
+		return []line{row}
+	}
+	var out []line
+	for _, g := range group {
+		out = append(out, line{spans: append([]span{{lead, dim}}, g.about(w)...), hang: col, right: right(g.results(w))})
+		lead = strings.Repeat(" ", col)
+	}
+	return out
+}
+
+// oneStep draws a tool by itself: lit while it runs.
+func oneStep(s scene, t step) []line {
+	w := s.words
+	if t.card() {
+		return cardLines(w, t)
+	}
+	col, head, what := column(w), "", ""
+	if verb, ok := verbs[t.Action]; ok {
+		key := verb.past
+		if t.Open && t.ran() {
+			key = verb.present
+		}
+		head = w.Say(key)
+		head += strings.Repeat(" ", col-Width(head))
+		what = t.what()
+	} else {
+		head = oneLine(t.Tool)
+		if what = summary(t.Input); what != "" {
+			head += "  "
+		}
+	}
+
+	var status span
+	switch {
+	case t.denied:
+		status = span{" × " + w.Say("shell.tool.denied"), attention}
+	case t.cancelled:
+		status = span{" " + w.Say("shell.tool.cancelled"), dim}
+	case t.Blocked: // it did not run, so it did not fail
+		status = span{" × " + w.Say("shell.tool.blocked"), attention}
+	case t.Failed:
+		status = span{" × " + w.Say("shell.tool.failed"), attention}
+	case t.Open && t.waiting:
+		status = span{" …", dim}
+	}
+
+	running := t.running()
+	said := []span{{what, plain}}
+	if _, ok := verbs[t.Action]; ok {
+		said = t.about(w)
+	}
+	row := line{spans: append(append([]span{{head, dim}}, said...), status), hang: col, right: right(t.results(w))}
+	if running {
+		row.spans = []span{{"▌ ", live}, {head, live}}
+		for _, sp := range said {
+			if sp.style == plain {
+				sp.style = bold
+			}
+			row.spans = append(row.spans, sp)
+		}
+		row.stripe = liveStripe
+		row.hang, row.lead = col+2, 2
+		if from := t.began(); !from.IsZero() && !s.now.IsZero() {
+			row.right = []span{{elapsed(w, s.now.Sub(from), true), plain}}
+		}
+	}
+	out := []line{row}
+
+	// what a tool that never ran says is for the model
+	var printed []string
+	switch {
+	case t.denied:
+		printed = lines(t.answer.Value)
+	case t.answer.Cancelled:
+	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionEdit:
+		if t.Failed || t.Blocked && !t.cancelled {
+			printed = lines(t.Text)
+		}
+	default:
+		printed = lines(t.Text)
+	}
+	add := func(l string, cut bool) {
+		if running {
+			out = append(out, line{spans: []span{{"▌ ", live}, {strings.Repeat(" ", col) + l, dim}}, hang: col + 2, lead: col + 2, cut: cut, stripe: liveStripe})
+			return
+		}
+		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, lead: 2, cut: cut})
+	}
+	if hidden := len(printed) - outputLines; hidden > 0 && !t.denied {
+		add(w.Say("shell.tool.earlier", "n", hidden), false)
+		printed = printed[hidden:]
+	}
+	// why it did not run is read whole
+	whole := t.denied || t.Blocked
+	for _, l := range printed {
+		add(l, !whole)
+	}
+	return out
+}

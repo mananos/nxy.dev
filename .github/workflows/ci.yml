@@ -43,12 +43,17 @@ jobs:
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels' -count=1 -v
       - name: the shell holds a conversation with the real Pi
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
         run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
+      # A simulated terminal on both systems (ConPTY on Windows), with the fake Pi:
+      # go test ./... runs them too; here they are seen by their name.
+      - name: the screen of the shell, and the shell without a terminal
+        timeout-minutes: 10
+        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellPlain' -count=1 -v
       - name: build the binary into the versioned folder
         shell: bash
         run: |

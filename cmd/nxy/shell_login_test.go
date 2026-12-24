@@ -18,7 +18,23 @@ import (
 func (w *shellWorld) openBridge() {
 	w.t.Helper()
 	w.start()
-	w.expect("claude-bridge · ")
+	w.expect("claude-bridge")
+}
+
+// idle waits for the turn to be over: the box says again the keys of when
+// nothing runs.
+func (w *shellWorld) idle() {
+	w.t.Helper()
+	time.Sleep(500 * time.Millisecond) // the rest of the screen of the answer
+	for end := time.Now().Add(shellWait); ; time.Sleep(10 * time.Millisecond) {
+		got := w.s.Output()
+		if strings.LastIndex(got, "Enter envía") > strings.LastIndex(got, "Esc frena") {
+			return
+		}
+		if time.Now().After(end) {
+			w.t.Fatalf("the turn does not end: %q", got)
+		}
+	}
 }
 
 // secretKey is what is typed to the programs of the providers.
@@ -121,9 +137,7 @@ func TestShellLoginFlow(t *testing.T) {
 		w.open()
 		w.send("hola\r")
 		w.expect("eco:hola")
-		// /login is refused until the turn is over: only then the line below says
-		// that the context was not told
-		w.expect("contexto sin informar")
+		w.idle() // /login is refused until the turn is over
 		w.send("/login\r")
 		w.choose("Nuevo (nuevo)", "nuevo", "\r")
 		w.choose("Con una clave", down, down, "\r")
@@ -135,7 +149,7 @@ func TestShellLoginFlow(t *testing.T) {
 		w.send("chau\r")
 		w.expect("eco:chau")
 		w.send("/model\r")
-		w.expect("tres (Tres)")
+		w.expect("Tres")
 		time.Sleep(500 * time.Millisecond)
 		w.send("\x1b")
 		time.Sleep(500 * time.Millisecond)
@@ -173,14 +187,16 @@ func TestShellLoginFlow(t *testing.T) {
 	t.Run("without a usable model the list opens", func(t *testing.T) {
 		w := newShellWorld(t)
 		w.open("--model", "falso/ninguno")
-		w.choose("→ uno", "\x1b")
+		w.showing("› Uno")
+		time.Sleep(500 * time.Millisecond)
+		w.send("\x1b")
 		time.Sleep(500 * time.Millisecond)
 		w.send("/login nuevo\r")
 		w.choose("Con una clave", down, down, "\r")
 		w.expect("clave para key-nuevo")
 		w.send(secretKey + "\r")
 		w.expect("Entraste a Nuevo.")
-		w.choose("tres (Tres)", "\r")
+		w.choose("Tres", "\r")
 		w.send("hola\r")
 		w.expect("eco:hola")
 		w.quit()
@@ -192,7 +208,7 @@ func TestShellLoginFlow(t *testing.T) {
 		t.Setenv(fakeBridgeVar, "1")
 		w.openBridge()
 		w.send("/login\r")
-		w.choose("Claude (claude-bridge)", "\x1b")
+		w.choose("Claude", "\x1b")
 		time.Sleep(500 * time.Millisecond)
 		w.send("/login claude-bridge\r")
 		w.expect("al programa de Claude.")
@@ -272,7 +288,7 @@ func TestShellLoginFlow(t *testing.T) {
 		t.Setenv("PATH", bin)
 		w.openBridge()
 		w.send("/login claude-bridge\r")
-		w.expect("no encontré claude")
+		w.expect("encontré claude")
 		w.send("sigo\r")
 		w.expect("eco:sigo")
 		w.quit()
@@ -313,7 +329,7 @@ func TestShellNoProvider(t *testing.T) {
 	// talk chooses the model of "nuevo", once signed in, and talks with it
 	talk := func(w *shellWorld) {
 		w.expect("Entraste a Nuevo.")
-		w.choose("tres (Tres)", "\r")
+		w.choose("Tres", "\r")
 		w.send("hola\r")
 		w.expect("eco:hola")
 		w.quit()
@@ -342,7 +358,7 @@ func TestShellNoProvider(t *testing.T) {
 		w := newShellWorld(t)
 		t.Setenv(fakeNoModelsVar, "1")
 		w.start()
-		w.expect("→ Falso (falso)") // without a model, on the first
+		w.showing("› Falso") // without a model, on the first
 		w.choose("Nuevo (nuevo)", "nuevo", "\r")
 		withKey(w)
 		talk(w)
@@ -362,7 +378,7 @@ func TestShellNoProvider(t *testing.T) {
 		withKey(w)
 		w.expect("Entraste a Nuevo.")
 		w.choose("Elegí la charla", "\x1b")
-		w.choose("tres (Tres)", "\r")
+		w.choose("Tres", "\r")
 		w.send("hola\r")
 		w.expect("eco:hola")
 		w.quit()
@@ -374,9 +390,11 @@ func TestShellNoProvider(t *testing.T) {
 		mustWrite(t, os.Getenv("NXY_PI")+".jsonl", "") // the file the fake says it goes on by
 		// the list starts on the provider of the model, and Enter goes to its
 		// program
-		const claude = "→ Claude (claude-bridge)"
+		const claude = "› Claude"
 		w.start()
-		w.choose(claude, "\x1b")
+		w.showing(claude)
+		time.Sleep(500 * time.Millisecond)
+		w.send("\x1b")
 		time.Sleep(500 * time.Millisecond)
 		w.send("hola\r")
 		w.expect("eco:hola")
@@ -384,7 +402,9 @@ func TestShellNoProvider(t *testing.T) {
 
 		w.start("--continue")
 		w.expect("eco:hola")
-		w.choose(claude, "\r")
+		w.showing(claude)
+		time.Sleep(500 * time.Millisecond)
+		w.send("\r")
 		w.expect("clave para claude-in")
 		w.send(secretKey + "\r")
 		w.expect("Entraste a Claude.")

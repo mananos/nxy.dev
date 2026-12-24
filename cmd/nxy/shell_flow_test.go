@@ -51,8 +51,8 @@ func TestShellFlow(t *testing.T) {
 	id := w.howToResume()
 
 	w.start("--continue")
+	w.expect("otro") // with the model it was left with, which the panel says first
 	w.expect("eco:sigue")
-	w.expect("otro") // with the model it was left with
 	w.send("vuelvo\r")
 	w.expect("eco:vuelvo")
 	w.quit()
@@ -69,7 +69,7 @@ func TestShellFlow(t *testing.T) {
 	// goes away with it: only what is drawn from the notice on counts.
 	const notice = "pedido"
 	w.expect(notice)
-	w.expect("Elegí el modelo")
+	w.expect("¿Con cuál seguimos?")
 	time.Sleep(time.Second)
 	got := w.s.Output()
 	if after := got[strings.LastIndex(got, notice):]; strings.Contains(after, "disponible") {

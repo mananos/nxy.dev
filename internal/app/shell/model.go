@@ -4,23 +4,24 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // picker is the list that takes the keys, if any.
 type picker struct {
+	kind    render.MenuKind
 	title   string
 	options []option
 	filter  string
-	// selected is one of the options that pass the filter; of a list only to be
-	// read, the first row shown.
+	// selected is one of the options that pass the filter.
 	selected int
 	loading  bool
-	info     bool // only to be read
 	// start is the value a list offered by itself starts on, the first if it has
 	// none such; nil otherwise.
 	start func() string
@@ -41,6 +42,37 @@ type option struct {
 	value string       // what names it in the argument of a command
 	set   func() error // chooses it
 	then  func(*shell) // or this, which the loop runs, instead of set
+	// of a model of /model: it can be kept for the new chats, and these are its
+	// levels, nil if not known
+	model  bool
+	effort *efforts
+}
+
+// efforts are the levels of a model in /model.
+type efforts struct {
+	levels []string
+	marked int // the one to choose it with; -1 leaves the one the model brings
+	set    func(string) error
+}
+
+// level is the one marked, empty if none is.
+func (e *efforts) level() string {
+	if e == nil || e.marked < 0 {
+		return ""
+	}
+	return e.levels[e.marked]
+}
+
+// move marks the level that is step away, and the first or the last one if none
+// was.
+func (e *efforts) move(step int) {
+	switch {
+	case e == nil:
+	case e.marked < 0 && step < 0:
+		e.marked = len(e.levels) - 1
+	default:
+		e.marked = max(min(e.marked+step, len(e.levels)-1), 0)
+	}
 }
 
 // change is what came of asking the engine for a list, or for a change.
@@ -61,7 +93,7 @@ type change struct {
 func (s *shell) apart(run func() change) {
 	before, done := s.requested, make(chan struct{})
 	s.requested = done
-	go func() {
+	s.aside(func() {
 		defer close(done)
 		if before != nil {
 			select {
@@ -74,13 +106,13 @@ func (s *shell) apart(run func() change) {
 		case s.changes <- run():
 		case <-s.gone:
 		}
-	}()
+	})
 }
 
 // open shows a list, or with the value of one of its options chooses it at once.
 // Messages wait for a change, so that they go with what was chosen.
-func (s *shell) open(title, value string, list func() ([]option, error), miss func(*picker) string) {
-	p := &picker{title: title}
+func (s *shell) open(kind render.MenuKind, title, value string, list func() ([]option, error), miss func(*picker) string) {
+	p := &picker{kind: kind, title: title}
 	if value == "" {
 		p.loading, s.menu = true, p
 		s.apart(func() change {
@@ -106,25 +138,30 @@ func (s *shell) open(title, value string, list func() ([]option, error), miss fu
 	})
 }
 
-// models lists the models by provider.
+// models lists the models by provider, each with its levels, and last the
+// providers that have to be signed in to.
 func (s *shell) models(arg string) {
-	current, engine := s.chat.Model, s.Chat
-	s.open(s.Words.Say("shell.menu.model"), arg, func() ([]option, error) {
+	current, effort, engine, said := s.chat.Model, s.chat.Effort, s.Chat, s.Words
+	// signing in is refused while something is going on
+	signIn := arg == "" && s.Login != nil && !s.busy()
+	s.open(render.MenuModel, s.Words.Say("shell.menu.model"), arg, func() ([]option, error) {
 		models, err := engine.Models()
 		models = slices.Clone(models)
 		slices.SortStableFunc(models, func(a, b chat.ModelInfo) int { return cmp.Compare(a.Provider, b.Provider) })
 		var out []option
+		names := shortNames(models)
 		for _, m := range models {
-			name := m.ID
-			if m.Name != "" && m.Name != m.ID {
-				name += " (" + m.Name + ")"
-			}
 			value := m.Provider + "/" + m.ID
 			out = append(out, option{
-				entry: render.MenuEntry{Group: m.Provider, Text: name, Current: value == current},
-				value: value,
-				set:   func() error { return engine.SetModel(m.Provider, m.ID) },
+				entry:  render.MenuEntry{Group: m.Provider, Text: names[value], Current: value == current},
+				value:  value,
+				set:    func() error { return engine.SetModel(m.Provider, m.ID) },
+				model:  true,
+				effort: levelsOf(m, effort, engine.SetEffort),
 			})
+		}
+		if err == nil && signIn {
+			out = append(out, signedOut(said, engine, models)...)
 		}
 		return out, err
 	}, func(p *picker) string {
@@ -133,10 +170,131 @@ func (s *shell) models(arg string) {
 	})
 }
 
+// shortNames are what the models are called, by "provider/id": the name the
+// engine tells, without the word that all those of a provider start with. Two
+// that would be called the same say their id too.
+func shortNames(models []chat.ModelInfo) map[string]string {
+	starts := map[string]string{} // of each provider, "" if they are not alike
+	count := map[string]int{}
+	for _, m := range models {
+		word, rest, _ := strings.Cut(m.Name, " ")
+		if first, _ := utf8.DecodeRuneInString(rest); !unicode.IsLetter(first) {
+			word = ""
+		}
+		if before, ok := starts[m.Provider]; ok && before != word {
+			word = ""
+		}
+		starts[m.Provider] = word
+		count[m.Provider]++
+	}
+	name := func(m chat.ModelInfo) string {
+		if word := starts[m.Provider]; word != "" && count[m.Provider] > 1 {
+			return strings.TrimPrefix(m.Name, word+" ")
+		}
+		return cmp.Or(m.Name, m.ID)
+	}
+	same := map[string]int{}
+	for _, m := range models {
+		same[m.Provider+"/"+name(m)]++
+	}
+	out := map[string]string{}
+	for _, m := range models {
+		said := name(m)
+		if same[m.Provider+"/"+said] > 1 {
+			said += " (" + m.ID + ")"
+		}
+		out[m.Provider+"/"+m.ID] = said
+	}
+	return out
+}
+
+// readName asks apart for the names of the models, once for each model in use
+// that has none. Without them it goes by its id.
+func (s *shell) readName() {
+	model := s.chat.Model
+	if model == "" || model == s.asked || s.noProvider {
+		return
+	}
+	s.asked = model
+	if _, ok := s.names[model]; ok {
+		return
+	}
+	engine := s.Chat
+	s.aside(func() {
+		models, err := engine.Models()
+		if err != nil {
+			return
+		}
+		select {
+		case s.named <- shortNames(models):
+		case <-s.gone:
+		}
+	})
+}
+
+// levelsOf are those of m with the one in use marked, nil if they are not known.
+func levelsOf(m chat.ModelInfo, used string, set func(string) error) *efforts {
+	if len(m.Efforts) == 0 {
+		return nil
+	}
+	return &efforts{levels: m.Efforts, marked: slices.Index(m.Efforts, used), set: set}
+}
+
+// signedOut are the providers to sign in to that have no model listed. Without
+// the list of providers there are none: the models are what was asked for.
+func signedOut(said *words.Words, engine Chat, models []chat.ModelInfo) []option {
+	providers, err := engine.Providers("")
+	if err != nil {
+		return nil
+	}
+	var out []option
+	for _, p := range providers {
+		if p.Ready || slices.ContainsFunc(models, func(m chat.ModelInfo) bool { return m.Provider == p.ID }) {
+			continue
+		}
+		out = append(out, option{
+			entry: render.MenuEntry{Group: said.Say("shell.login.missing"),
+				Text: said.Say("shell.model.sign_in", "provider", cmp.Or(p.Name, p.ID))},
+			value: p.ID,
+			then:  func(s *shell) { s.ways(p) },
+		})
+	}
+	return out
+}
+
+// take makes the change of o: the model and then its level, which the model
+// would else replace with its own. With keep both are also saved for the new
+// chats, once the engine took them.
+func (s *shell) take(o option, keep bool) {
+	level, save, said := o.effort.level(), s.KeepDefaults, s.Words
+	s.changing++
+	s.apart(func() change {
+		if err := o.set(); err != nil {
+			return change{err: err}
+		}
+		if level != "" {
+			if err := o.effort.set(level); err != nil {
+				return change{err: err}
+			}
+		}
+		if !keep {
+			return change{}
+		}
+		if err := save(o.value, level); err != nil {
+			return change{said: said.Say("shell.model.unkept", "why", said.Error(err))}
+		}
+		what := o.value
+		if level != "" {
+			what += " · " + level
+		}
+		return change{said: said.Say("shell.model.kept", "what", what)}
+	})
+}
+
 // efforts lists the levels of the model in use.
 func (s *shell) efforts(arg string) {
 	current, engine := s.chat.Effort, s.Chat
-	s.open(s.Words.Say("shell.menu.effort"), arg, func() ([]option, error) {
+	s.open(render.MenuModel, s.Words.Say("shell.menu.effort"), arg, func() ([]option, error) {
 		levels, err := engine.Efforts()
 		var out []option
 		for _, level := range levels {
@@ -220,24 +378,29 @@ func (s *shell) menuKey(k input.Key) bool {
 	case input.Down:
 		p.selected, p.moved = max(min(p.selected+1, len(shown)-1), 0), true
 	case input.Enter:
-		switch {
-		case p.info:
-			s.menu = nil
-		case p.selected < len(shown):
+		if p.selected < len(shown) {
 			chosen := shown[p.selected]
 			s.menu, s.hint = nil, ""
 			if chosen.then != nil {
 				chosen.then(s)
 				break
 			}
-			s.changing++
-			s.apart(func() change { return change{err: chosen.set()} })
+			s.take(chosen, false)
+		}
+	case input.CtrlS:
+		if s.KeepDefaults != nil && p.selected < len(shown) && shown[p.selected].model {
+			s.menu, s.hint = nil, ""
+			s.take(shown[p.selected], true)
+		}
+	case input.Left:
+		if p.selected < len(shown) {
+			shown[p.selected].effort.move(-1)
+		}
+	case input.Right:
+		if p.selected < len(shown) {
+			shown[p.selected].effort.move(1)
 		}
 	case input.Rune, input.Paste:
-		if p.info { // writing closes what is only read: the key goes on to the box
-			s.menu = nil
-			return false
-		}
 		p.narrow(p.filter + k.Text)
 	case input.Backspace:
 		_, n := utf8.DecodeLastRuneInString(p.filter)
@@ -249,9 +412,7 @@ func (s *shell) menuKey(k input.Key) bool {
 }
 
 func (p *picker) narrow(filter string) {
-	if !p.info {
-		p.filter, p.selected, p.moved = filter, 0, true
-	}
+	p.filter, p.selected, p.moved = filter, 0, true
 }
 
 // menuView is what is drawn of the list, which waits while there is a question.
@@ -260,15 +421,26 @@ func (s *shell) menuView() *render.Menu {
 	if p == nil || s.ask != nil {
 		return nil
 	}
-	m := &render.Menu{Title: p.title, Filter: p.filter, Selected: p.selected, Info: p.info, Empty: s.Words.Say("shell.menu.no_match")}
+	m := &render.Menu{Kind: p.kind, Title: p.title, Filter: p.filter, Selected: p.selected, Empty: s.Words.Say("shell.menu.no_match")}
 	switch {
 	case p.loading:
 		m.Empty = s.Words.Say("shell.menu.loading")
 	case len(p.options) == 0:
 		m.Empty = s.Words.Say("shell.menu.empty")
 	}
+	if slices.ContainsFunc(p.options, func(o option) bool { return o.model }) {
+		m.Note = s.Words.Say("shell.menu.in_use")
+		m.Help = s.Words.Say("shell.menu.help_model")
+		if s.KeepDefaults == nil {
+			m.Help = s.Words.Say("shell.menu.help_model_once")
+		}
+	}
 	for _, o := range p.shown() {
-		m.Entries = append(m.Entries, o.entry)
+		entry := o.entry
+		if o.effort != nil {
+			entry.Levels, entry.Level = o.effort.levels, o.effort.marked
+		}
+		m.Entries = append(m.Entries, entry)
 	}
 	return m
 }

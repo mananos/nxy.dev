@@ -76,6 +76,7 @@ func (s *Session) Send(text string) error {
 
 // Resize changes the size of the terminal.
 func (s *Session) Resize(cols, rows int) error {
+	s.size(cols, rows) // first, for what is drawn at the new size
 	return unix.IoctlSetWinsize(int(s.master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)})
 }
 

@@ -17,7 +17,7 @@ import (
 )
 
 // shellPackages take every text the person reads from internal/words.
-var shellPackages = []string{"internal/shell/render", "internal/app/shell", "internal/app/conversation",
+var shellPackages = []string{"internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/app/shell", "internal/app/conversation",
 	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal"}
 
 // shellFiles are the files of cmd/nxy that are the shell: the rest of the
@@ -58,6 +58,7 @@ func extensionProblems(src string) []string {
 // notTexts are the literals with letters that nobody reads as a text, each with
 // why it is here. One that is no longer in the code is to be removed.
 var notTexts = map[string]string{
+	"as async await break case catch chan class const continue def default defer delete do elif else enum export extends false final finally fn for from func function go if impl import in interface is let map match mod mut new nil None not null or package pub range return select self static struct super switch this throw trait true True False try type use var void while with yield": "key words of the code of an edit, to color them",
 	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
 	"command":       "field of the input of a tool",
@@ -101,6 +102,7 @@ var notTexts = map[string]string{
 	"sudo apk add ":                        "command that installs a program",
 	"BurntSushi.ripgrep.MSVC":              "name of a package",
 	"No matches found":                     "what the grep of Pi says, to be recognized",
+	"No files found matching pattern":      "what the find of Pi says, to be recognized",
 	"NoDefaultCurrentDirectoryInExePath=1": "variable of the environment of Windows",
 	"no se puede saber qué archivo es":     "error that is never shown: nxy blocks or asks instead",
 
@@ -113,14 +115,43 @@ var notTexts = map[string]string{
 	"nxy shell: %s\n":               "name of the command before what it says",
 	"pi":                            "name of the engine, saved with the chat",
 	"NO_COLOR":                      "variable of the environment",
+	"COLORTERM":                     "variable of the environment",
+	"TERM":                          "variable of the environment",
+	"dumb":                          "value of TERM",
+	"truecolor":                     "value of COLORTERM",
+	"24bit":                         "value of COLORTERM",
 	"kernel32.dll":                  "library of Windows",
 	"ReadConsoleInputW":             "function of Windows",
 	"GetNumberOfConsoleInputEvents": "function of Windows",
+	"copy":                          "name of a command",
+	"SSH_TTY":                       "variable of the environment",
+	"SSH_CONNECTION":                "variable of the environment",
+	"WAYLAND_DISPLAY":               "variable of the environment",
+	"DISPLAY":                       "variable of the environment",
+	"\x1b]52;c;":                    "start of the order that gives the terminal a text for the clipboard",
+	"darwin":                        "name of a system",
+	"pbcopy":                        "program of the clipboard",
+	"wl-copy":                       "program of the clipboard",
+	"xclip":                         "program of the clipboard",
+	"-selection":                    "argument of xclip",
+	"clipboard":                     "argument of xclip",
+	"user32.dll":                    "library of Windows",
+	"OpenClipboard":                 "function of Windows",
+	"EmptyClipboard":                "function of Windows",
+	"SetClipboardData":              "function of Windows",
+	"CloseClipboard":                "function of Windows",
+	"GlobalAlloc":                   "function of Windows",
+	"GlobalFree":                    "function of Windows",
+	"GlobalLock":                    "function of Windows",
+	"GlobalUnlock":                  "function of Windows",
+	"RtlMoveMemory":                 "function of Windows",
 
 	`^#{1,6}\s+(.*)$`:           "pattern of markdown",
 	`^(\s*)[-*+]\s+(.*)$`:       "pattern of markdown",
 	`^(\s*\d{1,9}[.)]\s+)(.*)$`: "pattern of markdown",
 	"^\\s*(```|~~~)":            "pattern of markdown",
+
+	`^\\(msys|cygwin)-[0-9a-f]+-pty[0-9]+-(from|to)-master$`: "name of the pipe of a terminal of Git Bash",
 }
 
 var (

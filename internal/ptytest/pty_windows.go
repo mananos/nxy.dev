@@ -42,6 +42,7 @@ func Start(argv, env []string, cols, rows int) (*Session, error) {
 		_ = s.out.Close()
 		return nil, err
 	}
+	s.size(cols, rows)
 	// Read from the start: the console blocks when nobody takes its output.
 	go func() {
 		defer close(s.read)
@@ -103,6 +104,7 @@ func (s *Session) Send(text string) error {
 
 // Resize changes the size of the terminal.
 func (s *Session) Resize(cols, rows int) error {
+	s.size(cols, rows) // first, for what is drawn at the new size
 	return windows.ResizePseudoConsole(s.console, coord(cols, rows))
 }
 

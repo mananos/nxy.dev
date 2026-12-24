@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -55,6 +56,24 @@ func TestModels(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("models = %+v", got)
+		}
+	})
+
+	t.Run("the levels of each one, by the rule of Pi", func(t *testing.T) {
+		for described, want := range map[string][]string{
+			`{}`:                  nil, // not told
+			`{"reasoning":false}`: {"off"},
+			`{"reasoning":true}`:  {"off", "minimal", "low", "medium", "high"},
+			`{"reasoning":true,"thinkingLevelMap":{"minimal":null,"xhigh":"x","max":null}}`: {"off", "low", "medium", "high", "xhigh"},
+			`{"reasoning":true,"thinkingLevelMap":{"off":null,"max":"max"}}`:                {"minimal", "low", "medium", "high", "max"},
+		} {
+			var m piModel
+			if err := json.Unmarshal([]byte(described), &m); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.levels(); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %q, want %q", described, got, want)
+			}
 		}
 	})
 

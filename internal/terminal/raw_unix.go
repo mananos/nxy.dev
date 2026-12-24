@@ -27,6 +27,12 @@ func save(in, out *os.File) (state, error) {
 	return state{*t}, nil
 }
 
+// Is reports whether f is a terminal.
+func Is(f *os.File) bool {
+	_, err := unix.IoctlGetTermios(int(f.Fd()), getTermios)
+	return err == nil
+}
+
 // makeRaw leaves output processing as it was: what is written is the same as
 // outside raw mode.
 func makeRaw(in, _ *os.File, before state) error {

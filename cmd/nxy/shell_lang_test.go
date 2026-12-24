@@ -48,9 +48,9 @@ func TestShellLang(t *testing.T) {
 			args []string
 			want []string
 		}{
-			{nil, []string{"hace falta una terminal"}},
-			{[]string{"--lang", "en"}, []string{"a terminal is needed"}},
-			{[]string{"--lang=fr"}, []string{"a terminal is needed"}},
+			{nil, []string{"no llegó ningún mensaje"}},
+			{[]string{"--lang", "en"}, []string{"no message came in"}},
+			{[]string{"--lang=fr"}, []string{"no message came in"}},
 			{[]string{"-h"}, []string{"uso: nxy shell", "--lang es|en", "Opciones"}},
 			{[]string{"--help", "--lang", "en"}, []string{"usage: nxy shell", "--lang es|en", "Options"}},
 			{[]string{"--nope", "--lang", "en"}, []string{"--nope is not an option", "usage: nxy shell"}},

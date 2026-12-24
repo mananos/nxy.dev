@@ -321,7 +321,7 @@ func TestShellSessions(t *testing.T) {
 		c, was := gone()
 		w := startWith(t, c.engine, Config{Chat: snapshotted{c, was}, Resumed: true, Choose: true})
 		w.expect("alfa/retirado ya no está disponible")
-		w.expect("Elegí el modelo")
+		w.expect("¿Con cuál seguimos?")
 		w.expect("mediano")
 		w.type_("\r")
 		c.chose(t, "beta/mediano", nil)
@@ -334,7 +334,7 @@ func TestShellSessions(t *testing.T) {
 		c, was := gone()
 		was.Apply(unusable)
 		w := startWith(t, c.engine, Config{Chat: snapshotted{c, was}, Resumed: true, Choose: true})
-		w.expect("Elegí el modelo")
+		w.expect("¿Con cuál seguimos?")
 		w.expect("mediano")
 		if got := w.screen.text(); strings.Contains(got, "ya no está disponible") {
 			t.Fatalf("said twice:\n%s", got)
@@ -347,7 +347,7 @@ func TestShellSessions(t *testing.T) {
 		w.expect("mediano")
 		w.happen(unusable)
 		w.expect(unusable.Text)
-		if got := w.frame(); strings.Contains(got, "ya no está disponible") || !strings.Contains(got, "Elegí el modelo") {
+		if got := w.frame(); strings.Contains(got, "ya no está disponible") || !strings.Contains(got, "¿Con cuál seguimos?") {
 			t.Fatalf("frame:\n%s", got)
 		}
 	})
@@ -364,7 +364,7 @@ func TestShellSessions(t *testing.T) {
 		w.type_("\r")
 		s.chose(t, "a")
 		w.expect("alfa/retirado ya no está disponible")
-		w.expect("Elegí el modelo")
+		w.expect("¿Con cuál seguimos?")
 		w.expect("mediano")
 		w.type_("\r")
 		c.chose(t, "beta/mediano", nil)

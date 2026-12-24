@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,14 +24,16 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/host/pi"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/store/sessions"
 	"github.com/mananos/nxy.dev/v2/internal/terminal"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // runShell is the conversation in the terminal. It is not in the usage until the
-// shell is complete. The terminal is the one of the process, not stdin.
-func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+// shell is complete. The terminal is the one of the process; stdin is only read
+// without one.
+func runShell(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	f, lang, wrong := shellArgs(args)
 	dir, _ := os.Getwd() // converse says it if it fails
 	said := words.New(shellLang(lang, dir, func() string { return platform.SystemLanguage(os.Getenv) }))
@@ -47,8 +51,10 @@ func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	if err := converse(stdout, f, said); err != nil {
-		tell(err)
+	if err := converse(stdin, stdout, stderr, f, said); err != nil {
+		if !errors.Is(err, errSaid) {
+			tell(err)
+		}
 		return 1
 	}
 	return 0
@@ -56,7 +62,7 @@ func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 // shellFlags is what the shell was opened with.
 type shellFlags struct {
-	model, effort string // empty leaves Pi's, or the saved one
+	model, effort string // empty leaves the saved ones, or else Pi's
 	noAsk         bool
 	last, resume  bool   // --continue and --resume
 	id            string // of --resume; empty to choose from the list
@@ -133,14 +139,26 @@ func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 	return f, lang, wrong
 }
 
-// converse holds conversations until the person leaves.
-func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
-	out, ok := stdout.(*os.File)
-	if !ok {
-		return terminal.ErrNotTerminal
-	}
-	if err := terminal.Check(os.Stdin, out); err != nil {
-		return err // before launching anything
+// converse holds conversations until the person leaves; without a terminal, the
+// one of a single message.
+func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *words.Words) error {
+	out, isFile := stdout.(*os.File)
+	typed := terminal.Is(os.Stdin)
+	var plain *plainShell
+	switch {
+	case typed && isFile && terminal.Is(out):
+		if err := terminal.Check(os.Stdin, out); err != nil {
+			return err // before launching anything
+		}
+	case typed: // nobody would know what it waits for
+		return words.NewFault("shell.plain.usage")
+	default:
+		p, done, err := readPlain(stdin, stdout, stderr, f)
+		if err != nil {
+			return err
+		}
+		defer done()
+		plain = p
 	}
 	user, err := platform.UserDir()
 	if err != nil {
@@ -153,7 +171,24 @@ func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
 	held := &shellSessions{
 		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said,
 	}
-	config := shell.Config{Words: said, NoAsk: f.noAsk, Sessions: held}
+	root, ok := platform.GitRoot(dir)
+	if !ok {
+		root = dir
+	}
+	config := shell.Config{Words: said, NoAsk: f.noAsk, Sessions: held, Project: filepath.Base(root), Branch: func() string {
+		branch, _ := platform.GitBranch(dir)
+		return branch
+	}}
+	defaults, _, err := configFilePaths(dir) // the one of the user
+	if err != nil {
+		return err
+	}
+	config.KeepDefaults = func(model, effort string) error { return keepShellDefaults(defaults, model, effort) }
+	// a new chat starts with what was asked for, or else with what was saved
+	start := func() (lacking, error) {
+		model, effort := shellDefaults(defaults)
+		return held.start(cmp.Or(f.model, model), cmp.Or(f.effort, effort))
+	}
 	var lack lacking
 	if f.last {
 		entries, err := held.List()
@@ -173,13 +208,16 @@ func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
 	} else if f.resume {
 		config.Pick = true
 		held.model, held.effort = f.model, f.effort // of the one chosen
-		// and of the new one, if none is
-		lack, err = held.start(f.model, f.effort)
+		// a new one goes on if none is
+		lack, err = start()
 	} else {
-		lack, err = held.start(f.model, f.effort)
+		lack, err = start()
 	}
 	if err != nil {
 		return err
+	}
+	if plain != nil {
+		return plain.talk(held, lack, config.Resumed, said)
 	}
 	config.Chat, config.ID = held.live, held.id
 	config.Choose, config.Asked = lack.model != "", lack.model
@@ -202,7 +240,9 @@ func showShell(out *os.File, config shell.Config) (err error) {
 	// in raw mode Ctrl+C is a key; these come from outside
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	config.Screen, config.NoColor = term, os.Getenv("NO_COLOR") != ""
+	config.Screen = term
+	colors := shellColors(os.Getenv, runtime.GOOS)
+	config.NoColor, config.Color256 = colors == canvas.NoColor, colors == canvas.Color256
 	// the program of a provider has the terminal to itself while it runs
 	config.Login = func(provider string, way chat.LoginWay) (shell.Entered, error) {
 		spec, err := pi.LoginProgram(provider, way)
@@ -213,6 +253,19 @@ func showShell(out *os.File, config shell.Config) (err error) {
 		return shell.Entered{Code: code, Interrupted: interrupted}, err
 	}
 	return shell.Run(ctx, config)
+}
+
+// shellColors is how much color the terminal of system is given, by what the
+// environment says of it.
+func shellColors(getenv func(string) string, system string) canvas.Level {
+	switch truecolor := getenv("COLORTERM"); {
+	case getenv("NO_COLOR") != "" || getenv("TERM") == "dumb":
+		return canvas.NoColor
+	// the console of Windows takes them all and says nothing of it
+	case system == "windows" || truecolor == "truecolor" || truecolor == "24bit":
+		return canvas.TrueColor
+	}
+	return canvas.Color256
 }
 
 // shellSessions are the saved sessions of the folder, and the one going on.

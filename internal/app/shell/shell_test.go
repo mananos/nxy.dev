@@ -10,40 +10,102 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/screentest"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 const wait = 10 * time.Second
 
-var sequences = regexp.MustCompile("\x1b\\[[0-9;?]*[@-~]")
+// placed are the orders that start a row of the screen; sequences, the rest.
+var (
+	placed    = regexp.MustCompile("\x1b\\[[0-9]+;1H")
+	sequences = regexp.MustCompile("\x1b\\[[0-9;?]*[@-~]")
+)
 
-// screen is a terminal that only keeps what was written to it.
+// The orders of the full screen, as the terminal writes them.
+const (
+	fullOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l"
+	fullOff = "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+)
+
+// screen is a terminal that keeps what is seen on it, and all that was written.
 type screen struct {
-	input chan []byte
-	mu    sync.Mutex
-	out   []byte
-	seen  int
+	input      chan []byte
+	mu         sync.Mutex
+	out        []byte
+	seen       int
+	shown      *screentest.Screen
+	cols, rows int   // 100 by 30 if not set
+	broken     error // of every Write from now on
 }
 
-func (s *screen) Input() <-chan []byte    { return s.input }
-func (s *screen) Size() (int, int, error) { return 100, 30, nil }
+func (s *screen) Input() <-chan []byte { return s.input }
+
+func (s *screen) size() (int, int) {
+	if s.cols == 0 {
+		return 100, 30
+	}
+	return s.cols, s.rows
+}
+
+func (s *screen) Size() (int, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cols, rows := s.size()
+	return cols, rows, nil
+}
+
 func (s *screen) Lend(run func()) error {
 	run()
+	return nil
+}
+
+func (s *screen) Full(on bool) error {
+	sequences := fullOff
+	if on {
+		sequences = fullOn
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.write([]byte(sequences))
 	return nil
 }
 
 func (s *screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.out = append(s.out, p...)
+	if s.broken != nil {
+		return 0, s.broken
+	}
+	s.write(p)
 	return len(p), nil
 }
 
+// write is Write with the lock held.
+func (s *screen) write(p []byte) {
+	if s.shown == nil {
+		s.shown = screentest.New(s.size())
+	}
+	s.out = append(s.out, p...)
+	_, _ = s.shown.Write(p)
+}
+
+// text is all that was written, without the orders.
 func (s *screen) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return sequences.ReplaceAllString(string(s.out), "")
+	return sequences.ReplaceAllString(placed.ReplaceAllString(string(s.out), "\n"), "")
+}
+
+// visible is what the screen shows now.
+func (s *screen) visible() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shown == nil {
+		return ""
+	}
+	return s.shown.Text()
 }
 
 // engine is a conversation whose answers the test decides.
@@ -76,6 +138,7 @@ func (e *engine) Efforts() ([]string, error)        { return nil, nil }
 func (e *engine) SetEffort(string) error            { return nil }
 func (e *engine) Commands() ([]string, error)       { return nil, nil }
 func (e *engine) Rename(string) error               { return nil }
+func (e *engine) Title() string                     { return "" }
 func (e *engine) Providers(string) ([]chat.Provider, error) {
 	return nil, nil
 }
@@ -137,13 +200,8 @@ func (w *world) happen(events ...chat.Event) {
 	}
 }
 
-// frame is what the last repaint wrote.
-func (w *world) frame() string {
-	w.screen.mu.Lock()
-	defer w.screen.mu.Unlock()
-	all := string(w.screen.out)
-	return sequences.ReplaceAllString(all[strings.LastIndex(all, "\x1b[J")+1:], "")
-}
+// frame is what is seen now.
+func (w *world) frame() string { return w.screen.visible() }
 
 // expect waits for text to show up after the last one expected.
 func (w *world) expect(text string) {
@@ -234,9 +292,6 @@ func TestShell(t *testing.T) {
 		w.happen(chat.Event{Type: chat.TurnEnded, Result: chat.Done})
 		w.type_("\x03\x03")
 		w.leaves()
-		if strings.Contains(w.screen.text(), "\x1b[?1049h") {
-			t.Fatal("full screen")
-		}
 	})
 
 	t.Run("what is written while it works waits in view, in order", func(t *testing.T) {
@@ -314,15 +369,8 @@ func TestShell(t *testing.T) {
 				w.happen(notice)
 			}
 			w.expect("volvió a la caja")
-			want := 1 // the notice, in this frame
-			if early {
-				want = 0 // it was already in the history
-			}
-			if got := w.frame(); strings.Count(got, why) != want {
+			if got := w.frame(); strings.Count(got, why) != 1 {
 				t.Fatalf("frame:\n%s", got)
-			}
-			if got := w.screen.text(); early && strings.Count(got, why) != 1 {
-				t.Fatalf("said again:\n%s", got)
 			}
 		})
 	}
@@ -338,7 +386,7 @@ func TestShell(t *testing.T) {
 		w.type_("hola\r")
 		c.chose(t, "beta/mediano", &chat.Problem{Trouble: chat.TroubleLimit, Err: errors.New(why)})
 		w.expect("volvió a la caja")
-		if got := w.screen.text(); strings.Count(got, why) != 1 {
+		if got := w.frame(); strings.Count(got, why) != 1 {
 			t.Fatalf("said again:\n%s", got)
 		}
 	})

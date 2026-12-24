@@ -27,6 +27,7 @@ func command(text string) (name, arg string, ok bool) {
 
 // own are the commands of the shell.
 var own = map[string]func(*shell, string){
+	"copy":     (*shell).copyReply,
 	"model":    (*shell).models,
 	"effort":   (*shell).efforts,
 	"login":    (*shell).login,
@@ -40,6 +41,9 @@ var own = map[string]func(*shell, string){
 // the rest waits its turn to be sent.
 func (s *shell) submit(text string) {
 	s.hint = ""
+	if s.goOn(text) {
+		return
+	}
 	if name, arg, ok := command(text); ok && own[name] != nil && !strings.Contains(text, "\n") {
 		if s.switching && name != "exit" {
 			s.box.Restore([]string{text})
@@ -96,9 +100,6 @@ func (s *shell) restore(first ...string) bool {
 }
 
 func (s *shell) help(string) {
-	p := &picker{title: s.Words.Say("shell.help_title"), info: true}
-	for _, l := range strings.Split(s.Words.Say("shell.help"), "\n") { // a row each
-		p.options = append(p.options, option{entry: render.MenuEntry{Text: l}})
-	}
-	s.menu = p
+	s.pane = &render.Page{Words: s.Words, NoColor: s.NoColor, Title: s.Words.Say("shell.help_title"),
+		Lines: strings.Split(s.Words.Say("shell.help"), "\n")} // a row each
 }
