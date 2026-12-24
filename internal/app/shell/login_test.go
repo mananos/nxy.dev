@@ -147,7 +147,7 @@ func TestShellLogin(t *testing.T) {
 	type texts struct {
 		title, ready, missing, way, browser, noBrowser, key      string
 		lending, done, cancelled, failed, code, out, retry, busy string
-		pick, help                                               string
+		pick, help, incomplete                                   string
 	}
 	languages := map[string]texts{
 		"es": {
@@ -158,6 +158,7 @@ func TestShellLogin(t *testing.T) {
 			out: "Solo Clave sigue sin entrar.", retry: "/login solo",
 			busy: "Está trabajando: esperá a que termine o frenalo con Esc antes de entrar a un proveedor.",
 			pick: "Elegí el modelo: solo/", help: "entra a un proveedor",
+			incomplete: "No se completó la entrada a Solo Clave: se canceló o falló",
 		},
 		"en": {
 			title: "Sign in to a provider", ready: "Ready", missing: "Not signed in", way: "How to sign in to Falta Uno",
@@ -167,6 +168,7 @@ func TestShellLogin(t *testing.T) {
 			out: "Solo Clave is still not signed in.", retry: "/login solo",
 			busy: "It is working: wait for it to finish or stop it with Esc before signing in to a provider.",
 			pick: "Choose the model: solo/", help: "sign in to a provider",
+			incomplete: "Signing in to Solo Clave was not completed: it was cancelled or it failed",
 		},
 	}
 	const down = "\x1b[B"
@@ -230,7 +232,7 @@ func TestShellLogin(t *testing.T) {
 				"cancelled": {func(*signer, string) (Entered, error) { return Entered{Code: 1, Interrupted: true}, nil },
 					[]string{want.cancelled}},
 				"failed": {func(*signer, string) (Entered, error) { return Entered{Code: 3}, nil },
-					[]string{want.failed, want.code}},
+					[]string{want.incomplete, want.code}},
 				"no program": {func(*signer, string) (Entered, error) {
 					return Entered{}, words.NewFault("pi.program.not_found", "program", "claude").Because(errors.New("no está"))
 				}, []string{want.failed, "claude"}},
@@ -249,6 +251,17 @@ func TestShellLogin(t *testing.T) {
 					s.gets("sigue")
 				})
 			}
+
+			t.Run("a Ctrl+C after the login was saved does not cancel it", func(t *testing.T) {
+				s := startSigning(t, lang, func(e *signer, provider string) (Entered, error) {
+					e.ready(provider)
+					return Entered{Interrupted: true}, nil
+				}, nil)
+				s.type_("/login solo\r")
+				s.entered("solo key")
+				s.expect(want.done)
+				s.expect(want.pick)
+			})
 
 			t.Run("busy when asked", func(t *testing.T) {
 				for name, busy := range map[string]func(*signing){
@@ -359,6 +372,27 @@ func TestShellNoProvider(t *testing.T) {
 		s.type_("/login solo\r")
 		s.entered("solo key")
 		s.expect("charla guardada")
+	})
+
+	t.Run("what is written while such a chat opens goes back to the box", func(t *testing.T) {
+		store := newShelf(entry("a", "charla guardada"))
+		s := startSigning(t, "es", succeeds, func(c *Config) { c.Sessions, c.ID = store, "b" })
+		opening := make(chan struct{})
+		store.open["a"] = func() (Opened, error) {
+			<-opening
+			return Opened{ID: "a", Chat: s.engine, NoProvider: true}, nil
+		}
+		s.type_("/sessions\r")
+		s.expect("charla guardada")
+		s.type_("\r")
+		store.chose(t, "a")
+		s.type_("hola\r")
+		s.expect("en cola: hola")
+		close(opening)
+		s.expect(title)
+		s.esc()
+		s.expect("> hola")
+		s.nothingSent()
 	})
 
 	t.Run("changing to a chat without a provider offers to sign in", func(t *testing.T) {

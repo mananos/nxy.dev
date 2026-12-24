@@ -124,12 +124,16 @@ func fakeSignIn(name string) int {
 	var key []byte
 	for b := range term.Input() {
 		key = append(key, b...)
-		if bytes.ContainsAny(key, "\r\n") {
+		if bytes.ContainsAny(key, "\r\n\x03") {
 			break
 		}
 	}
 	if err := term.Close(); err != nil {
 		fmt.Println(err)
+		return 1
+	}
+	// read in raw mode, a Ctrl+C is no signal: pi auth login gives up with 1
+	if bytes.ContainsRune(key, 3) {
 		return 1
 	}
 	key, _, _ = bytes.Cut(key, []byte("\r"))

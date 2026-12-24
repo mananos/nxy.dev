@@ -81,6 +81,7 @@ func (s *shell) entered(c change) {
 	s.ask, s.answered, s.menu = nil, nil, nil
 	s.noProvider, s.pick = false, false
 	if o.NoProvider { // the list to sign in goes before the one of the models
+		s.restore() // what was written meanwhile has no provider to go to
 		s.resumed(false, "")
 		s.offerLogin(false)
 	} else {

@@ -121,6 +121,9 @@ func TestShellLoginFlow(t *testing.T) {
 		w.open()
 		w.send("hola\r")
 		w.expect("eco:hola")
+		// /login is refused until the turn is over: only then the line below says
+		// that the context was not told
+		w.expect("contexto sin informar")
 		w.send("/login\r")
 		w.choose("Nuevo (nuevo)", "nuevo", "\r")
 		w.choose("Con una clave", down, down, "\r")
@@ -230,8 +233,22 @@ func TestShellLoginFlow(t *testing.T) {
 		}, "Cancelaste la entrada a Nuevo")
 	})
 
+	t.Run("Ctrl+C where the key is asked for", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open()
+		w.send("/login nuevo\r")
+		w.choose("Con una clave", down, down, "\r")
+		w.expect("clave para key-nuevo")
+		w.send("\x03")
+		w.expect("se canceló o falló, código 1")
+		w.send("sigo\r")
+		w.expect("eco:sigo")
+		w.quit()
+		w.onePi()
+	})
+
 	t.Run("the program fails", func(t *testing.T) {
-		after(t, fakeModeFail, func(*shellWorld) {}, "terminó con código 3")
+		after(t, fakeModeFail, func(*shellWorld) {}, "se canceló o falló, código 3")
 	})
 
 	t.Run("the program is not there", func(t *testing.T) {
