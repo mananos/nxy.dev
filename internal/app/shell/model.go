@@ -25,6 +25,8 @@ type picker struct {
 	// none such; nil otherwise.
 	start func() string
 	moved bool // the person moved or filtered: it stays where it is
+	// closed, if set, runs when the list is closed without choosing.
+	closed func(*shell)
 }
 
 // stand selects the value the list starts on.

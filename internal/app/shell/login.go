@@ -182,8 +182,9 @@ func (s *shell) check(id, name string, ended Entered) {
 }
 
 // signedIn gives back what the lack of a login had rejected, and opens the
-// models of the provider if the conversation has none it can use; or the list of
-// sessions, if it was to open at the start.
+// models of the provider if the conversation has none it can use. If the list of
+// sessions was to open at the start it goes first, and the models follow if it
+// is closed without choosing.
 func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
 	pick := s.pick
 	s.noProvider, s.pick = false, false
@@ -193,8 +194,17 @@ func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
 	s.rejected = ""
 	if pick && s.ask == nil {
 		s.sessions("")
+		if s.menu != nil {
+			s.menu.closed = func(s *shell) { s.needModel(id, models, unlisted) }
+		}
 		return
 	}
+	s.needModel(id, models, unlisted)
+}
+
+// needModel opens the models of the provider id if the conversation has none it
+// can use.
+func (s *shell) needModel(id string, models []chat.ModelInfo, unlisted error) {
 	usable := !s.unusable && slices.ContainsFunc(models, func(m chat.ModelInfo) bool {
 		return m.Provider+"/"+m.ID == s.chat.Model
 	})
