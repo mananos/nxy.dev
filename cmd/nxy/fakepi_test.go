@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/terminal"
 )
 
 // shellTestVar turns the test binary into nxy, or, run as node with the cli.js
@@ -24,21 +26,124 @@ const (
 	fakeMissingVar = "NXY_SHELL_TEST_MISSING"
 	// fakeBridgeVar set makes the fake use a model of the bridge.
 	fakeBridgeVar = "NXY_SHELL_TEST_BRIDGE"
+	// fakeStoreVar is the folder of the fake programs: who ran them, what they
+	// saved when signing in and, in fakeModeFile, how the next login goes.
+	fakeStoreVar  = "NXY_SHELL_TEST_STORE"
+	fakeModeFile  = "mode" // "", fakeModeFail or fakeModeWait
+	fakeModeFail  = "fail"
+	fakeModeWait  = "wait" // until a Ctrl+C
+	fakeCallsFile = "calls.jsonl"
 )
+
+// fakeCall is one run of a fake program.
+type fakeCall struct {
+	Program              string // "pi", "pi auth" or "claude"
+	Args                 []string
+	Dir, Browser, Config string // BROWSER and CLAUDE_CONFIG_DIR
+}
+
+func fakeStore(name string) string { return filepath.Join(os.Getenv(fakeStoreVar), name) }
+
+func fakeCalled(program string, args []string) {
+	dir, _ := os.Getwd()
+	b, _ := json.Marshal(fakeCall{program, args, dir, os.Getenv("BROWSER"), os.Getenv("CLAUDE_CONFIG_DIR")})
+	f, err := os.OpenFile(fakeStore(fakeCallsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return // the test misses the line
+	}
+	defer f.Close()
+	_, _ = f.Write(append(b, '\n'))
+}
+
+func fakeSaved(name string) bool {
+	_, err := os.Stat(fakeStore(name))
+	return err == nil
+}
+
+// fakeSignIn is the login of a provider: it asks for a key without echoing it and
+// saves it under name, outside of nxy. It returns the exit code.
+func fakeSignIn(name string) int {
+	mode, _ := os.ReadFile(fakeStore(fakeModeFile))
+	switch string(mode) {
+	case fakeModeFail:
+		fmt.Println("el programa falso falla")
+		return 3
+	case fakeModeWait:
+		fmt.Println("esperando Ctrl+C")
+		time.Sleep(time.Minute)
+		return 1
+	}
+	term, err := terminal.Open(os.Stdin, os.Stdout)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	fmt.Fprintf(term, "clave para %s: ", name)
+	var key []byte
+	for b := range term.Input() {
+		key = append(key, b...)
+		if bytes.ContainsAny(key, "\r\n") {
+			break
+		}
+	}
+	if err := term.Close(); err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	key, _, _ = bytes.Cut(key, []byte("\r"))
+	if err := os.WriteFile(fakeStore(name), key, 0o600); err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	fmt.Println("\r\nclave recibida")
+	time.Sleep(2 * time.Second) // what is typed now is read by nobody
+	return 0
+}
+
+// fakeClaudeProgram is claude auth login and claude auth status.
+func fakeClaudeProgram(args []string) int {
+	fakeCalled("claude", args)
+	switch strings.Join(args, " ") {
+	case "auth login":
+		// as claude does with its folder
+		if err := os.MkdirAll(os.Getenv("CLAUDE_CONFIG_DIR"), 0o700); err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		return fakeSignIn("claude-in")
+	case "auth status":
+		if fakeSaved("claude-in") {
+			return 0
+		}
+	}
+	return 1
+}
 
 func shellTestWanted() bool { return os.Getenv(shellTestVar) != "" }
 
 // shellTestMain is the program the shell tests run.
 func shellTestMain() {
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "claude" {
+		os.Exit(fakeClaudeProgram(os.Args[1:]))
+	}
 	if len(os.Args) > 1 && strings.HasSuffix(os.Args[1], "cli.js") {
+		// pi auth login <provider> [flag]
+		if args := os.Args[2:]; len(args) > 2 && args[0] == "auth" {
+			fakeCalled("pi auth", args)
+			os.Exit(fakeSignIn("key-" + args[2]))
+		}
+		fakeCalled("pi", os.Args[2:])
 		fakeShellPi()
 		return
 	}
+	enableCtrlC() // the programs it runs inherit it
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // installFakePi leaves a Pi that Locate finds: a node in the PATH, which is this
-// binary, and a cli.js with its package.json. It returns the lock of the fake.
+// binary, and a cli.js with its package.json. Next to the node there is a claude,
+// first in the PATH, so that no test runs the real one. It returns the lock of the
+// fake.
 func installFakePi(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -49,16 +154,19 @@ func installFakePi(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := filepath.Join(root, "bin", "node")
+	node, claude := filepath.Join(root, "bin", "node"), filepath.Join(root, "bin", "claude")
 	if runtime.GOOS == "windows" {
-		node += ".exe"
+		node, claude = node+".exe", claude+".exe"
 	}
 	if err := os.MkdirAll(filepath.Dir(node), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(self, node); err != nil {
-		copyExecutable(t, self, node)
+	for _, path := range []string{node, claude} {
+		if err := os.Link(self, path); err != nil {
+			copyExecutable(t, self, path)
+		}
 	}
+	t.Setenv(fakeStoreVar, t.TempDir())
 	lock := filepath.Join(root, "pi.lock")
 	t.Setenv("PATH", filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("NXY_PI", cli)
@@ -202,6 +310,26 @@ func fakeShellPi() {
 			say(map[string]any{"type": "agent_settled", "aborted": true})
 			respond(c.ID, nil)
 		case "prompt":
+			// the command of the extension: it lists the providers, reading first
+			// the one named
+			if id, ok := strings.CutPrefix(c.Message, "/nxy-proveedores"); ok {
+				id = strings.TrimSpace(id)
+				if id == "nuevo" && fakeSaved("key-nuevo") && len(models) == 2 {
+					models = append(models, map[string]any{"provider": "nuevo", "id": "tres", "name": "Tres", "contextWindow": 1000})
+				}
+				list := []map[string]any{
+					{"id": "falso", "name": "Falso", "ready": true, "key": true},
+					{"id": "nuevo", "name": "Nuevo", "ready": len(models) > 2, "account": true, "key": true},
+				}
+				if os.Getenv(fakeBridgeVar) != "" {
+					list = append(list, map[string]any{"id": "claude-bridge", "name": "Claude", "ready": true, "account": true})
+				}
+				b, _ := json.Marshal(list)
+				say(map[string]any{"type": "extension_ui_request", "id": "l", "method": "setStatus",
+					"statusKey": "nxy:proveedores", "statusText": string(b)})
+				respond(c.ID, nil)
+				continue
+			}
 			switch {
 			case running:
 				respond(c.ID, map[string]any{"disposition": "queued"})

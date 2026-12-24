@@ -202,6 +202,15 @@ func showShell(out *os.File, config shell.Config) (err error) {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	config.Screen, config.NoColor = term, os.Getenv("NO_COLOR") != ""
+	// the program of a provider has the terminal to itself while it runs
+	config.Login = func(provider string, way chat.LoginWay) (shell.Entered, error) {
+		spec, err := pi.LoginProgram(provider, way)
+		if err != nil {
+			return shell.Entered{}, err
+		}
+		code, interrupted, err := platform.RunAttached(ctx, spec)
+		return shell.Entered{Code: code, Interrupted: interrupted}, err
+	}
 	return shell.Run(ctx, config)
 }
 
