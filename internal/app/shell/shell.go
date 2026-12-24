@@ -18,8 +18,6 @@ import (
 // sizeEvery is how often the size of the terminal is looked at.
 const sizeEvery = 100 * time.Millisecond
 
-const unsavedNotice = "La charla ya no se guarda: salí y volvé a abrirla."
-
 // Config is what the shell runs with.
 type Config struct {
 	Screen  Screen
@@ -219,14 +217,10 @@ func (s *shell) delivered(err error) {
 func (s *shell) failure(err error) string {
 	var p *chat.Problem
 	if errors.As(err, &p) {
-		return render.Explain(s.Words, p.Trouble, err.Error())
+		return render.Explain(s.Words, p.Trouble, s.Words.Error(err))
 	}
-	return err.Error()
+	return s.Words.Error(err)
 }
-
-// backNotice is all that is left to say of a failure the conversation already
-// tells.
-const backNotice = "El mensaje volvió a la caja."
 
 // echo is a hint that says what a notice or the end of a turn may say too.
 type echo struct {
@@ -240,9 +234,9 @@ type echo struct {
 // box.
 func (s *shell) failed(err error, restored bool) {
 	s.hint = s.failure(err)
-	s.echo = echo{hint: s.hint, said: err.Error()}
-	if restored {
-		s.echo.left = backNotice
+	s.echo = echo{hint: s.hint, said: s.Words.Error(err)}
+	if restored { // all that is left to say once the conversation tells it
+		s.echo.left = s.Words.Say("shell.back_to_box")
 	}
 }
 
@@ -268,7 +262,7 @@ func (s *shell) hush() {
 func (s *shell) unsaved() {
 	s.chat.Apply(chat.Event{Type: chat.TurnEnded, Result: chat.Done})
 	s.chat.Apply(chat.Event{Type: chat.Queue})
-	s.chat.Apply(chat.Event{Type: chat.Notice, Level: "error", Text: unsavedNotice})
+	s.chat.Apply(chat.Event{Type: chat.Notice, Level: "error", Text: s.Words.Say("shell.unsaved")})
 }
 
 // measure reads the size of the terminal and reports whether it changed.
@@ -295,7 +289,7 @@ func (s *shell) view() render.View {
 	}
 	hint := s.hint
 	if s.leaving != nil {
-		hint = leaveHint
+		hint = s.Words.Say("shell.leave_hint")
 	}
 	return render.View{
 		Words: s.Words, Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),

@@ -1,13 +1,13 @@
 package shell
 
 import (
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // commandName is what the first word of a command looks like: a path is not one.
@@ -42,7 +42,7 @@ func (s *shell) submit(text string) {
 	if name, arg, ok := command(text); ok && own[name] != nil && !strings.Contains(text, "\n") {
 		if s.switching && name != "exit" {
 			s.box.Restore([]string{text})
-			s.hint = "Abriendo la charla…"
+			s.hint = s.Words.Say("shell.opening")
 			return
 		}
 		own[name](s, arg)
@@ -72,7 +72,7 @@ func (s *shell) checked(o offered) {
 	name, _ := unsure(m.text)
 	switch {
 	case m.stopped:
-		s.delivered(errors.New("frenado"))
+		s.delivered(words.NewFault("shell.turn.stopped"))
 	case o.err != nil:
 		s.delivered(o.err)
 	case slices.Contains(o.names, name):
@@ -80,7 +80,7 @@ func (s *shell) checked(o offered) {
 		go func() { s.sent <- engine.Send(m.text) }()
 	default:
 		s.sending = nil
-		s.hint = "No conozco /" + name + ". /help muestra los comandos."
+		s.hint = s.Words.Say("shell.unknown_command", "command", name)
 		s.restore(m.text)
 	}
 }
@@ -94,28 +94,9 @@ func (s *shell) restore(first ...string) bool {
 	return len(all) > 0
 }
 
-var helpText = []string{
-	"Teclas",
-	"  Enter envía",
-	"  Ctrl+J, Alt+Enter, o una \\ al final y Enter: otra línea",
-	"  Esc frena lo que está haciendo, o cierra una lista",
-	"  Ctrl+C dos veces sale",
-	"  ↑↓ mueven el cursor y recorren lo ya enviado",
-	"Comandos",
-	"  /model [proveedor/modelo]  elige el modelo",
-	"  /effort [nivel]  elige cuánto razona",
-	"  /sessions  elige otra charla de esta carpeta",
-	"  /rename nombre  le pone nombre a la charla",
-	"  /exit  sale",
-	"  /help  esta explicación",
-	"  Los demás comandos del motor se mandan como mensaje",
-	"Al abrir: nxy shell [--model proveedor/modelo] [--effort nivel] [--no-ask]",
-	"  --continue sigue la última charla de la carpeta, --resume [id] la elige",
-}
-
 func (s *shell) help(string) {
-	p := &picker{title: "Ayuda", info: true}
-	for _, l := range helpText {
+	p := &picker{title: s.Words.Say("shell.help_title"), info: true}
+	for _, l := range strings.Split(s.Words.Say("shell.help"), "\n") { // a row each
 		p.options = append(p.options, option{entry: render.MenuEntry{Text: l}})
 	}
 	s.menu = p

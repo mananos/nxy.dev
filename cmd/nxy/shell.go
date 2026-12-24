@@ -57,7 +57,7 @@ func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		if errors.Is(err, terminal.ErrNotTerminal) {
 			err = errors.New("hace falta una terminal: ni la entrada ni la salida pueden ser una tubería o un archivo")
 		}
-		fmt.Fprintf(stderr, "nxy shell: %v\n", err)
+		fmt.Fprintf(stderr, "nxy shell: %s\n", words.New("es").Error(err))
 		return 1
 	}
 	return 0
@@ -88,10 +88,11 @@ func converse(stdout io.Writer, f shellFlags) error {
 	if err != nil {
 		return err
 	}
+	said := words.New("es")
 	held := &shellSessions{
-		store: sessions.New(filepath.Join(user, "sessions")), dir: dir, noAsk: f.noAsk, told: &pi.Told{},
+		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said,
 	}
-	config := shell.Config{Words: words.New("es"), NoAsk: f.noAsk, Sessions: held}
+	config := shell.Config{Words: said, NoAsk: f.noAsk, Sessions: held}
 	var missing string // the model asked for, if it cannot be used
 	if f.last {
 		entries, err := held.List()
@@ -149,6 +150,7 @@ type shellSessions struct {
 	dir   string
 	noAsk bool
 	told  *pi.Told // said once while the shell is open
+	words *words.Words
 
 	mu            sync.Mutex // held while the one going on changes
 	model, effort string     // asked for the next one resumed
@@ -163,7 +165,7 @@ func (s *shellSessions) config(id, model, effort string, missing *string) conver
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, s.told, missing),
+		Launch: launchPi(s.noAsk, s.told, s.words, missing),
 		Model:  model,
 		Effort: effort,
 	}
@@ -237,9 +239,9 @@ func (s *shellSessions) end() (string, error) {
 // launchPi starts Pi and sees that it can be talked to: with its permissions and
 // with some provider. A model that cannot be used leaves it open, without taking
 // messages, and is named in missing.
-func launchPi(noAsk bool, told *pi.Told, missing *string) conversation.Launch {
+func launchPi(noAsk bool, told *pi.Told, said *words.Words, missing *string) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said})
 		if err != nil {
 			return nil, err
 		}

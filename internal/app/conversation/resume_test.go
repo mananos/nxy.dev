@@ -20,7 +20,7 @@ func (s *fakeStore) Open(string, string) (Log, session.Replayed, error) {
 	if err != nil {
 		return nil, session.Replayed{}, err
 	}
-	for _, e := range session.Closing(r.Chat) {
+	for _, e := range session.Closing(r.Chat, "cortada") {
 		rec, err := s.log.Append(e)
 		if err != nil {
 			return nil, session.Replayed{}, err

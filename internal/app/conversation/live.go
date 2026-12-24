@@ -2,13 +2,13 @@ package conversation
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // flushAfter is how long the pieces of a block are joined before they are
@@ -144,7 +144,7 @@ func (l *Live) wake() {
 
 func (l *Live) fail(err error) {
 	l.mu.Lock()
-	l.failed = fmt.Errorf("no pude guardar la charla: %w", err)
+	l.failed = words.NewFault("conversation.unsaved").Because(err)
 	l.ended = true // nothing else will be published: the followers are let go
 	l.wake()
 	l.mu.Unlock()

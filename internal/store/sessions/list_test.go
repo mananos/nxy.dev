@@ -13,6 +13,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 func list(t *testing.T, s *Store, dir string) []session.Entry {
@@ -59,7 +60,7 @@ func (c counted) ReadAt(b []byte, off int64) (int, error) {
 func TestList(t *testing.T) {
 	t.Run("by last activity, with what each one has", func(t *testing.T) {
 		root := t.TempDir()
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		if got := list(t, s, dir); len(got) != 0 {
 			t.Fatalf("empty = %+v", got)
 		}
@@ -128,7 +129,7 @@ func TestList(t *testing.T) {
 
 	t.Run("summary absent, old or broken", func(t *testing.T) {
 		root := t.TempDir()
-		s, dir := New(root), folder(t, "p")
+		s, dir := New(root, words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		var live chat.Chat
 		write(t, l, &live, spoken...)
@@ -176,7 +177,7 @@ func TestList(t *testing.T) {
 	})
 
 	t.Run("does not read what the summary covers", func(t *testing.T) {
-		s, dir := New(t.TempDir()), folder(t, "p")
+		s, dir := New(t.TempDir(), words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
 		var live chat.Chat
 		write(t, l, &live, chat.Event{Type: chat.TurnStarted},
@@ -199,7 +200,7 @@ func TestList(t *testing.T) {
 
 func TestRename(t *testing.T) {
 	root := t.TempDir()
-	s, dir := New(root), folder(t, "p")
+	s, dir := New(root, words.New("es")), folder(t, "p")
 	l := create(t, s, "abc", dir)
 	var live chat.Chat
 	write(t, l, &live, spoken...)
@@ -240,7 +241,7 @@ func TestRename(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	root := t.TempDir()
-	s, dir := New(root), folder(t, "p")
+	s, dir := New(root, words.New("es")), folder(t, "p")
 	engine := filepath.Join(t.TempDir(), "engine.jsonl")
 	if err := os.WriteFile(engine, []byte("pi\n"), 0o600); err != nil {
 		t.Fatal(err)

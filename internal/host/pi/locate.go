@@ -3,7 +3,6 @@ package pi
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/version"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // MinVersion is the oldest Pi whose protocol was read and tried.
@@ -19,11 +19,11 @@ const MinVersion = "1.10.0"
 
 // The ways Locate fails, to be told apart with errors.Is.
 var (
-	ErrNoPi   = errors.New("no encontré Pi")
-	ErrNoNode = errors.New("no encontré node, que Pi necesita para correr")
-	ErrOldPi  = errors.New("la versión de Pi es vieja")
+	ErrNoPi   = words.NewFault("pi.no_pi")
+	ErrNoNode = words.NewFault("pi.no_node")
+	ErrOldPi  = words.NewFault("pi.old_pi")
 	// ErrOldNode is a node older than the one Pi says it needs.
-	ErrOldNode = errors.New("la versión de node es vieja")
+	ErrOldNode = words.NewFault("pi.old_node")
 )
 
 // lookPath and nodeVersion are swapped by the tests.
@@ -49,11 +49,11 @@ func checkNode(node, engines string) error {
 	min := cmp.Or(m[1], "0") + "." + cmp.Or(m[2], "0") + "." + cmp.Or(m[3], "0")
 	out, err := nodeVersion(node)
 	if err != nil {
-		return fmt.Errorf("%w: no pude correrlo: %v", ErrNoNode, err)
+		return fmt.Errorf("%w: %w", ErrNoNode, words.NewFault("pi.node.cannot_run").Because(err))
 	}
 	have, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(out), "v"), "-")
 	if version.Compare(have, min) < 0 {
-		return fmt.Errorf("%w: tenés %s y Pi pide %s o mayor", ErrOldNode, have, min)
+		return fmt.Errorf("%w: %w", ErrOldNode, words.NewFault("pi.node.version", "have", have, "min", min))
 	}
 	return nil
 }
@@ -80,7 +80,7 @@ func Locate() (Install, error) {
 		return Install{}, err
 	}
 	if version.Compare(v, MinVersion) < 0 {
-		return Install{}, fmt.Errorf("%w: tenés %s y hace falta %s o mayor", ErrOldPi, v, MinVersion)
+		return Install{}, fmt.Errorf("%w: %w", ErrOldPi, words.NewFault("pi.version", "have", v, "min", MinVersion))
 	}
 	node, err := lookPath("node")
 	if err != nil {
@@ -101,7 +101,7 @@ func findCLI(override string) (string, error) {
 	if !isJS(from) {
 		p, err := lookPath(from)
 		if err != nil {
-			return "", fmt.Errorf("%w (instalalo o apuntá NXY_PI a su cli.js): %v", ErrNoPi, err)
+			return "", fmt.Errorf("%w %w: %v", ErrNoPi, words.NewFault("pi.locate.hint"), err)
 		}
 		from = p
 	}
@@ -120,7 +120,7 @@ func findCLI(override string) (string, error) {
 	// Windows: npm leaves a shim next to its node_modules
 	cli = filepath.Join(filepath.Dir(abs), "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js")
 	if _, err := os.Stat(cli); err != nil {
-		return "", fmt.Errorf("%w: %s no lleva a su cli.js (apuntá NXY_PI a él): %v", ErrNoPi, abs, err)
+		return "", fmt.Errorf("%w: %w", ErrNoPi, words.NewFault("pi.locate.no_cli", "path", abs).Because(err))
 	}
 	return cli, nil
 }
@@ -133,7 +133,7 @@ func packageVersion(cli string) (v, node string, err error) {
 	path := filepath.Join(filepath.Dir(cli), "..", "..", "package.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", fmt.Errorf("%w: no pude leer su package.json: %v", ErrNoPi, err)
+		return "", "", fmt.Errorf("%w: %w", ErrNoPi, words.NewFault("pi.package.unreadable").Because(err))
 	}
 	var pkg struct {
 		Version string `json:"version"`
@@ -142,10 +142,10 @@ func packageVersion(cli string) (v, node string, err error) {
 		} `json:"engines"`
 	}
 	if err := json.Unmarshal(data, &pkg); err != nil {
-		return "", "", fmt.Errorf("%w: no pude leer %s: %v", ErrNoPi, path, err)
+		return "", "", fmt.Errorf("%w: %w", ErrNoPi, words.NewFault("pi.package.bad", "path", path).Because(err))
 	}
 	if pkg.Version == "" {
-		return "", "", fmt.Errorf("%w: %s no dice la versión", ErrNoPi, path)
+		return "", "", fmt.Errorf("%w: %w", ErrNoPi, words.NewFault("pi.package.no_version", "path", path))
 	}
 	return pkg.Version, pkg.Engines.Node, nil
 }

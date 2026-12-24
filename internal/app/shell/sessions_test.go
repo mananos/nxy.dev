@@ -100,7 +100,10 @@ func startWith(t *testing.T, e *engine, c Config) *world {
 	w := &world{t: t, screen: &screen{input: make(chan []byte)}, engine: e, done: make(chan error, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	c.Screen, c.NoColor, c.Guard, c.Words = w.screen, true, -1, words.New("es")
+	c.Screen, c.NoColor, c.Guard = w.screen, true, -1
+	if c.Words == nil {
+		c.Words = words.New("es")
+	}
 	if c.Chat == nil {
 		c.Chat = e
 	}

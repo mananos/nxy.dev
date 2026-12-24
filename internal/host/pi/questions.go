@@ -3,16 +3,16 @@ package pi
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"slices"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // ErrNoQuestion is how Answer fails for a question that is not open: unknown,
 // answered, timed out or cancelled.
-var ErrNoQuestion = errors.New("no hay una pregunta abierta con ese id")
+var ErrNoQuestion = words.NewFault("pi.no_question")
 
 // uiRequest is an extension_ui_request. Pi waits for an answer to the four
 // kinds of question; the other methods expect none.

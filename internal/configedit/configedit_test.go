@@ -84,6 +84,22 @@ func TestReviewEngineLayers(t *testing.T) {
 	}
 }
 
+func TestShellLangField(t *testing.T) {
+	if !IsField("shell.lang") {
+		t.Fatal("shell.lang is not a field")
+	}
+	for _, v := range []any{"es", "en", nil} {
+		if ok, why := Validate("shell.lang", v); !ok {
+			t.Errorf("%v rejected: %s", v, why)
+		}
+	}
+	for _, v := range []any{"fr", "es-AR", "default", true} {
+		if ok, _ := Validate("shell.lang", v); ok {
+			t.Errorf("%v accepted", v)
+		}
+	}
+}
+
 func TestBatchesPauseIsABool(t *testing.T) {
 	if !IsField("batches.pause") {
 		t.Fatal("batches.pause is not a field")

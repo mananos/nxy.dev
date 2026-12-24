@@ -17,6 +17,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 const (
@@ -28,14 +29,14 @@ const (
 // The ways Send fails besides Pi rejecting the message, to be told apart with
 // errors.Is.
 var (
-	ErrClosed  = errors.New("la charla está cerrada")
-	ErrNoReply = errors.New("Pi no contestó a tiempo")
-	ErrStopped = errors.New("se frenó antes de que Pi aceptara el mensaje")
+	ErrClosed  = words.NewFault("pi.closed")
+	ErrNoReply = words.NewFault("pi.no_reply")
+	ErrStopped = words.NewFault("pi.stopped")
 )
 
 // ErrNoSession is why Open fails when the session file to go on with is not
 // there: Pi would start an empty conversation in its path without saying so.
-var ErrNoSession = errors.New("no está el archivo de sesión de Pi")
+var ErrNoSession = words.NewFault("pi.no_session")
 
 // Options is what a Session is opened with.
 type Options struct {
@@ -45,6 +46,8 @@ type Options struct {
 	Session string   // session file to go on with; empty starts one
 	Env     []string // added to the inherited environment
 	NoAsk   bool     // every tool runs without asking for permission
+	// Words are of the language of what the events say; nil is English.
+	Words *words.Words
 	// Told is shared by the Sessions that say a thing only once among them; nil
 	// leaves it to this one.
 	Told *Told
@@ -188,6 +191,9 @@ func Open(o Options) (*Session, error) {
 			return nil, notInstalled(err)
 		}
 		o.argv = install.Argv()
+	}
+	if o.Words == nil {
+		o.Words = words.New("")
 	}
 	if o.Told == nil {
 		o.Told = &Told{}
@@ -343,7 +349,7 @@ func (s *Session) loop() {
 func (s *Session) launch() error {
 	extension, err := writeExtension(s.opts.extension)
 	if err != nil {
-		return noPermissions("no pude escribirla: " + err.Error())
+		return noPermissions(words.NewFault("pi.extension.unwritten").Because(err))
 	}
 	argv := append(slices.Clone(s.opts.argv), "--mode", "rpc", "--extension", extension)
 	if s.opts.Session != "" {
@@ -357,9 +363,10 @@ func (s *Session) launch() error {
 		"NoDefaultCurrentDirectoryInExePath=1")
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
-		return fmt.Errorf("no pude lanzar Pi: %w", err)
+		return words.NewFault("pi.launch").Because(err)
 	}
 	p := &process{tree: tree, in: writeLines(tree.Stdin), extension: extension}
+	p.tr.words = s.opts.Words
 	s.proc = p
 	s.prepare()
 	go s.read(p)
@@ -465,7 +472,7 @@ func (s *Session) receive(in incoming, closing bool) {
 	case in.gone:
 		s.gone(closing)
 	case in.dropped:
-		s.emit(lineTooLong())
+		s.emit(lineTooLong(s.opts.Words))
 	default:
 		var r envelope
 		// a field of another shape leaves the rest of the envelope readable
@@ -555,11 +562,11 @@ func (s *Session) response(r envelope) {
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error
 		if kind == chat.TroubleLogin {
-			why = withLogin(why, s.opts.Model, s.home, runtime.GOOS)
+			why = withLogin(s.opts.Words, why, s.opts.Model, s.home, runtime.GOOS)
 		}
-		no := &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi rechazó el mensaje: %s", why)}
+		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.rejected", "why", why)}
 		// an event too: a rejected message stays in the session with its kind
-		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
+		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: s.opts.Words.Error(no), Trouble: no.Trouble})
 		s.resolve(r.ID, no)
 		return
 	}
@@ -610,13 +617,13 @@ func (s *Session) emit(e chat.Event) {
 		s.opts.Effort = e.Effort
 	}
 	if e.Trouble == chat.TroubleLogin {
-		e.Text = withLogin(e.Text, s.opts.Model, s.home, runtime.GOOS)
+		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model, s.home, runtime.GOOS)
 	}
 	s.out.push(e)
 	if e.Type == chat.Model && providerOf(e.Model) != s.provider {
 		s.provider = providerOf(e.Model)
 		if notice := providers[s.provider].notice; notice != "" {
-			s.emit(chat.Event{Type: chat.Notice, Level: "note", Text: notice})
+			s.emit(chat.Event{Type: chat.Notice, Level: "note", Text: s.opts.Words.Say(notice)})
 		}
 	}
 }
@@ -626,12 +633,13 @@ func (s *Session) gone(closing bool) {
 	p := s.proc
 	s.proc = nil
 	p.in.close()
-	why := fmt.Sprintf("Pi se cayó (código %d)", p.tree.Exit())
-	if tail := strings.TrimSpace(p.tree.Stderr()); tail != "" {
-		why += ": " + tail
+	var why error = words.NewFault("pi.crashed", "code", p.tree.Exit())
+	tail := strings.TrimSpace(p.tree.Stderr())
+	if tail != "" {
+		why = fmt.Errorf("%w: %s", why, tail)
 	}
-	end := chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: why, Trouble: chat.TroubleCut}
-	var err error = &chat.Problem{Trouble: chat.TroubleCut, Err: errors.New(why)}
+	end := chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: s.opts.Words.Error(why), Trouble: chat.TroubleCut}
+	var err error = &chat.Problem{Trouble: chat.TroubleCut, Err: why}
 	switch {
 	case closing:
 		end = chat.Event{Type: chat.TurnEnded, Result: chat.Stopped}
@@ -640,10 +648,10 @@ func (s *Session) gone(closing bool) {
 		err = ErrStopped // emit makes the turn a stopped one
 	// Pi ends on an extension it cannot load, naming its file; the folder is
 	// enough to know it, however Pi writes the path
-	case s.preparing && strings.Contains(why, filepath.Base(filepath.Dir(p.extension))):
+	case s.preparing && strings.Contains(tail, filepath.Base(filepath.Dir(p.extension))):
 		err = noPermissions(why)
 		end.Trouble = chat.TroubleOther
-		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: err.Error(), Trouble: chat.TroubleOther})
+		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: s.opts.Words.Error(err), Trouble: chat.TroubleOther})
 	}
 	s.drop(end, err)
 	if s.stopping != nil {

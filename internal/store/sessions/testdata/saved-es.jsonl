@@ -1,0 +1,10 @@
+{"v":1,"id":"guardada","dir":"/proyecto","engine":"pi","created":"2026-12-01T10:00:00Z"}
+{"n":1,"at":"2026-12-01T10:00:01Z","event":{"type":"session","session":"/pi/guardada.jsonl"}}
+{"n":2,"at":"2026-12-01T10:00:02Z","event":{"type":"turn_started"}}
+{"n":3,"at":"2026-12-01T10:00:03Z","event":{"type":"user","id":"u1","text":"arreglá el login"}}
+{"n":4,"at":"2026-12-01T10:00:04Z","event":{"type":"notice","level":"warning","text":"Pi avisó que el proveedor está lento"}}
+{"n":5,"at":"2026-12-01T10:00:05Z","event":{"type":"turn_ended","result":"failed","text":"La charla se cortó antes de que terminara el turno.","trouble":"cut"}}
+{"n":6,"at":"2026-12-01T10:00:06Z","title":"Lo del login"}
+{"n":7,"at":"2026-12-01T10:00:07Z","event":{"type":"turn_started"}}
+{"n":8,"at":"2026-12-01T10:00:08Z","event":{"type":"user","id":"u2","text":"seguí"}}
+{"n":9,"at":"2026-12-01T10:00:09Z","event":{"type":"text","id":"t2","delta":"A medi"}}

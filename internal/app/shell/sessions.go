@@ -6,16 +6,15 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 )
 
-const noSessions = "Acá no hay charlas guardadas."
-
 // sessions lists the saved conversations, to go on with another.
 func (s *shell) sessions(arg string) {
 	store, current := s.Sessions, s.ID
 	if store == nil {
-		s.hint = noSessions
+		s.hint = s.Words.Say("shell.sessions.none")
 		return
 	}
-	s.open("Elegí la charla", "", func() ([]option, error) {
+	said := s.Words
+	s.open(said.Say("shell.menu.session"), "", func() ([]option, error) {
 		entries, err := store.List()
 		var out []option
 		for _, e := range entries {
@@ -25,7 +24,7 @@ func (s *shell) sessions(arg string) {
 			id := e.Header.ID
 			what := e.Summary.Title()
 			if e.Err != nil {
-				what = id + " · no se puede leer: " + e.Err.Error()
+				what = said.Say("shell.sessions.unreadable", "id", id, "why", e.Err)
 			}
 			out = append(out, option{
 				entry: render.MenuEntry{Text: e.Summary.Updated.Local().Format("2006-01-02 15:04") + "  " + what, Current: id == current},
@@ -45,14 +44,14 @@ func (s *shell) switchTo(id string) {
 	case id == s.ID:
 		return
 	case s.chat.Turn.Running || s.sending != nil || len(s.waiting) > 0 || s.stopping || s.changing > 0 || s.ask != nil:
-		s.hint = "Está trabajando: esperá a que termine o frenalo con Esc antes de cambiar de charla."
+		s.hint = s.Words.Say("shell.sessions.busy")
 		return
 	}
 	// the one going on is closed by the switch: that is not a failure to save it
 	s.unfollow()
 	s.records, s.switching = nil, true
 	s.changing++
-	s.hint = "Abriendo la charla…"
+	s.hint = s.Words.Say("shell.opening")
 	store := s.Sessions
 	s.apart(func() change {
 		opened, err := store.Switch(id)
@@ -94,16 +93,16 @@ func (s *shell) follow(from int) {
 // title names the conversation.
 func (s *shell) title(arg string) {
 	if arg == "" {
-		s.hint = "Escribí el nombre: /rename nombre"
+		s.hint = s.Words.Say("shell.rename.usage")
 		return
 	}
-	engine := s.Chat
+	engine, done := s.Chat, s.Words.Say("shell.rename.done", "title", arg)
 	s.changing++
 	s.apart(func() change {
 		if err := engine.Rename(arg); err != nil {
 			return change{err: err}
 		}
-		return change{said: "La charla ahora se llama «" + arg + "»."}
+		return change{said: done}
 	})
 }
 

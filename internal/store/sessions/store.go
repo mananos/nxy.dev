@@ -3,19 +3,20 @@ package sessions
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/session"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // ErrBusy: the session is open for writing somewhere else.
-var ErrBusy = errors.New("la charla está abierta en otro lado: se puede leer, pero no seguirla hasta que se cierre allá")
+var ErrBusy = words.NewFault("sessions.busy")
 
 const (
 	dirMode  = 0o700
@@ -30,11 +31,19 @@ const (
 type Store struct {
 	root     string
 	openRead func(path string) (source, error) // to read for a list
+	words    *words.Words                      // of what gets written into a session
 }
 
 // New is the store of the sessions under root. Nothing is created until a
-// session is.
-func New(root string) *Store { return &Store{root: root, openRead: openSource} }
+// session is. said gives the text saved for a turn that was cut.
+func New(root string, said *words.Words) *Store {
+	return &Store{root: root, openRead: openSource, words: said}
+}
+
+// closing are the events that close what c left open.
+func (s *Store) closing(c chat.Chat) []chat.Event {
+	return session.Closing(c, s.words.Say("session.turn_cut"))
+}
 
 // project is the directory of the sessions of the folder dir.
 func (s *Store) project(dir string) string {
@@ -44,7 +53,7 @@ func (s *Store) project(dir string) string {
 // path is the file of the session id of the folder dir, without extension.
 func (s *Store) path(dir, id string) (string, error) {
 	if !session.ValidID(id) {
-		return "", fmt.Errorf("session id %q is not valid", id)
+		return "", words.NewFault("sessions.bad_id", "id", id)
 	}
 	return filepath.Join(s.project(dir), id), nil
 }
@@ -92,7 +101,7 @@ func (s *Store) Open(dir, id string) (*Log, session.Replayed, error) {
 	if err != nil {
 		return nil, session.Replayed{}, errors.Join(err, lock.Unlock())
 	}
-	for _, e := range session.Closing(r.Chat) {
+	for _, e := range s.closing(r.Chat) {
 		rec, err := l.Append(e)
 		if err != nil {
 			return nil, session.Replayed{}, errors.Join(err, l.Close())
@@ -188,7 +197,7 @@ func (s *Store) Read(dir, id string) (session.Replayed, error) {
 		return session.Replayed{}, err
 	}
 	r, err := replay(base + ".jsonl")
-	if err != nil || len(session.Closing(r.Chat)) == 0 {
+	if err != nil || len(s.closing(r.Chat)) == 0 {
 		return r, err
 	}
 	lock, err := takeLock(base)
@@ -203,7 +212,7 @@ func (s *Store) Read(dir, id string) (session.Replayed, error) {
 		}
 	}
 	// a lock that cannot even be tried (read-only disk) means nobody writes
-	for _, e := range session.Closing(r.Chat) {
+	for _, e := range s.closing(r.Chat) {
 		r.Chat.Apply(e)
 	}
 	return r, nil

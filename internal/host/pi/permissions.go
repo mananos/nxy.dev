@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // extensionSource is the extension of Pi that asks before a tool runs.
@@ -28,7 +28,7 @@ const (
 
 // ErrNoPermissions is why a Session takes no message when Pi did not load the
 // extension of permissions: without it every tool would run without asking.
-var ErrNoPermissions = errors.New("no cargó la extensión de permisos de nxy")
+var ErrNoPermissions = words.NewFault("pi.no_permissions")
 
 // writeExtension leaves the extension in the folder of nxy and returns its path.
 // The folder is named after the content, so two versions of nxy do not share a
@@ -72,15 +72,16 @@ func guarded(commands []piCommand) bool {
 
 // unguarded gives up on a process that runs without the extension: nothing was
 // sent to it yet, and nothing will.
-func (s *Session) unguarded(why string) {
+func (s *Session) unguarded(why error) {
 	err := noPermissions(why)
-	s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: err.Error(), Trouble: chat.TroubleOther})
+	text := s.opts.Words.Error(err)
+	s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: text, Trouble: chat.TroubleOther})
 	s.destroy()
-	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: err.Error(), Trouble: chat.TroubleOther}, err)
+	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: text, Trouble: chat.TroubleOther}, err)
 }
 
-func noPermissions(why string) error {
-	return &chat.Problem{Trouble: chat.TroubleOther, Err: explain(fmt.Errorf("%w: %s", ErrNoPermissions, why))}
+func noPermissions(why error) error {
+	return &chat.Problem{Trouble: chat.TroubleOther, Err: explain(fmt.Errorf("%w: %w", ErrNoPermissions, why))}
 }
 
 // permissionRequest is what the extension puts in the placeholder of its input.

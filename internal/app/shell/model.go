@@ -93,7 +93,7 @@ func (s *shell) open(title, value string, list func() ([]option, error), miss fu
 // models lists the models by provider.
 func (s *shell) models(arg string) {
 	current, engine := s.chat.Model, s.Chat
-	s.open("Elegí el modelo", arg, func() ([]option, error) {
+	s.open(s.Words.Say("shell.menu.model"), arg, func() ([]option, error) {
 		models, err := engine.Models()
 		models = slices.Clone(models)
 		slices.SortStableFunc(models, func(a, b chat.ModelInfo) int { return cmp.Compare(a.Provider, b.Provider) })
@@ -120,7 +120,7 @@ func (s *shell) models(arg string) {
 // efforts lists the levels of the model in use.
 func (s *shell) efforts(arg string) {
 	current, engine := s.chat.Effort, s.Chat
-	s.open("Elegí el effort", arg, func() ([]option, error) {
+	s.open(s.Words.Say("shell.menu.effort"), arg, func() ([]option, error) {
 		levels, err := engine.Efforts()
 		var out []option
 		for _, level := range levels {
@@ -131,7 +131,7 @@ func (s *shell) efforts(arg string) {
 			})
 		}
 		return out, err
-	}, func(*picker) string { return "«" + arg + "» no es un nivel de este modelo." })
+	}, func(*picker) string { return s.Words.Say("shell.level_unknown", "level", arg) })
 }
 
 // changed takes what came of a request about the model. What waited for a change
@@ -238,12 +238,12 @@ func (s *shell) menuView() *render.Menu {
 	if p == nil || s.ask != nil {
 		return nil
 	}
-	m := &render.Menu{Title: p.title, Filter: p.filter, Selected: p.selected, Info: p.info, Empty: "Nada coincide."}
+	m := &render.Menu{Title: p.title, Filter: p.filter, Selected: p.selected, Info: p.info, Empty: s.Words.Say("shell.menu.no_match")}
 	switch {
 	case p.loading:
-		m.Empty = "Cargando…"
+		m.Empty = s.Words.Say("shell.menu.loading")
 	case len(p.options) == 0:
-		m.Empty = "No hay nada para elegir."
+		m.Empty = s.Words.Say("shell.menu.empty")
 	}
 	for _, o := range p.shown() {
 		m.Entries = append(m.Entries, o.entry)

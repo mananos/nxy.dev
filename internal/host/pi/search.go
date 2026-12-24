@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // searchStatus is the reserved key of the status the extension sends with the
@@ -39,8 +40,8 @@ func (t *Told) news(names []string) []string {
 	return out
 }
 
-// searchProgram is one that a tool of Pi runs: what does not work without it
-// and how it is installed.
+// searchProgram is one that a tool of Pi runs: the key of what does not work
+// without it and how it is installed.
 type searchProgram struct {
 	name, lost   string
 	winget, brew string
@@ -53,13 +54,13 @@ var searchPrograms = []string{"rg", "fd"}
 
 var programs = map[string]searchProgram{
 	"rg": {
-		name: "ripgrep", lost: "buscar dentro de los archivos (grep)",
+		name: "ripgrep", lost: "pi.search.lost.rg",
 		winget: "BurntSushi.ripgrep.MSVC", brew: "ripgrep",
 		linux: map[string]string{"apt": "ripgrep", "dnf": "ripgrep", "pacman": "ripgrep", "zypper": "ripgrep", "apk": "ripgrep"},
 		page:  "https://github.com/BurntSushi/ripgrep#installation",
 	},
 	"fd": {
-		name: "fd", lost: "buscar archivos por nombre (find)",
+		name: "fd", lost: "pi.search.lost.fd",
 		winget: "sharkdp.fd", brew: "fd",
 		linux: map[string]string{"apt": "fd-find", "dnf": "fd-find", "pacman": "fd", "zypper": "fd", "apk": "fd"},
 		page:  "https://github.com/sharkdp/fd#installation",
@@ -108,23 +109,23 @@ func installCommand(goos, manager string, p searchProgram) string {
 
 // searchNotice says what is not going to work without the missing programs and
 // how to install them, each command on a line of its own. Empty if none is.
-func searchNotice(goos, manager string, missing []string) string {
+func searchNotice(w *words.Words, goos, manager string, missing []string) string {
 	var out []string
 	for _, key := range searchPrograms {
 		if !slices.Contains(missing, key) {
 			continue
 		}
 		p := programs[key]
-		how, command := "Para instalarlo:", installCommand(goos, manager, p)
+		how, command := "pi.search.install", installCommand(goos, manager, p)
 		if command == "" {
-			how, command = "Cómo instalarlo está en:", p.page
+			how, command = "pi.search.page", p.page
 		}
-		out = append(out, "Falta "+p.name+": la herramienta de "+p.lost+" no va a andar. "+how, chat.Command+command)
+		out = append(out, w.Say("pi.search.missing", "name", p.name, "lost", w.Say(p.lost), "how", w.Say(how)), chat.Command+command)
 	}
 	if out == nil {
 		return ""
 	}
-	return strings.Join(append(out, "Después abrí nxy shell en una terminal nueva."), "\n")
+	return strings.Join(append(out, w.Say("pi.search.reopen")), "\n")
 }
 
 // missingPrograms warns of the programs the extension did not find, of those
@@ -135,7 +136,7 @@ func (s *Session) missingPrograms(status string) {
 		return
 	}
 	missing = slices.DeleteFunc(missing, func(name string) bool { _, ok := programs[name]; return !ok })
-	if text := searchNotice(runtime.GOOS, packageManager(), s.opts.Told.news(missing)); text != "" {
+	if text := searchNotice(s.opts.Words, runtime.GOOS, packageManager(), s.opts.Told.news(missing)); text != "" {
 		s.emit(chat.Event{Type: chat.Notice, Level: "warning", Text: text})
 	}
 }

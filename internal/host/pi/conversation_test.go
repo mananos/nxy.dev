@@ -12,6 +12,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/store/sessions"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // disk is the real store behind the interface of the conversation.
@@ -46,7 +47,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{
 		t:     t,
-		store: sessions.New(t.TempDir()),
+		store: sessions.New(t.TempDir(), words.New("es")),
 		dir:   t.TempDir(),
 		log:   filepath.Join(t.TempDir(), "fake.jsonl"),
 		file:  filepath.Join(t.TempDir(), "pi.jsonl"),

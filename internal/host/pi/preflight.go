@@ -3,24 +3,27 @@ package pi
 import (
 	"errors"
 	"fmt"
+
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // ErrNoProvider is why Preflight fails when Pi has no model to talk to.
-var ErrNoProvider = errors.New("no hay ningún proveedor configurado")
+var ErrNoProvider = words.NewFault("pi.no_provider")
 
-// fixes says, for each thing that can be missing, what it is and what to run.
+// fixes says, for each thing that can be missing, the key of what it is and
+// what to run.
 var fixes = []struct {
-	err  error
-	text string
+	err error
+	key string
 }{
-	{ErrNoNode, "Node es el programa con el que corre Pi. Instalalo desde https://nodejs.org (en Windows: winget install OpenJS.NodeJS.LTS) y comprobalo con: node --version"},
-	{ErrOldNode, "Node es el programa con el que corre Pi. Actualizalo desde https://nodejs.org (en Windows: winget upgrade OpenJS.NodeJS.LTS) y comprobalo con: node --version"},
-	{ErrNoPi, "Pi es el motor con el que nxy habla con tu proveedor. Instalalo con: npm i -g @earendil-works/pi-coding-agent"},
-	{ErrOldPi, "Actualizalo con: npm i -g @earendil-works/pi-coding-agent@latest"},
-	{ErrNoProvider, "Un proveedor es el servicio de modelos que vas a usar. Configurá uno con: pi auth login <proveedor>, o poné su clave en el entorno. nxy no guarda claves."},
-	{ErrNoPermissions, "Sin los permisos no se manda nada. Actualizá Pi con: npm i -g @earendil-works/pi-coding-agent@latest, y comprobá que se pueda escribir en la carpeta de nxy."},
-	{ErrNoReply, "Probá de nuevo; si sigue sin contestar, salí con /exit y volvé con: nxy shell --continue"},
-	{ErrNoSession, "Esa charla no se puede retomar: abrí una nueva con nxy shell, o elegí otra con nxy shell --resume"},
+	{ErrNoNode, "pi.fix.no_node"},
+	{ErrOldNode, "pi.fix.old_node"},
+	{ErrNoPi, "pi.fix.no_pi"},
+	{ErrOldPi, "pi.fix.old_pi"},
+	{ErrNoProvider, "pi.fix.no_provider"},
+	{ErrNoPermissions, "pi.fix.no_permissions"},
+	{ErrNoReply, "pi.fix.no_reply"},
+	{ErrNoSession, "pi.fix.no_session"},
 }
 
 // explain adds to an error how what is missing is solved. errors.Is still
@@ -28,7 +31,7 @@ var fixes = []struct {
 func explain(err error) error {
 	for _, f := range fixes {
 		if errors.Is(err, f.err) {
-			return fmt.Errorf("%w\n%s", err, f.text)
+			return fmt.Errorf("%w\n%w", err, words.NewFault(f.key))
 		}
 	}
 	return err

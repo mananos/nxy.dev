@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -173,6 +174,46 @@ func TestInvalidRoleValueIsWarnedInShowAndView(t *testing.T) {
 	}
 	if len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], `roles.planner.effort: valor inválido "ultra"`) {
 		t.Fatalf("view warnings = %v", cfg.Warnings)
+	}
+}
+
+func TestConfigShellLang(t *testing.T) {
+	isolate(t)
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	show := func() string {
+		_, out, _ := runCmd(t, "", "config", "show", "--cwd", repo)
+		return out
+	}
+	row := func(value, source string) string {
+		return fmt.Sprintf("\nShell\n  %-32s %-8s (%s)\n", "shell.lang", value, source)
+	}
+	if out := show(); !strings.Contains(out, row("-", "predeterminado")) {
+		t.Errorf("without the key:\n%s", out)
+	}
+	if code, out, _ := runCmd(t, "", "config", "set", "shell.lang", "en", "--cwd", repo); code != 0 {
+		t.Fatalf("set (%d): %s", code, out)
+	}
+	if out := show(); !strings.Contains(out, row("en", "usuario")) {
+		t.Errorf("user:\n%s", out)
+	}
+	if code, out, _ := runCmd(t, "", "config", "set", "shell.lang", "es", "--repo", "--cwd", repo); code != 0 {
+		t.Fatalf("set --repo (%d): %s", code, out)
+	}
+	if out := show(); !strings.Contains(out, row("es", "repo")) {
+		t.Errorf("repo:\n%s", out)
+	}
+	code, out, _ := runCmd(t, "", "config", "set", "shell.lang", "fr", "--cwd", repo)
+	if code != 1 || !strings.Contains(out, "valor inválido para shell.lang: fr") {
+		t.Errorf("fr (%d): %s", code, out)
+	}
+	if code, out, _ := runCmd(t, "", "config", "set", "shell.lang", "default", "--repo", "--cwd", repo); code != 0 {
+		t.Fatalf("default (%d): %s", code, out)
+	}
+	if out := show(); !strings.Contains(out, row("en", "usuario")) {
+		t.Errorf("after default:\n%s", out)
 	}
 }
 

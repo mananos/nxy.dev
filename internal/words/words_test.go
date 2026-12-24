@@ -149,6 +149,51 @@ func TestCatalogs(t *testing.T) {
 	}
 }
 
+// translated are phrases copied from the Spanish: what to say instead, and a text
+// that has one.
+var translated = []struct{ phrase, instead, bad string }{
+	{"«", "English quotes", "«max is not a level."},
+	{"»", "English quotes", "max» is not a level."},
+	{"with keys", `"with secrets"`, "the command names a file with keys"},
+	{"in this chat", `"for this chat"`, "yes, in this chat"},
+	{"any more", `"no longer"`, "the model is not available any more"},
+	{"go on with", `"continue" or "resume"`, "you cannot go on with it"},
+	{"i could not", `"could not", without "I"`, "I could not save the chat"},
+}
+
+// tone is every text of a catalog that sounds translated.
+func tone(texts map[string]string) []string {
+	var problems []string
+	for k, text := range texts {
+		for _, r := range translated {
+			if strings.Contains(strings.ToLower(text), r.phrase) {
+				problems = append(problems, fmt.Sprintf("%s: %q says %q, use %s", k, text, r.phrase, r.instead))
+			}
+		}
+	}
+	sort.Strings(problems)
+	return problems
+}
+
+func TestEnglishTone(t *testing.T) {
+	b, err := os.ReadFile("locales/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts, bad := flat(b)
+	if len(bad) > 0 || len(texts) == 0 {
+		t.Fatalf("en.json: %d texts, %v", len(texts), bad)
+	}
+	for _, p := range tone(texts) {
+		t.Error(p)
+	}
+	for _, r := range translated {
+		if p := tone(map[string]string{"bad": r.bad}); len(p) == 0 {
+			t.Errorf("%q passes", r.bad)
+		}
+	}
+}
+
 func TestWords(t *testing.T) {
 	t.Run("Say", func(t *testing.T) {
 		if got, want := New("es").Say("shell.unknown_command", "command", "foo"), "No conozco /foo. /help muestra los comandos."; got != want {

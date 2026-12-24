@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // ErrNoModel is why a Session takes no message when the model it was asked for
 // cannot be used: Pi would answer with another one. SetModel gets out of it.
-var ErrNoModel = errors.New("Pi no puede usar el modelo pedido")
+var ErrNoModel = words.NewFault("pi.no_model")
 
 // piModel is what is read of a model as Pi describes it.
 type piModel struct {
@@ -143,11 +144,11 @@ func (s *Session) answered(c *call, r envelope) {
 			if c.cmd.Provider != "" { // of set_model: the one that was asked for
 				model = c.cmd.Provider + "/" + c.cmd.ModelID
 			}
-			why = withLogin(why, model, s.home, runtime.GOOS)
+			why = withLogin(s.opts.Words, why, model, s.home, runtime.GOOS)
 		}
-		no := &chat.Problem{Trouble: kind, Err: fmt.Errorf("Pi no aceptó el cambio: %s", why)}
+		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.change_refused", "why", why)}
 		if c.cmd.Type == "set_model" { // it stays in the session, as a rejected message does
-			s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
+			s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: s.opts.Words.Error(no), Trouble: no.Trouble})
 		}
 		c.reply <- callResult{err: no}
 		return
@@ -223,9 +224,9 @@ func (s *Session) preparation(r envelope) {
 	case "get_commands":
 		switch {
 		case !r.Success:
-			s.unguarded(r.Error)
+			s.unguarded(errors.New(r.Error))
 		case !guarded(r.Data.Commands):
-			s.unguarded("Pi no la tiene entre sus comandos")
+			s.unguarded(words.NewFault("pi.extension.missing"))
 		default:
 			s.prepareModel()
 		}
@@ -233,9 +234,9 @@ func (s *Session) preparation(r envelope) {
 		i := slices.IndexFunc(r.Data.Models, func(m piModel) bool { return m.Provider+"/"+m.ID == s.opts.Model })
 		switch {
 		case !r.Success:
-			s.noModel(r.Error)
+			s.noModel(trouble(r.Error), errors.New(r.Error))
 		case i < 0:
-			s.noModel("no está entre los configurados")
+			s.noModel(chat.TroubleOther, words.NewFault("pi.not_configured"))
 		default:
 			m := r.Data.Models[i]
 			s.step(command{Type: "set_model", Provider: m.Provider, ModelID: m.ID})
@@ -244,7 +245,7 @@ func (s *Session) preparation(r envelope) {
 		s.prepareEffort()
 	case "set_model":
 		if !r.Success {
-			s.noModel(r.Error)
+			s.noModel(trouble(r.Error), errors.New(r.Error))
 		}
 		s.prepareEffort()
 	default: // set_thinking_level
@@ -252,10 +253,11 @@ func (s *Session) preparation(r envelope) {
 	}
 }
 
-func (s *Session) noModel(why string) {
+// noModel takes the kind of the failure, which is read only of what Pi said.
+func (s *Session) noModel(kind chat.Trouble, why error) {
 	// on two lines: a failure that says what to do gets no advice about sending a
 	// message again, and none was sent
-	s.missing = &chat.Problem{Trouble: trouble(why), Err: fmt.Errorf("%w %s: %s.\nElegí otro con /model.", ErrNoModel, s.opts.Model, why)}
+	s.missing = &chat.Problem{Trouble: kind, Err: fmt.Errorf("%w %s: %w.\n%w", ErrNoModel, s.opts.Model, why, words.NewFault("pi.choose_model"))}
 }
 
 // prepared lets go what waited for the process.
@@ -263,7 +265,7 @@ func (s *Session) prepared() {
 	s.preparing, s.late = false, nil
 	var no *chat.Problem
 	if errors.As(s.missing, &no) {
-		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: no.Error(), Trouble: no.Trouble})
+		s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: s.opts.Words.Error(no), Trouble: no.Trouble})
 	}
 	for _, reply := range s.awaiting {
 		reply <- s.missing
@@ -308,7 +310,7 @@ func (s *Session) unready() {
 	}
 	s.destroy()
 	s.drop(chat.Event{Type: chat.TurnEnded, Result: chat.Failed},
-		&chat.Problem{Trouble: chat.TroubleCut, Err: explain(fmt.Errorf("%w: no terminó de arrancar", ErrNoReply))})
+		&chat.Problem{Trouble: chat.TroubleCut, Err: explain(fmt.Errorf("%w: %w", ErrNoReply, words.NewFault("pi.not_started")))})
 }
 
 // context reports what get_session_stats says of the context.

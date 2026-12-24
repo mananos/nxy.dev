@@ -17,23 +17,43 @@ import (
 )
 
 // shellPackages take every text the person reads from internal/words.
-var shellPackages = []string{"internal/shell/render"}
+var shellPackages = []string{"internal/shell/render", "internal/app/shell", "internal/app/conversation",
+	"internal/session", "internal/store/sessions"}
 
 // notTexts are the literals with letters that nobody reads as a text, each with
 // why it is here. One that is no longer in the code is to be removed.
 var notTexts = map[string]string{
-	"bash":      "name of a tool",
-	"command":   "field of the input of a tool",
-	"path":      "field of the input of a tool",
-	"file_path": "field of the input of a tool",
-	"pattern":   "field of the input of a tool",
-	"warning":   "level of a notice",
-	"error":     "level of a notice",
-	"note":      "level of a notice",
-	"]PX^_":     "bytes after ESC that start a string to the terminal",
-	"k":         "unit of tokens, the same in every language",
-	"M":         "unit of tokens, the same in every language",
-	"m":         "end of an order to the terminal that changes the style",
+	"bash":          "name of a tool",
+	"command":       "field of the input of a tool",
+	"path":          "field of the input of a tool",
+	"file_path":     "field of the input of a tool",
+	"pattern":       "field of the input of a tool",
+	"warning":       "level of a notice",
+	"error":         "level of a notice",
+	"note":          "level of a notice",
+	"]PX^_":         "bytes after ESC that start a string to the terminal",
+	"k":             "unit of tokens, the same in every language",
+	"M":             "unit of tokens, the same in every language",
+	"model":         "name of a command",
+	"effort":        "name of a command",
+	"help":          "name of a command",
+	"sessions":      "name of a command",
+	"rename":        "name of a command",
+	"exit":          "name of a command",
+	".jsonl":        "end of the name of a file",
+	".lock":         "end of the name of a file",
+	".summary.json": "end of the name of a file",
+	"windows":       "name of a system",
+	"proyecto":      "name of a folder on disk, part of the path",
+	"CON":           "file name Windows keeps for a device",
+	"PRN":           "file name Windows keeps for a device",
+	"AUX":           "file name Windows keeps for a device",
+	"NUL":           "file name Windows keeps for a device",
+	"COM":           "file name Windows keeps for a device",
+	"LPT":           "file name Windows keeps for a device",
+
+	`^/[\p{L}\p{N}_.:-]+$`: "pattern of a command",
+	"m":                    "end of an order to the terminal that changes the style",
 
 	`^#{1,6}\s+(.*)$`:           "pattern of markdown",
 	`^(\s*)[-*+]\s+(.*)$`:       "pattern of markdown",
@@ -101,6 +121,7 @@ func textProblems(src string, catalogs []map[string]string, used map[string]bool
 		return s, err == nil
 	}
 	checked := map[ast.Expr]bool{} // keys and names of data of a call
+	caused := map[ast.Expr]bool{}  // faults that are given their cause
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.ImportSpec:
@@ -109,6 +130,9 @@ func textProblems(src string, catalogs []map[string]string, used map[string]bool
 			return n.Tag == nil
 		case *ast.CallExpr:
 			sel, ok := n.Fun.(*ast.SelectorExpr)
+			if ok && sel.Sel.Name == "Because" {
+				caused[sel.X] = true // seen before the fault inside it
+			}
 			if !ok || sel.Sel.Name != "Say" && sel.Sel.Name != "NewFault" || len(n.Args) == 0 {
 				return true
 			}
@@ -126,6 +150,9 @@ func textProblems(src string, catalogs []map[string]string, used map[string]bool
 				return true
 			}
 			var given []string
+			if caused[n] {
+				given = append(given, "cause")
+			}
 			for i := 1; i < len(n.Args); i += 2 {
 				name, ok := literal(n.Args[i])
 				if !ok || i+1 == len(n.Args) {
@@ -199,26 +226,28 @@ func TestShellTexts(t *testing.T) {
 	}
 
 	fake := []map[string]string{
-		{"a": "hola {name}", "b": "chau", "n.one": "uno", "n.many": "{n}"},
-		{"a": "hi {name}", "b": "bye", "n.one": "one", "n.many": "{n}"},
+		{"a": "hola {name}", "b": "chau", "c.c": "por {cause}", "n.one": "uno", "n.many": "{n}"},
+		{"a": "hi {name}", "b": "bye", "c.c": "of {cause}", "n.one": "one", "n.many": "{n}"},
 	}
 	file := func(body string) string { return "package p\nfunc f() {\n" + body + "\n}" }
-	good := `w.Say("a", "name", x); w.Say("b"); w.Say("n", "n", 2); _ = "b"; w.Say(k); _ = "\x1b[%dA · %d%%"`
+	good := `w.Say("a", "name", x); w.Say("b"); w.Say("n", "n", 2); words.NewFault("c.c").Because(err); _ = "b"; w.Say(k); _ = "\x1b[%dA · %d%%"`
 	if p := textProblems(file(good), fake, map[string]bool{}); len(p) > 0 {
 		t.Errorf("good code: %v", p)
 	}
 	for name, bad := range map[string]string{
-		"a loose text":      `_ = "Trabajando…"`,
-		"one letter":        `_ = " y "`,
-		"a text in a map":   `_ = map[int]string{1: "Frenado."}`,
-		"no such key":       `w.Say("c")`,
-		"missing datum":     `w.Say("a")`,
-		"other datum":       `w.Say("a", "nombre", x)`,
-		"extra datum":       `w.Say("b", "name", x)`,
-		"plural without n":  `w.Say("n")`,
-		"name without data": `w.Say("a", "name")`,
-		"key without data":  `_ = "a"`,
-		"data for any key":  `w.Say(k, "name", x)`,
+		"a loose text":            `_ = "Trabajando…"`,
+		"one letter":              `_ = " y "`,
+		"a text in a map":         `_ = map[int]string{1: "Frenado."}`,
+		"no such key":             `w.Say("c")`,
+		"missing datum":           `w.Say("a")`,
+		"other datum":             `w.Say("a", "nombre", x)`,
+		"extra datum":             `w.Say("b", "name", x)`,
+		"plural without n":        `w.Say("n")`,
+		"name without data":       `w.Say("a", "name")`,
+		"key without data":        `_ = "a"`,
+		"data for any key":        `w.Say(k, "name", x)`,
+		"fault without its cause": `words.NewFault("c.c")`,
+		"a cause it does not say": `words.NewFault("b").Because(err)`,
 	} {
 		if p := textProblems(file(bad), fake, map[string]bool{}); len(p) == 0 {
 			t.Errorf("%s: passes", name)

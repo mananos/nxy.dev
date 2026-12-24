@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 const (
@@ -31,6 +32,9 @@ func (blocked) Read([]byte) (int, error) {
 	return 0, errors.New("nunca")
 }
 
+// es is the language the tests ask for.
+var es = words.New("es")
+
 // client drives a Session over the fake Pi the way a screen would.
 type client struct {
 	t      *testing.T
@@ -44,6 +48,9 @@ func open(t *testing.T, o Options) *client {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "fake.jsonl")
 	o.Dir = t.TempDir()
+	if o.Words == nil {
+		o.Words = es
+	}
 	o.Env = append(o.Env, fakeVar+"=1", fakeLogVar+"="+log)
 	o.argv = []string{os.Args[0]}
 	s, err := Open(o)
@@ -211,7 +218,7 @@ func TestSession(t *testing.T) {
 		if s != nil {
 			_ = s.Close()
 		}
-		if !errors.Is(err, ErrNoSession) || !strings.Contains(err.Error(), file) {
+		if !errors.Is(err, ErrNoSession) || !strings.Contains(es.Error(err), file) {
 			t.Fatalf("err = %v", err)
 		}
 		if got := (&client{t: t, log: log}).launches(); got != nil {
@@ -278,7 +285,7 @@ func TestSession(t *testing.T) {
 	t.Run("a rejected prompt is an error", func(t *testing.T) {
 		c := open(t, Options{})
 		err := c.s.Send("rechazado")
-		if err == nil || !strings.Contains(err.Error(), "no hay modelo") {
+		if err == nil || !strings.Contains(es.Error(err), "no hay modelo") {
 			t.Fatalf("err = %v", err)
 		}
 		var p *chat.Problem
@@ -317,7 +324,7 @@ func TestSession(t *testing.T) {
 	t.Run("a crash without a turn is the error of the message", func(t *testing.T) {
 		c := open(t, Options{})
 		err := c.s.Send("morite")
-		if err == nil || !strings.Contains(err.Error(), "sin credenciales") {
+		if err == nil || !strings.Contains(es.Error(err), "sin credenciales") {
 			t.Fatalf("err = %v", err)
 		}
 		c.send("hola")

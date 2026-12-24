@@ -10,8 +10,6 @@ import (
 // leaveWithin is how long a first Ctrl+C counts.
 const leaveWithin = 3 * time.Second
 
-const leaveHint = "Ctrl+C otra vez para salir"
-
 // press applies keys and reports whether the person leaves.
 func (s *shell) press(keys []input.Key) bool {
 	for _, k := range keys {
