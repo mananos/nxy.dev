@@ -69,9 +69,6 @@ func LoginProgram(provider string, way chat.LoginWay) (platform.TreeSpec, error)
 	}
 	spec.Argv = append([]string{path}, p.signIn...)
 	spec.Env = append(spec.Env, programEnv(p, home)...)
-	for name, value := range p.wayEnv[way] {
-		spec.Env = append(spec.Env, name+"="+value)
-	}
 	return spec, nil
 }
 

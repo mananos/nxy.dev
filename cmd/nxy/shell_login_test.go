@@ -187,7 +187,7 @@ func TestShellLoginFlow(t *testing.T) {
 		w.onePi()
 	})
 
-	t.Run("claude without the browser", func(t *testing.T) {
+	t.Run("claude has one way, which is not asked", func(t *testing.T) {
 		w := newShellWorld(t)
 		t.Setenv(fakeBridgeVar, "1")
 		w.openBridge()
@@ -195,8 +195,6 @@ func TestShellLoginFlow(t *testing.T) {
 		w.choose("Claude (claude-bridge)", "\x1b")
 		time.Sleep(500 * time.Millisecond)
 		w.send("/login claude-bridge\r")
-		w.expect("Cómo entrar a Claude")
-		w.choose("sin abrir el navegador", down, "\r")
 		w.expect("al programa de Claude.")
 		w.expect("clave para claude-in")
 		w.send(secretKey + "\r")
@@ -207,7 +205,10 @@ func TestShellLoginFlow(t *testing.T) {
 		w.onePi()
 
 		logins := w.signIns("claude")
-		if len(logins) != 1 || !slices.Equal(logins[0].Args, []string{"auth", "login"}) || logins[0].Browser != "true" {
+		if strings.Contains(w.s.Output(), "Cómo entrar a Claude") {
+			t.Fatalf("it asked how:\n%s", w.s.Output())
+		}
+		if len(logins) != 1 || !slices.Equal(logins[0].Args, []string{"auth", "login"}) {
 			t.Fatalf("logins: %+v", logins)
 		}
 		sameFolder(t, logins[0].Dir, w.home)
@@ -271,7 +272,6 @@ func TestShellLoginFlow(t *testing.T) {
 		t.Setenv("PATH", bin)
 		w.openBridge()
 		w.send("/login claude-bridge\r")
-		w.choose("sin abrir el navegador", "\r")
 		w.expect("no encontré claude")
 		w.send("sigo\r")
 		w.expect("eco:sigo")
@@ -348,16 +348,35 @@ func TestShellNoProvider(t *testing.T) {
 		talk(w)
 	})
 
+	t.Run("resuming without models, the sessions and then the models", func(t *testing.T) {
+		w := newShellWorld(t)
+		mustWrite(t, os.Getenv("NXY_PI")+".jsonl", "") // the file the fake says it goes on by
+		w.open()
+		w.send("antes\r")
+		w.expect("eco:antes")
+		w.quit()
+
+		t.Setenv(fakeNoModelsVar, "1")
+		w.start("--resume")
+		w.choose("Nuevo (nuevo)", "nuevo", "\r")
+		withKey(w)
+		w.expect("Entraste a Nuevo.")
+		w.choose("Elegí la charla", "\x1b")
+		w.choose("tres (Tres)", "\r")
+		w.send("hola\r")
+		w.expect("eco:hola")
+		w.quit()
+	})
+
 	t.Run("the bridge signed out, also going on with a chat", func(t *testing.T) {
 		w := newShellWorld(t)
 		t.Setenv(fakeBridgeVar, fakeBridgeOnly)
 		mustWrite(t, os.Getenv("NXY_PI")+".jsonl", "") // the file the fake says it goes on by
-		// the list starts on the provider of the model, and Enter asks how
+		// the list starts on the provider of the model, and Enter goes to its
+		// program
 		const claude = "→ Claude (claude-bridge)"
 		w.start()
-		w.choose(claude, "\r")
-		w.expect("Cómo entrar a Claude")
-		w.choose("sin abrir el navegador", "\x1b")
+		w.choose(claude, "\x1b")
 		time.Sleep(500 * time.Millisecond)
 		w.send("hola\r")
 		w.expect("eco:hola")
@@ -366,8 +385,6 @@ func TestShellNoProvider(t *testing.T) {
 		w.start("--continue")
 		w.expect("eco:hola")
 		w.choose(claude, "\r")
-		w.expect("Cómo entrar a Claude")
-		w.choose("sin abrir el navegador", "\r")
 		w.expect("clave para claude-in")
 		w.send(secretKey + "\r")
 		w.expect("Entraste a Claude.")

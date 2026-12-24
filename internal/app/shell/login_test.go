@@ -386,6 +386,39 @@ func TestShellNoProvider(t *testing.T) {
 		s.expect("charla guardada")
 	})
 
+	// closedSessions signs in with the list of sessions to follow and closes it,
+	// the chat left with model
+	closedSessions := func(t *testing.T, model string) *signing {
+		s := startSigning(t, "es", succeeds, func(c *Config) {
+			c.NoProvider, c.Pick = true, true
+			c.Sessions = newShelf(entry("a", "charla guardada"))
+			c.Chat.(*signer).model = model
+		})
+		s.expect(title)
+		s.esc()
+		s.expect(closed)
+		s.type_("/login solo\r")
+		s.entered("solo key")
+		s.expect("charla guardada")
+		s.esc()
+		return s
+	}
+
+	t.Run("closing the sessions opens the models without a usable one", func(t *testing.T) {
+		s := closedSessions(t, "")
+		s.expect("Elegí el modelo: solo/")
+		s.expect("nuevo-de-solo")
+	})
+
+	t.Run("closing the sessions does not open the models with a usable one", func(t *testing.T) {
+		s := closedSessions(t, "puesto/usado")
+		s.type_("sigue\r")
+		s.gets("sigue")
+		if strings.Contains(s.screen.text(), "Elegí el modelo") {
+			t.Fatalf("the models open with a usable one:\n%s", s.screen.text())
+		}
+	})
+
 	t.Run("what is written while such a chat opens goes back to the box", func(t *testing.T) {
 		store := newShelf(entry("a", "charla guardada"))
 		s := startSigning(t, "es", succeeds, func(c *Config) { c.Sessions, c.ID = store, "b" })

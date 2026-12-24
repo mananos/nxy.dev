@@ -52,7 +52,6 @@ func TestLoginProgram(t *testing.T) {
 		{"anthropic", chat.LoginNoBrowser, []string{node, cli, "auth", "login", "anthropic", "--no-browser"}, []string{safe}},
 		{"anthropic", chat.LoginKey, []string{node, cli, "auth", "login", "anthropic", "--api-key"}, []string{safe}},
 		{"claude-bridge", chat.LoginBrowser, []string{claude, "auth", "login"}, []string{own, safe}},
-		{"claude-bridge", chat.LoginNoBrowser, []string{claude, "auth", "login"}, []string{"BROWSER=true", own, safe}},
 	} {
 		got, err := LoginProgram(c.provider, c.way)
 		if err != nil {
@@ -66,16 +65,20 @@ func TestLoginProgram(t *testing.T) {
 	}
 
 	t.Run("an id that would be an option, or a way it does not have", func(t *testing.T) {
-		for provider, way := range map[string]chat.LoginWay{
-			"-x":            chat.LoginBrowser,
-			"--api-key":     chat.LoginKey,
-			"":              chat.LoginBrowser,
-			"claude-bridge": chat.LoginKey,
-			"anthropic":     "otra",
+		for _, c := range []struct {
+			provider string
+			way      chat.LoginWay
+		}{
+			{"-x", chat.LoginBrowser},
+			{"--api-key", chat.LoginKey},
+			{"", chat.LoginBrowser},
+			{"claude-bridge", chat.LoginKey},
+			{"claude-bridge", chat.LoginNoBrowser},
+			{"anthropic", "otra"},
 		} {
-			got, err := LoginProgram(provider, way)
+			got, err := LoginProgram(c.provider, c.way)
 			if err == nil || got.Argv != nil {
-				t.Errorf("%q %q: %+v, %v", provider, way, got, err)
+				t.Errorf("%q %q: %+v, %v", c.provider, c.way, got, err)
 			}
 		}
 	})
@@ -217,7 +220,7 @@ func TestLoginProviders(t *testing.T) {
 		want := []chat.Provider{
 			{ID: "anthropic", Name: "Anthropic", Ready: true, Ways: append(slices.Clone(account), chat.LoginKey)},
 			{ID: "nuevo", Name: "Nuevo", Ways: key},
-			{ID: "claude-bridge", Name: "Claude", Ready: true, Ways: account},
+			{ID: "claude-bridge", Name: "Claude", Ready: true, Ways: []chat.LoginWay{chat.LoginBrowser}},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("providers = %+v", got)
