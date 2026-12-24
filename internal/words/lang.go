@@ -13,13 +13,3 @@ func Match(tag string) string {
 	}
 	return "en"
 }
-
-// Pick is the language of the first request that is not empty.
-func Pick(asked ...string) string {
-	for _, tag := range asked {
-		if tag != "" {
-			return Match(tag)
-		}
-	}
-	return Match("")
-}

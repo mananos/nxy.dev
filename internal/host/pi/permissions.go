@@ -120,8 +120,6 @@ type verdict struct {
 	Allow bool `json:"allow"`
 	// Reason is the whole of what the model gets of a no.
 	Reason string `json:"reason,omitempty"`
-	// Blocked: it is nxy that says no, not the person.
-	Blocked bool `json:"blocked,omitempty"`
 }
 
 // permission blocks the files with keys, answers what is free or the person
@@ -141,7 +139,7 @@ func (s *Session) permission(r uiRequest) {
 					s.blocked = map[string]bool{}
 				}
 				s.blocked[p.ID] = true
-				s.decide(r.ID, verdict{Reason: why, Blocked: true})
+				s.decide(r.ID, verdict{Reason: why})
 				return
 			}
 		} else {

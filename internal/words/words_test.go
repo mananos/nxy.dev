@@ -290,21 +290,4 @@ func TestWords(t *testing.T) {
 			}
 		}
 	})
-
-	t.Run("Pick", func(t *testing.T) {
-		cases := []struct {
-			asked []string
-			want  string
-		}{
-			{nil, "en"},
-			{[]string{"", ""}, "en"},
-			{[]string{"", "es-ES", "en"}, "es"},
-			{[]string{"fr", "es"}, "en"},
-		}
-		for _, c := range cases {
-			if got := Pick(c.asked...); got != c.want {
-				t.Errorf("Pick(%q) = %q, want %q", c.asked, got, c.want)
-			}
-		}
-	})
 }

@@ -18,5 +18,5 @@ func shellLang(asked, dir string, system func() string) string {
 	if asked == "" {
 		asked = system()
 	}
-	return words.Pick(asked)
+	return words.Match(asked)
 }
