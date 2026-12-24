@@ -27,6 +27,9 @@ func (s *shell) press(keys []input.Key) bool {
 		if k.Kind == input.Esc {
 			if s.menuView() != nil {
 				s.menu = nil // closing a list does not stop the turn
+				if s.noProvider {
+					s.hint = s.Words.Say("shell.login.offer_closed")
+				}
 				continue
 			}
 			s.stop()

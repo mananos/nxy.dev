@@ -28,9 +28,12 @@ type Config struct {
 	Choose  bool         // the list of models opens at the start
 	// Asked is the model that was asked for and cannot be used, if Choose;
 	// empty leaves the one of the conversation.
-	Asked   string
-	Resumed bool // the conversation is a saved one: only its last part is shown
-	Pick    bool // the list of sessions opens at the start
+	Asked string
+	// NoProvider: there is no provider ready, so the list to sign in to one
+	// opens at the start, before the other lists.
+	NoProvider bool
+	Resumed    bool // the conversation is a saved one: only its last part is shown
+	Pick       bool // the list of sessions opens at the start
 	// Sessions are the saved ones; nil if there is no way to change. ID is the
 	// one going on.
 	Sessions Sessions
@@ -97,6 +100,9 @@ type shell struct {
 	rejected string // the message refused for lack of a login, until one is made
 	unusable bool   // the model of the conversation cannot be used
 	fatal    error  // the terminal was not taken back: the shell ends
+
+	noProvider bool // there is no provider ready, until a login
+	pick       bool // the list of sessions opens after that login
 }
 
 // Run shows the conversation and takes what is typed until the person leaves,
@@ -123,6 +129,11 @@ func Run(ctx context.Context, c Config) error {
 	s.nextQuestion()
 	s.unusable = c.Choose
 	switch {
+	case c.NoProvider:
+		if c.Resumed {
+			s.resumed(false, "")
+		}
+		s.offerLogin(c.Pick)
 	case c.Resumed:
 		s.resumed(c.Choose, c.Asked)
 	case c.Pick:

@@ -154,7 +154,7 @@ func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
 		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said,
 	}
 	config := shell.Config{Words: said, NoAsk: f.noAsk, Sessions: held}
-	var missing string // the model asked for, if it cannot be used
+	var lack lacking
 	if f.last {
 		entries, err := held.List()
 		if err != nil {
@@ -166,7 +166,7 @@ func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
 	}
 	if f.id != "" {
 		config.Resumed = true
-		missing, err = held.resume(f.id, f.model, f.effort)
+		lack, err = held.resume(f.id, f.model, f.effort)
 		if errors.Is(err, os.ErrNotExist) {
 			err = words.NewFault("shell.open.no_chat", "id", f.id)
 		}
@@ -174,15 +174,16 @@ func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
 		config.Pick = true
 		held.model, held.effort = f.model, f.effort // of the one chosen
 		// and of the new one, if none is
-		missing, err = held.start(f.model, f.effort)
+		lack, err = held.start(f.model, f.effort)
 	} else {
-		missing, err = held.start(f.model, f.effort)
+		lack, err = held.start(f.model, f.effort)
 	}
 	if err != nil {
 		return err
 	}
 	config.Chat, config.ID = held.live, held.id
-	config.Choose, config.Asked = missing != "", missing
+	config.Choose, config.Asked = lack.model != "", lack.model
+	config.NoProvider = lack.provider
 	// the terminal is restored when it returns
 	ran := showShell(out, config)
 	id, closed := held.end()
@@ -231,36 +232,41 @@ type shellSessions struct {
 }
 
 // config is what the session id is started or resumed with.
-func (s *shellSessions) config(id, model, effort string, missing *string) conversation.Config {
+func (s *shellSessions) config(id, model, effort string, lack *lacking) conversation.Config {
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, s.told, s.words, missing),
+		Launch: launchPi(s.noAsk, s.told, s.words, lack),
 		Model:  model,
 		Effort: effort,
 	}
 }
 
-// start goes on with a new conversation. missing is the model asked for, if it
-// cannot be used.
-func (s *shellSessions) start(model, effort string) (missing string, err error) {
+// lacking is what a conversation lacks to be talked to.
+type lacking struct {
+	model    string // the one asked for, if it cannot be used
+	provider bool   // there is none ready
+}
+
+// start goes on with a new conversation, and says what it lacks.
+func (s *shellSessions) start(model, effort string) (lack lacking, err error) {
 	id := sessionID()
-	live, err := conversation.Start(s.config(id, model, effort, &missing))
+	live, err := conversation.Start(s.config(id, model, effort, &lack))
 	if err != nil {
-		return "", err
+		return lacking{}, err
 	}
 	s.live, s.id, s.fresh = live, id, true
-	return missing, nil
+	return lack, nil
 }
 
 // resume goes on with a saved one, like start.
-func (s *shellSessions) resume(id, model, effort string) (missing string, err error) {
-	live, err := conversation.Resume(s.config(id, model, effort, &missing))
+func (s *shellSessions) resume(id, model, effort string) (lack lacking, err error) {
+	live, err := conversation.Resume(s.config(id, model, effort, &lack))
 	if err != nil {
-		return "", err
+		return lacking{}, err
 	}
 	s.live, s.id, s.fresh = live, id, false
-	return missing, nil
+	return lack, nil
 }
 
 func (s *shellSessions) List() ([]session.Entry, error) { return s.store.List(s.dir) }
@@ -273,13 +279,13 @@ func (s *shellSessions) Switch(id string) (shell.Opened, error) {
 		return shell.Opened{}, words.NewFault("shell.open.closed") // nobody waits for it
 	}
 	left, leftID, fresh := s.live, s.id, s.fresh
-	missing, err := s.resume(id, s.model, s.effort)
+	lack, err := s.resume(id, s.model, s.effort)
 	if err != nil {
 		return shell.Opened{}, err
 	}
 	s.model, s.effort = "", ""
 	_, warning := s.close(left, leftID, fresh)
-	return shell.Opened{ID: id, Chat: s.live, Missing: missing != "", Asked: missing, Warning: warning}, nil
+	return shell.Opened{ID: id, Chat: s.live, Missing: lack.model != "", Asked: lack.model, NoProvider: lack.provider, Warning: warning}, nil
 }
 
 // close ends a conversation and reports whether it is kept: one started here is
@@ -308,8 +314,9 @@ func (s *shellSessions) end() (string, error) {
 
 // launchPi starts Pi and sees that it can be talked to: with its permissions and
 // with some provider. A model that cannot be used leaves it open, without taking
-// messages, and is named in missing.
-func launchPi(noAsk bool, told *pi.Told, said *words.Words, missing *string) conversation.Launch {
+// messages, and so does the lack of a provider, to sign in to one: both are said
+// in lack.
+func launchPi(noAsk bool, told *pi.Told, said *words.Words, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
 		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices})
 		if err != nil {
@@ -317,10 +324,12 @@ func launchPi(noAsk bool, told *pi.Told, said *words.Words, missing *string) con
 		}
 		err = s.Ready()
 		if errors.Is(err, pi.ErrNoModel) {
-			*missing, err = o.Model, nil
+			lack.model, err = o.Model, nil
 		}
 		if err == nil {
-			err = s.Preflight()
+			if err = s.Preflight(); errors.Is(err, pi.ErrNoProvider) {
+				lack.provider, err = true, nil
+			}
 		}
 		if err != nil {
 			return nil, errors.Join(err, s.Close())

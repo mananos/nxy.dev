@@ -163,8 +163,8 @@ func TestPiLanguages(t *testing.T) {
 				_, err := Open(Options{Dir: t.TempDir(), Session: "no-esta.jsonl", Words: w})
 				return err, nil
 			}},
-		{name: "no provider", want: ErrNoProvider, es: []string{"no hay ningún proveedor", "pi auth login <proveedor>"},
-			en: []string{"no provider is configured", "pi auth login <provider>"},
+		{name: "no provider", want: ErrNoProvider, es: []string{"no hay ningún proveedor", "/login"},
+			en: []string{"no provider is configured", "/login"},
 			run: func(t *testing.T, w *words.Words) (error, []string) {
 				c := open(t, Options{Words: w, Env: []string{fakeModeVar + "=sin modelos"}})
 				return c.s.Preflight(), nil

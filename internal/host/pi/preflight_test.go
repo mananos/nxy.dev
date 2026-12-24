@@ -99,7 +99,7 @@ func TestPreflight(t *testing.T) {
 
 	t.Run("no provider", func(t *testing.T) {
 		c := open(t, Options{Env: []string{fakeModeVar + "=sin modelos"}})
-		says(t, c.s.Preflight(), ErrNoProvider, "pi auth login <proveedor>")
+		says(t, c.s.Preflight(), ErrNoProvider, "/login")
 	})
 
 	t.Run("with a provider", func(t *testing.T) {

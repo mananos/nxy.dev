@@ -64,6 +64,14 @@ func (s *shell) login(arg string) {
 	})
 }
 
+// offerLogin opens the list to sign in, because there is no provider ready.
+// With pick, the list of sessions follows the login.
+func (s *shell) offerLogin(pick bool) {
+	s.noProvider, s.pick = true, pick
+	s.hint = s.Words.Say("shell.login.offer")
+	s.login("")
+}
+
 // ways asks how to sign in to p, if there is more than one way.
 func (s *shell) ways(p chat.Provider) {
 	if len(p.Ways) == 1 {
@@ -165,12 +173,19 @@ func (s *shell) check(id, name string, ended Entered) {
 }
 
 // signedIn gives back what the lack of a login had rejected, and opens the
-// models of the provider if the conversation has none it can use.
+// models of the provider if the conversation has none it can use; or the list of
+// sessions, if it was to open at the start.
 func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
+	pick := s.pick
+	s.noProvider, s.pick = false, false
 	if s.rejected != "" && !strings.Contains(s.box.Text(), s.rejected) {
 		s.box.Restore([]string{s.rejected})
 	}
 	s.rejected = ""
+	if pick && s.ask == nil {
+		s.sessions("")
+		return
+	}
 	usable := !s.unusable && slices.ContainsFunc(models, func(m chat.ModelInfo) bool {
 		return m.Provider+"/"+m.ID == s.chat.Model
 	})

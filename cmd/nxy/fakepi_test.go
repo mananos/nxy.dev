@@ -24,8 +24,12 @@ const (
 	fakePiLockVar = "NXY_SHELL_TEST_LOCK"
 	// fakeMissingVar set makes the fake say that rg and fd are not there.
 	fakeMissingVar = "NXY_SHELL_TEST_MISSING"
-	// fakeBridgeVar set makes the fake use a model of the bridge.
-	fakeBridgeVar = "NXY_SHELL_TEST_BRIDGE"
+	// fakeBridgeVar set makes the fake use a model of the bridge; with
+	// fakeBridgeOnly, it has no other.
+	fakeBridgeVar  = "NXY_SHELL_TEST_BRIDGE"
+	fakeBridgeOnly = "only"
+	// fakeNoModelsVar set makes the fake have no models until signed in.
+	fakeNoModelsVar = "NXY_SHELL_TEST_NO_MODELS"
 	// fakeStoreVar is the folder of the fake programs: who ran them, what they
 	// saved when signing in and, in fakeModeFile, how the next login goes.
 	fakeStoreVar  = "NXY_SHELL_TEST_STORE"
@@ -232,7 +236,16 @@ func fakeShellPi() {
 	if os.Getenv(fakeBridgeVar) != "" {
 		models[0]["provider"] = "claude-bridge"
 	}
-	model := models[0]
+	if os.Getenv(fakeBridgeVar) == fakeBridgeOnly {
+		models = models[:1]
+	}
+	var model map[string]any
+	if os.Getenv(fakeNoModelsVar) != "" {
+		models = []map[string]any{}
+	} else {
+		model = models[0]
+	}
+	added := false // the model of "nuevo"
 	level := "off"
 	queued := []string{}
 	running := false
@@ -314,12 +327,13 @@ func fakeShellPi() {
 			// the one named
 			if id, ok := strings.CutPrefix(c.Message, "/nxy-proveedores"); ok {
 				id = strings.TrimSpace(id)
-				if id == "nuevo" && fakeSaved("key-nuevo") && len(models) == 2 {
+				if id == "nuevo" && fakeSaved("key-nuevo") && !added {
+					added = true
 					models = append(models, map[string]any{"provider": "nuevo", "id": "tres", "name": "Tres", "contextWindow": 1000})
 				}
 				list := []map[string]any{
-					{"id": "falso", "name": "Falso", "ready": true, "key": true},
-					{"id": "nuevo", "name": "Nuevo", "ready": len(models) > 2, "account": true, "key": true},
+					{"id": "falso", "name": "Falso", "ready": os.Getenv(fakeNoModelsVar) == "", "key": true},
+					{"id": "nuevo", "name": "Nuevo", "ready": added, "account": true, "key": true},
 				}
 				if os.Getenv(fakeBridgeVar) != "" {
 					list = append(list, map[string]any{"id": "claude-bridge", "name": "Claude", "ready": true, "account": true})

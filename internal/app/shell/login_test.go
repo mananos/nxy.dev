@@ -338,3 +338,42 @@ func TestShellLogin(t *testing.T) {
 		}
 	})
 }
+
+func TestShellNoProvider(t *testing.T) {
+	const (
+		title  = "Entrar a un proveedor"
+		closed = "/login para entrar o /exit para salir"
+	)
+
+	t.Run("the list of sessions follows the login", func(t *testing.T) {
+		s := startSigning(t, "es", succeeds, func(c *Config) {
+			c.NoProvider, c.Pick = true, true
+			c.Sessions = newShelf(entry("a", "charla guardada"))
+		})
+		s.expect(title)
+		if strings.Contains(s.screen.text(), "charla guardada") {
+			t.Fatalf("the sessions are listed first:\n%s", s.screen.text())
+		}
+		s.esc()
+		s.expect(closed)
+		s.type_("/login solo\r")
+		s.entered("solo key")
+		s.expect("charla guardada")
+	})
+
+	t.Run("changing to a chat without a provider offers to sign in", func(t *testing.T) {
+		store := newShelf(entry("a", "charla guardada"))
+		s := startSigning(t, "es", succeeds, func(c *Config) { c.Sessions, c.ID = store, "b" })
+		store.open["a"] = func() (Opened, error) {
+			return Opened{ID: "a", Chat: s.engine, NoProvider: true}, nil
+		}
+		s.type_("/sessions\r")
+		s.expect("charla guardada")
+		s.type_("\r")
+		store.chose(t, "a")
+		s.expect("No hay ningún proveedor listo")
+		s.expect(title)
+		s.esc()
+		s.expect(closed)
+	})
+}

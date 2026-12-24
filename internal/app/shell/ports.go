@@ -77,5 +77,7 @@ type Opened struct {
 	Chat    Chat
 	Missing bool   // its model cannot be used: another one has to be chosen
 	Asked   string // that model; empty for the one of the conversation
-	Warning error  // of closing the one left
+	// NoProvider: there is no provider ready, one has to be signed in to.
+	NoProvider bool
+	Warning    error // of closing the one left
 }
