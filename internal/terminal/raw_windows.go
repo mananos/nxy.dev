@@ -89,6 +89,11 @@ func restore(in, out *os.File, before state) error {
 	)
 }
 
+// drop discards what was typed and not read yet.
+func drop(in *os.File) error {
+	return windows.FlushConsoleInputBuffer(windows.Handle(in.Fd()))
+}
+
 func size(out *os.File) (int, int, error) {
 	var info windows.ConsoleScreenBufferInfo
 	if err := windows.GetConsoleScreenBufferInfo(windows.Handle(out.Fd()), &info); err != nil {

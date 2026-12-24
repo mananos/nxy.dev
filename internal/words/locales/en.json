@@ -165,5 +165,6 @@
   "shell.turn.stopped": "Stopped.",
   "shell.unknown_command": "I don't know /{command}. /help shows the commands.",
   "shell.unsaved": "The chat is no longer being saved: exit and open it again.",
+  "terminal.not_held": "nxy does not hold the terminal: it was closed or is already lent",
   "terminal.not_terminal": "a terminal is needed: neither the input nor the output can be a pipe or a file"
 }

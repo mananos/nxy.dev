@@ -165,5 +165,6 @@
   "shell.turn.stopped": "Frenado.",
   "shell.unknown_command": "No conozco /{command}. /help muestra los comandos.",
   "shell.unsaved": "La charla ya no se guarda: salí y volvé a abrirla.",
+  "terminal.not_held": "nxy no tiene la terminal: se cerró o ya está prestada",
   "terminal.not_terminal": "hace falta una terminal: ni la entrada ni la salida pueden ser una tubería o un archivo"
 }

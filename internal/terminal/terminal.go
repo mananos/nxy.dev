@@ -13,18 +13,29 @@ import (
 // ErrNotTerminal is returned by Open when input or output is not a terminal.
 var ErrNotTerminal = words.NewFault("terminal.not_terminal")
 
+// ErrNotHeld is returned by Lend once the terminal is closed or already lent.
+var ErrNotHeld = words.NewFault("terminal.not_held")
+
 // Terminal is a terminal in raw mode. Close it to leave it as it was, with a
 // defer so that it also happens on an error or a panic.
 type Terminal struct {
-	out    *os.File
-	input  chan []byte
+	in, out *os.File
+	input   chan []byte
+	shut    func() // closes input, once
+	before  state
+
+	mu     sync.Mutex // guards lease and closed
+	lease  *reading   // nil while lent or closed
+	closed bool
+
+	closeErr error
+}
+
+// reading is one stretch of reading the terminal, between two lends.
+type reading struct {
+	reader *reader
 	stop   chan struct{}
 	done   chan struct{} // closed once the reader left
-	reader *reader
-	before state
-
-	once     sync.Once
-	closeErr error
 }
 
 // The sequences that ask for pasted text to come between marks, and stop asking.
@@ -47,45 +58,73 @@ func Open(in, out *os.File) (*Terminal, error) {
 	if err != nil {
 		return nil, err
 	}
-	stop := make(chan struct{})
-	r, err := newReader(in)
-	if err != nil {
+	t := &Terminal{in: in, out: out, input: make(chan []byte), before: before}
+	t.shut = sync.OnceFunc(func() { close(t.input) })
+	if err := t.take(); err != nil {
 		return nil, err
 	}
-	if err := makeRaw(in, out, before); err != nil {
-		r.close()
-		return nil, errors.Join(err, restore(in, out, before))
-	}
-	// so that pasting several lines does not press Enter at each one
-	if _, err := out.WriteString(pasteOn); err != nil {
-		r.close()
-		return nil, errors.Join(err, restore(in, out, before))
-	}
-	t := &Terminal{out: out, input: make(chan []byte), stop: stop, done: make(chan struct{}), reader: r, before: before}
-	go t.read()
 	return t, nil
 }
 
-func (t *Terminal) read() {
-	defer close(t.done)
-	defer close(t.input)
+// take puts the terminal in raw mode and starts reading it; on failure it leaves
+// it as it was before Open.
+func (t *Terminal) take() error {
+	r, err := newReader(t.in)
+	if err != nil {
+		return err
+	}
+	if err := makeRaw(t.in, t.out, t.before); err != nil {
+		r.close()
+		return errors.Join(err, restore(t.in, t.out, t.before))
+	}
+	// so that pasting several lines does not press Enter at each one
+	if _, err := t.out.WriteString(pasteOn); err != nil {
+		r.close()
+		return errors.Join(err, restore(t.in, t.out, t.before))
+	}
+	t.lease = &reading{reader: r, stop: make(chan struct{}), done: make(chan struct{})}
+	go t.read(t.lease)
+	return nil
+}
+
+func (t *Terminal) read(l *reading) {
+	defer close(l.done)
 	for {
-		b, err := t.reader.read(t.stop)
+		b, err := l.reader.read(l.stop)
 		if len(b) > 0 {
 			select {
 			case t.input <- b:
-			case <-t.stop:
+			case <-l.stop:
 				return
 			}
 		}
 		if err != nil {
+			select {
+			case <-l.stop: // told to leave
+			default:
+				t.shut() // the terminal is gone
+			}
 			return
 		}
 	}
 }
 
+// leave stops reading, if it is, and puts the terminal as it was before Open.
+func (t *Terminal) leave() error {
+	if l := t.lease; l != nil {
+		close(l.stop)
+		l.reader.wake()
+		<-l.done
+		l.reader.close()
+		t.lease = nil
+	}
+	_, _ = t.out.WriteString(pasteOff) // fails only if the terminal is gone
+	return restore(t.in, t.out, t.before)
+}
+
 // Input gives what is typed, as UTF-8 and terminal sequences; a chunk may cut
-// either one. It closes on Close or when the terminal is gone.
+// either one. It is always the same channel, silent while the terminal is lent,
+// and closes on Close or when the terminal is gone.
 func (t *Terminal) Input() <-chan []byte { return t.input }
 
 // Size is the size of the visible window.
@@ -94,15 +133,47 @@ func (t *Terminal) Size() (cols, rows int, err error) { return size(t.out) }
 // Write writes UTF-8 text and terminal sequences.
 func (t *Terminal) Write(p []byte) (int, error) { return t.out.Write(p) }
 
+// Lend leaves the terminal as it was before Open, stops reading it and calls run,
+// which may give it to another program. Then it discards what was typed and not
+// read, and takes the terminal back. An error means run was not called, or that
+// the terminal could not be taken back: then Input is closed.
+func (t *Terminal) Lend(run func()) error {
+	t.mu.Lock()
+	if t.lease == nil {
+		t.mu.Unlock()
+		return ErrNotHeld
+	}
+	err := t.leave()
+	if err != nil {
+		err = errors.Join(err, t.take())
+		t.mu.Unlock()
+		return err
+	}
+	t.mu.Unlock()
+
+	run()
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed { // closed while lent: it stays as it was
+		return nil
+	}
+	_ = drop(t.in) // if it fails, the leftovers reach Input
+	if err := t.take(); err != nil {
+		t.shut()
+		return err
+	}
+	return nil
+}
+
 // Close stops reading and restores the terminal. Only the first call does it.
 func (t *Terminal) Close() error {
-	t.once.Do(func() {
-		close(t.stop)
-		t.reader.wake()
-		<-t.done
-		_, _ = t.out.WriteString(pasteOff) // fails only if the terminal is gone
-		t.closeErr = restore(t.reader.in, t.out, t.before)
-		t.reader.close()
-	})
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.closed {
+		t.closed = true
+		t.closeErr = t.leave()
+		t.shut()
+	}
 	return t.closeErr
 }
