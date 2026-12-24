@@ -126,6 +126,7 @@
   "shell.login.offer_closed": "Sin un proveedor no se puede conversar: /login para entrar o /exit para salir.",
   "shell.login.ready": "Listos",
   "shell.login.still_out": "{provider} sigue sin entrar. Para probar de nuevo: /login {id}",
+  "shell.login.unchecked": "El programa de {provider} terminó bien, pero no se pudo comprobar cómo quedó: {why}\nPara ver si ya está listo: /login",
   "shell.login.way.browser": "Con la cuenta, abriendo el navegador",
   "shell.login.way.key": "Con una clave",
   "shell.login.way.no_browser": "Con la cuenta, sin abrir el navegador",

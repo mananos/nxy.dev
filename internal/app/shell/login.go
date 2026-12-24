@@ -165,12 +165,12 @@ func (s *shell) check(id, name string, ended Entered) {
 			ready := slices.ContainsFunc(providers, func(p chat.Provider) bool { return p.ID == id && p.Ready })
 			switch {
 			// a Ctrl+C after the credential was saved does not undo the login
-			case ended.Interrupted && (ended.Code != 0 || !ready):
+			case ended.Interrupted && (ended.Code != 0 || err == nil && !ready):
 				s.hint = s.Words.Say("shell.login.cancelled", "provider", name, "id", id)
 			case ended.Code != 0: // a Ctrl+C read in raw mode ends like a failure
 				s.hint = s.Words.Say("shell.login.incomplete", "provider", name, "code", ended.Code, "id", id)
-			case err != nil:
-				s.loginFailed(id, name, err)
+			case err != nil: // the program ended well: the credential may be saved
+				s.hint = s.Words.Say("shell.login.unchecked", "provider", name, "why", err)
 			case !ready:
 				s.hint = s.Words.Say("shell.login.still_out", "provider", name, "id", id)
 			default:
