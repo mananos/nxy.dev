@@ -273,7 +273,7 @@ informar · gasto sin informar`
 			chat.TroubleServer:  "Mandá el mensaje de nuevo",
 			chat.TroubleCut:     "Mandá el mensaje de nuevo",
 			chat.TroubleTooLong: "empezá otra charla: salí con /exit",
-			chat.TroubleLogin:   "Entrá con tu cuenta y mandá el mensaje de nuevo",
+			chat.TroubleLogin:   "Entrá con /login y mandá el mensaje de nuevo",
 			chat.TroubleOther:   "/model",
 		} {
 			for where, c := range failed(trouble, "se rompió") {
@@ -928,8 +928,8 @@ func TestRenderLanguages(t *testing.T) {
 	}{
 		{chat.TroubleLimit, []string{"Límite de uso", "Esperá un rato o cambiá de modelo con /model."},
 			[]string{"Usage limit", "Wait a while or switch models with /model."}},
-		{chat.TroubleLogin, []string{"Login: faltan las credenciales, están mal o vencieron", "Entrá con tu cuenta y mandá el mensaje de nuevo."},
-			[]string{"Login: the credentials are missing, wrong or expired", "Sign in with your account and send the message again."}},
+		{chat.TroubleLogin, []string{"Login: faltan las credenciales, están mal o vencieron", "Entrá con /login y mandá el mensaje de nuevo."},
+			[]string{"Login: the credentials are missing, wrong or expired", "Sign in with /login and send the message again."}},
 		{chat.TroubleServer, []string{"Falló el proveedor", "Mandá el mensaje de nuevo; si sigue fallando, cambiá de modelo con /model."},
 			[]string{"The provider failed", "Send the message again; if it keeps failing, switch models with /model."}},
 		{chat.TroubleCut, []string{"Se cortó la conexión o el motor", "Mandá el mensaje de nuevo."},

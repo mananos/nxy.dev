@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -588,7 +587,7 @@ func (s *Session) response(r envelope) {
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error
 		if kind == chat.TroubleLogin {
-			why = withLogin(s.opts.Words, why, s.opts.Model, s.home, runtime.GOOS)
+			why = withLogin(s.opts.Words, why, s.opts.Model)
 		}
 		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.rejected", "why", why)}
 		// an event too: a rejected message stays in the session with its kind
@@ -643,7 +642,7 @@ func (s *Session) emit(e chat.Event) {
 		s.opts.Effort = e.Effort
 	}
 	if e.Trouble == chat.TroubleLogin {
-		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model, s.home, runtime.GOOS)
+		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model)
 	}
 	s.out.push(e)
 	if e.Type == chat.Model && providerOf(e.Model) != s.provider {

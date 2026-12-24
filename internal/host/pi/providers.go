@@ -1,7 +1,6 @@
 package pi
 
 import (
-	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -23,9 +22,6 @@ type providerTraits struct {
 	// notice is the key of what is told to the person when the provider is
 	// chosen.
 	notice string
-	// login is the command to run outside to log in; home as above, on the
-	// system goos.
-	login func(home, goos string) string
 	// ways are the ones to sign in, instead of those Pi tells of.
 	ways []chat.LoginWay
 	// program signs in instead of Pi, with the arguments signIn and, for a way,
@@ -44,11 +40,8 @@ var providers = map[string]providerTraits{
 		env: func(home string) map[string]string {
 			return map[string]string{"CLAUDE_CONFIG_DIR": bridgeDir(home)}
 		},
-		notice: "pi.bridge.notice",
-		ways:   []chat.LoginWay{chat.LoginBrowser, chat.LoginNoBrowser}, // only an account
-		login: func(home, goos string) string {
-			return withVariable(goos, "CLAUDE_CONFIG_DIR", bridgeDir(home), "claude auth login")
-		},
+		notice:  "pi.bridge.notice",
+		ways:    []chat.LoginWay{chat.LoginBrowser, chat.LoginNoBrowser}, // only an account
 		program: "claude",
 		signIn:  []string{"auth", "login"},
 		status:  []string{"auth", "status"},
@@ -101,29 +94,16 @@ func providerEnv(home string) string {
 	return string(b)
 }
 
-// withVariable is command run with a variable that is not left set, as the
-// shells of the system goos take it.
-func withVariable(goos, name, value, command string) string {
-	if goos == "windows" { // the same in PowerShell and in cmd
-		value = strings.NewReplacer("^", "^^", "&", "^&", "|", "^|", "<", "^<", ">", "^>").Replace(value)
-		return `cmd /c "set ` + name + "=" + value + "&& " + command + `"`
-	}
-	return name + "='" + strings.ReplaceAll(value, "'", `'\''`) + "' " + command
-}
-
-// withLogin adds to the error of a login how to log in to the provider of model,
-// on the system goos, unless it already says how in the language of w.
-func withLogin(w *words.Words, text, model, home, goos string) string {
-	start := w.Say("pi.login.head")
-	if strings.Contains(text, start) {
+// withLogin adds to the error of a login the /login of the provider of model,
+// unless it already says it in the language of w.
+func withLogin(w *words.Words, text, model string) string {
+	hint := w.Say("pi.login.head")
+	if strings.Contains(text, hint) {
 		return text
 	}
-	name := providerOf(model)
-	head, command := start+" "+w.Say("pi.login.or_key")+":", "pi auth login "+cmp.Or(name, w.Say("pi.login.provider"))
-	if p := providers[name]; p.login != nil {
-		head, command = start+":", p.login(home, goos)
+	if name := providerOf(model); name != "" {
+		hint += " " + name
 	}
-	hint := head + "\n" + chat.Command + command
 	if text == "" {
 		return hint
 	}

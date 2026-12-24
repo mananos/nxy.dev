@@ -3,7 +3,6 @@ package pi
 import (
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"time"
 
@@ -144,7 +143,7 @@ func (s *Session) answered(c *call, r envelope) {
 			if c.cmd.Provider != "" { // of set_model: the one that was asked for
 				model = c.cmd.Provider + "/" + c.cmd.ModelID
 			}
-			why = withLogin(s.opts.Words, why, model, s.home, runtime.GOOS)
+			why = withLogin(s.opts.Words, why, model)
 		}
 		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.change_refused", "why", why)}
 		if c.cmd.Type == "set_model" { // it stays in the session, as a rejected message does

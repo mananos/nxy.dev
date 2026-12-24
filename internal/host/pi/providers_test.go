@@ -12,6 +12,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/version"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // notices is the text of every notice seen.
@@ -64,18 +65,19 @@ func TestProviders(t *testing.T) {
 		}
 	})
 
-	t.Run("a login error says how to log in", func(t *testing.T) {
-		for model, want := range map[string]string{
-			"anthropic/sonnet":   "pi auth login anthropic",
-			"claude-bridge/opus": "claude auth login",
+	t.Run("a login error sends to /login of the provider in use", func(t *testing.T) {
+		for model, provider := range map[string]string{
+			"anthropic/sonnet":   "anthropic",
+			"claude-bridge/opus": "claude-bridge",
 		} {
+			want := "Para entrar, usá /login " + provider
 			c := open(t, Options{Model: model, Env: bridged})
 			err := c.s.Send("sin cuenta")
 			if err == nil || !strings.Contains(es.Error(err), want) {
 				t.Fatalf("%s: err = %v", model, err)
 			}
-			if own := strings.Contains(es.Error(err), ownDir); own != strings.HasPrefix(model, "claude-bridge/") {
-				t.Errorf("%s: err = %v", model, err)
+			if got := es.Error(err); strings.Contains(got, ownDir) || strings.Contains(got, "auth login") {
+				t.Errorf("%s: a command from outside: %q", model, got)
 			}
 			c.until(func(e chat.Event) bool { return e.Type == chat.Notice && e.Trouble == chat.TroubleLogin })
 			if got := c.events[len(c.events)-1].Text; strings.Count(got, want) != 1 {
@@ -84,25 +86,24 @@ func TestProviders(t *testing.T) {
 		}
 	})
 
-	t.Run("the command to log in is on its own line, as each system takes it", func(t *testing.T) {
-		home := filepath.Join("casa de Ana", "o'brien & co")
-		dir := filepath.Join(home, "pi", "claude")
-		unix := "CLAUDE_CONFIG_DIR='" + strings.ReplaceAll(dir, "'", `'\''`) + "' claude auth login"
-		for goos, command := range map[string]string{
-			"windows": `cmd /c "set CLAUDE_CONFIG_DIR=` + strings.ReplaceAll(dir, "&", "^&") + `&& claude auth login"`,
-			"linux":   unix,
-			"darwin":  unix,
-		} {
-			got := withLogin(es, "no", "claude-bridge/opus", home, goos)
-			if want := "no\nPara entrar, corré afuera:\n\t" + command; got != want {
-				t.Errorf("%s: %q, want %q", goos, got, want)
+	t.Run("how to sign in is said once, in both languages", func(t *testing.T) {
+		for lang, head := range map[string]string{"es": "Para entrar, usá /login", "en": "To sign in, use /login"} {
+			w := words.New(lang)
+			for model, want := range map[string]string{
+				"casa/chico":         "no\n" + head + " casa",
+				"claude-bridge/opus": "no\n" + head + " claude-bridge",
+				"":                   "no\n" + head,
+			} {
+				got := withLogin(w, "no", model)
+				if got != want {
+					t.Errorf("%s %q: %q, want %q", lang, model, got, want)
+				}
+				if again := withLogin(w, got, "otro/x"); again != got {
+					t.Errorf("%s %q: said twice: %q", lang, model, again)
+				}
 			}
-			if again := withLogin(es, got, "casa/chico", home, goos); again != got {
-				t.Errorf("%s: said twice: %q", goos, again)
-			}
-			want := "no\nPara entrar, corré afuera (o poné su clave en el entorno):\n\tpi auth login casa"
-			if got := withLogin(es, "no", "casa/chico", home, goos); got != want {
-				t.Errorf("%s: %q, want %q", goos, got, want)
+			if got := withLogin(w, "", "casa/chico"); got != head+" casa" {
+				t.Errorf("%s: %q", lang, got)
 			}
 		}
 	})

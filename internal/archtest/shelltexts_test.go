@@ -91,8 +91,6 @@ var notTexts = map[string]string{
 	`^/[\p{L}\p{N}_.:-]+$`: "pattern of a command",
 	"m":                    "end of an order to the terminal that changes the style",
 
-	"claude auth login":                    "command to run outside",
-	"pi auth login ":                       "command to run outside",
 	"winget install ":                      "command that installs a program",
 	"brew install ":                        "command that installs a program",
 	"sudo apt install ":                    "command that installs a program",

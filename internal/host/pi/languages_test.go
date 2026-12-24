@@ -46,27 +46,24 @@ func TestClearerEnglish(t *testing.T) {
 	t.Cleanup(func() { nodeVersion = realNodeVersion })
 	old := checkNode("node", ">=22.19.0")
 
-	for _, l := range []struct{ lang, login, bridge, page, node string }{
+	for _, l := range []struct{ lang, login, page, node string }{
 		{
-			lang:   "es",
-			login:  "Para entrar, corré afuera (o poné su clave en el entorno):",
-			bridge: "Para entrar, corré afuera:",
-			page:   "Cómo instalarlo está en:",
-			node:   "tenés 20.11.1 y Pi pide 22.19.0 o mayor",
+			lang:  "es",
+			login: "Para entrar, usá /login ",
+			page:  "Cómo instalarlo está en:",
+			node:  "tenés 20.11.1 y Pi pide 22.19.0 o mayor",
 		},
 		{
-			lang:   "en",
-			login:  "To sign in, run this outside nxy shell (or put its key in the environment):",
-			bridge: "To sign in, run this outside nxy shell:",
-			page:   "Install instructions:",
-			node:   "you have 20.11.1 and Pi needs 22.19.0 or newer",
+			lang:  "en",
+			login: "To sign in, use /login ",
+			page:  "Install instructions:",
+			node:  "you have 20.11.1 and Pi needs 22.19.0 or newer",
 		},
 	} {
 		w := words.New(l.lang)
-		for model, head := range map[string]string{"anthropic/x": l.login, "claude-bridge/opus": l.bridge} {
-			got, _, _ := strings.Cut(withLogin(w, "", model, "home", "linux"), "\n")
-			if got != head {
-				t.Errorf("%s %s: %q, want %q", l.lang, model, got, head)
+		for _, provider := range []string{"anthropic", "claude-bridge"} {
+			if got := withLogin(w, "", provider+"/x"); got != l.login+provider {
+				t.Errorf("%s %s: %q, want %q", l.lang, provider, got, l.login+provider)
 			}
 		}
 		if got := searchNotice(w, "linux", "", []string{"rg"}); !slices.Contains(strings.Split(got, "\n"), chat.Command+programs["rg"].page) ||
@@ -138,7 +135,7 @@ func TestPiLanguages(t *testing.T) {
 	cases := []failure{
 		{name: "rejected", es: []string{"Pi rechazó el mensaje: no hay modelo"}, en: []string{"Pi rejected the message: no hay modelo"},
 			run: sent(Options{}, "rechazado", chat.Notice)},
-		{name: "login", es: []string{"Para entrar, corré afuera", "pi auth login anthropic"}, en: []string{"To sign in, run this outside", "pi auth login anthropic"},
+		{name: "login", es: []string{"Para entrar, usá /login anthropic"}, en: []string{"To sign in, use /login anthropic"},
 			run: sent(Options{}, "sin cuenta", chat.Notice)},
 		{name: "crash", es: []string{"Pi se cayó (código 2): se rompió todo"}, en: []string{"Pi crashed (code 2): se rompió todo"},
 			run: sent(Options{}, "caete", chat.TurnEnded)},

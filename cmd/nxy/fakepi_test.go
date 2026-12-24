@@ -349,6 +349,9 @@ func fakeShellPi() {
 				respond(c.ID, map[string]any{"disposition": "queued"})
 				queued = append(queued, c.Message)
 				queue(queued)
+			// an expired session, until signed in again
+			case c.Message == "expirada" && !fakeSaved("key-falso"):
+				say(map[string]any{"type": "response", "id": c.ID, "success": false, "error": "401 OAuth token has expired"})
 			case c.Message == "limite":
 				say(map[string]any{"type": "response", "id": c.ID, "success": false, "error": "429 rate limit exceeded"})
 			case c.Message == "colgado":

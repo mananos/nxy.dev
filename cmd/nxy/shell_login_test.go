@@ -256,6 +256,31 @@ func TestShellLoginFlow(t *testing.T) {
 	})
 }
 
+// TestShellLoginExpired: a message rejected by an expired session sends to
+// /login, and it is back in the box once signed in, without being sent.
+func TestShellLoginExpired(t *testing.T) {
+	const message = "expirada" // the fake rejects it until signed in
+	w := newShellWorld(t)
+	w.open()
+	w.send(message + "\r")
+	w.expect("Para entrar, usá /login falso")
+	time.Sleep(500 * time.Millisecond)
+	w.send(strings.Repeat("\x7f", len(message))) // the box is cleared to write the command
+	time.Sleep(500 * time.Millisecond)
+	w.send("/login falso\r")
+	w.expect("clave para key-falso")
+	w.send(secretKey + "\r")
+	w.expect("Entraste a Falso.")
+	time.Sleep(time.Second)
+	if strings.Contains(w.s.Output(), "eco:") {
+		t.Fatalf("it was sent by itself:\n%s", w.s.Output())
+	}
+	w.send("\r")
+	w.expect("eco:" + message)
+	w.quit()
+	w.onePi()
+}
+
 func TestShellNoProvider(t *testing.T) {
 	const (
 		title = "Entrar a un proveedor"
