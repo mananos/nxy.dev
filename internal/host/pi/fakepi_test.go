@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +42,11 @@ func TestMain(m *testing.M) {
 		_ = os.WriteFile(plantedMark, nil, 0o644)
 		return
 	}
+	// and one as claude, the fake of the program of the bridge
+	if strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") == "claude" {
+		fakeClaude()
+		return
+	}
 	switch os.Getenv(fakeVar) {
 	case "":
 	case "sleep": // the grandchild of the fake
@@ -56,9 +62,67 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("NXY_HOME", home)
+	// no test reaches the claude of the machine: the fake goes first in PATH
+	if err := plantClaude(filepath.Join(home, "bin")); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)
+}
+
+// fakeClaudeVar makes the fake claude say it is signed out ("fuera") or never
+// answer ("cuelga"); fakeClaudeLogVar names the file where it records its runs.
+const (
+	fakeClaudeVar    = "NXY_FAKE_CLAUDE"
+	fakeClaudeLogVar = "NXY_FAKE_CLAUDE_LOG"
+)
+
+// claudeRun is one run of the fake claude.
+type claudeRun struct {
+	Args   []string `json:"args"`
+	Dir    string   `json:"dir"`
+	Config string   `json:"config"` // CLAUDE_CONFIG_DIR
+}
+
+func fakeClaude() {
+	if path := os.Getenv(fakeClaudeLogVar); path != "" {
+		dir, _ := os.Getwd()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			panic(err)
+		}
+		_ = json.NewEncoder(f).Encode(claudeRun{os.Args[1:], dir, os.Getenv("CLAUDE_CONFIG_DIR")})
+		_ = f.Close()
+	}
+	switch os.Getenv(fakeClaudeVar) {
+	case "fuera":
+		os.Exit(1)
+	case "cuelga":
+		time.Sleep(5 * time.Minute)
+	}
+}
+
+func plantClaude(dir string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	binary, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), binary, 0o755); err != nil {
+		return err
+	}
+	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // fakeEntry is one line of the log of the fake.
@@ -135,6 +199,10 @@ func fakePi() {
 		bridged := models[0]
 		bridged.Provider = "claude-bridge"
 		models = append(models, bridged)
+	case "solo puente":
+		bridged := models[0]
+		bridged.Provider = "claude-bridge"
+		models = append(models[:0:0], bridged)
 	}
 	sessionFile := "/sesiones/uno.jsonl"
 	if f := os.Getenv(fakeSessionVar); f != "" {

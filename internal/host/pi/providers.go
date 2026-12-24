@@ -28,6 +28,13 @@ type providerTraits struct {
 	login func(home, goos string) string
 	// ways are the ones to sign in, instead of those Pi tells of.
 	ways []chat.LoginWay
+	// program signs in instead of Pi, with the arguments signIn and, for a way,
+	// the environment of wayEnv. With status it says by its exit code, 0 or
+	// not, whether someone is signed in. install is the key of how to install it.
+	program        string
+	signIn, status []string
+	wayEnv         map[chat.LoginWay]map[string]string
+	install        string
 }
 
 var providers = map[string]providerTraits{
@@ -42,6 +49,13 @@ var providers = map[string]providerTraits{
 		login: func(home, goos string) string {
 			return withVariable(goos, "CLAUDE_CONFIG_DIR", bridgeDir(home), "claude auth login")
 		},
+		program: "claude",
+		signIn:  []string{"auth", "login"},
+		status:  []string{"auth", "status"},
+		// claude auth login has no option for it: with a browser that does
+		// nothing it leaves the address to be opened by hand
+		wayEnv:  map[chat.LoginWay]map[string]string{chat.LoginNoBrowser: {"BROWSER": "true"}},
+		install: "pi.fix.no_claude",
 	},
 }
 

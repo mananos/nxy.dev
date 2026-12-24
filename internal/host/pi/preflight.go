@@ -48,10 +48,11 @@ func notInstalled(err error) error {
 	return explain(err)
 }
 
-// Preflight says whether there is a provider to talk to, once Pi is open.
+// Preflight says whether there is a provider to talk to, once Pi is open. One
+// whose control says that nobody is signed in does not count.
 func (s *Session) Preflight() error {
 	models, err := s.Models()
-	if err == nil && len(models) == 0 {
+	if err == nil && s.signedOut(models) {
 		return explain(ErrNoProvider)
 	}
 	return err

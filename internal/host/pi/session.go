@@ -2,6 +2,7 @@ package pi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,10 @@ const (
 	closeGrace   = 3 * time.Second  // for Pi to leave once its stdin closed
 	drainGrace   = time.Second      // for the events left after Close to be read
 )
+
+// noCurrentDir keeps Windows from running a program of the folder of a process
+// before the one of PATH.
+const noCurrentDir = "NoDefaultCurrentDirectoryInExePath=1"
 
 // The ways Send fails besides Pi rejecting the message, to be told apart with
 // errors.Is.
@@ -79,6 +84,14 @@ type Session struct {
 	done    chan struct{} // closed once no process is left
 	events  chan chat.Event
 	closing sync.Once
+
+	// Of the controls of the providers that have their own. closed ends with
+	// Close; atOpen are the ones started by Open, which alone writes it.
+	closed       context.Context
+	cancel       context.CancelFunc
+	controls     sync.WaitGroup
+	atOpen       map[string]*signInCheck
+	stopControls context.CancelFunc
 
 	// Owned by the loop goroutine.
 	opts       Options // Model, Effort and Session follow what Pi reports
@@ -238,6 +251,8 @@ func Open(o Options) (*Session, error) {
 	if err := s.launch(); err != nil {
 		return nil, err
 	}
+	s.closed, s.cancel = context.WithCancel(context.Background())
+	s.startControls(s.home)
 	abandon := make(chan struct{})
 	go func() {
 		defer close(s.events)
@@ -280,8 +295,12 @@ func (s *Session) Send(text string) error {
 // Close asks Pi to leave, kills it if it does not, and waits for it. It can be
 // repeated.
 func (s *Session) Close() error {
-	s.closing.Do(func() { close(s.quit) })
+	s.closing.Do(func() {
+		close(s.quit)
+		s.cancel()
+	})
 	<-s.done
+	s.controls.Wait()
 	return nil
 }
 
@@ -367,7 +386,7 @@ func (s *Session) launch() error {
 	// on Windows a bare name is looked for in the folder of the child before
 	// PATH: without this a rg.exe or fd.exe of the project would run unasked
 	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home),
-		wordsVar+"="+extensionWords(s.opts.Words), "NoDefaultCurrentDirectoryInExePath=1")
+		wordsVar+"="+extensionWords(s.opts.Words), noCurrentDir)
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
 		return words.NewFault("pi.launch").Because(err)
