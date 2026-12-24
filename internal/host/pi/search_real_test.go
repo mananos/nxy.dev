@@ -55,7 +55,7 @@ func TestPiSearch(t *testing.T) {
 		t.Helper()
 		env := []string{"PI_CODING_AGENT_DIR=" + in.agent, "PI_OFFLINE=1"}
 		s, err := Open(Options{
-			Dir: in.dir, Model: "prueba/prueba", Session: in.session,
+			Dir: in.dir, Model: "prueba/prueba", Session: in.session, Words: es,
 			Env:  append(env, in.env...),
 			argv: append(install.Argv(), append([]string{"--extension", provider}, in.flags...)...),
 		})

@@ -18,7 +18,42 @@ import (
 
 // shellPackages take every text the person reads from internal/words.
 var shellPackages = []string{"internal/shell/render", "internal/app/shell", "internal/app/conversation",
-	"internal/session", "internal/store/sessions"}
+	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal"}
+
+// shellFiles are the files of cmd/nxy that are the shell: the rest of the
+// command is of the plugin, whose texts are its own.
+const shellFiles = "cmd/nxy/shell*.go"
+
+// adapter is the one that talks to Pi: most of its literals are names of the
+// protocol, of files or of tools, so only those that read as a text count.
+const adapter = "internal/host/pi"
+
+// prose is how a text of the adapter or of its extension is told: two words in
+// a row, a capital followed by small letters, or a letter or mark of Spanish. A
+// key of the catalog counts too, to be checked.
+var prose = regexp.MustCompile(`\p{L}[,.:;!?]? +\p{L}|^\P{L}*\p{Lu}\p{Ll}|[áéíóúñÁÉÍÓÚÑ¿¡«»]|^(pi|shell|sessions?|conversation)\.`)
+
+// tsToken is a comment or a literal of TypeScript, and interpolation what a
+// template fills in.
+var (
+	tsToken       = regexp.MustCompile("//[^\n]*|/\\*[\\s\\S]*?\\*/|\"(?:\\\\.|[^\"\\\\\n])*\"|'(?:\\\\.|[^'\\\\\n])*'|`(?:\\\\[\\s\\S]|[^`\\\\])*`")
+	interpolation = regexp.MustCompile(`\$\{[^}]*\}`)
+)
+
+// extensionProblems are the loose texts of an extension, its comments aside.
+func extensionProblems(src string) []string {
+	var problems []string
+	for _, token := range tsToken.FindAllString(src, -1) {
+		if token[0] == '/' {
+			continue
+		}
+		s := interpolation.ReplaceAllString(token[1:len(token)-1], "")
+		if hasWords(s) && prose.MatchString(s) {
+			problems = append(problems, fmt.Sprintf("a text in the code: %q", s))
+		}
+	}
+	return problems
+}
 
 // notTexts are the literals with letters that nobody reads as a text, each with
 // why it is here. One that is no longer in the code is to be removed.
@@ -55,6 +90,33 @@ var notTexts = map[string]string{
 	`^/[\p{L}\p{N}_.:-]+$`: "pattern of a command",
 	"m":                    "end of an order to the terminal that changes the style",
 
+	"claude auth login":                    "command to run outside",
+	"pi auth login ":                       "command to run outside",
+	"winget install ":                      "command that installs a program",
+	"brew install ":                        "command that installs a program",
+	"sudo apt install ":                    "command that installs a program",
+	"sudo dnf install ":                    "command that installs a program",
+	"sudo pacman -S ":                      "command that installs a program",
+	"sudo zypper install ":                 "command that installs a program",
+	"sudo apk add ":                        "command that installs a program",
+	"BurntSushi.ripgrep.MSVC":              "name of a package",
+	"No matches found":                     "what the grep of Pi says, to be recognized",
+	"NoDefaultCurrentDirectoryInExePath=1": "variable of the environment of Windows",
+	"no se puede saber qué archivo es":     "error that is never shown: nxy blocks or asks instead",
+
+	"lang":                          "name of an option and field of the config",
+	"continue":                      "name of an option",
+	"resume":                        "name of an option",
+	"no-ask":                        "name of an option",
+	"h":                             "name of an option",
+	"shell":                         "section of the config",
+	"nxy shell: %s\n":               "name of the command before what it says",
+	"pi":                            "name of the engine, saved with the chat",
+	"NO_COLOR":                      "variable of the environment",
+	"kernel32.dll":                  "library of Windows",
+	"ReadConsoleInputW":             "function of Windows",
+	"GetNumberOfConsoleInputEvents": "function of Windows",
+
 	`^#{1,6}\s+(.*)$`:           "pattern of markdown",
 	`^(\s*)[-*+]\s+(.*)$`:       "pattern of markdown",
 	`^(\s*\d{1,9}[.)]\s+)(.*)$`: "pattern of markdown",
@@ -72,6 +134,35 @@ var (
 func hasWords(s string) bool {
 	s = orders.ReplaceAllString(verbs.ReplaceAllString(s, ""), "")
 	return strings.ContainsFunc(s, unicode.IsLetter)
+}
+
+// literals collects the texts written in a file.
+func literals(src string, into map[string]bool) {
+	f, err := parser.ParseFile(token.NewFileSet(), "", src, 0)
+	if err != nil {
+		return // textProblems says it
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if s, err := strconv.Unquote(lit.Value); err == nil {
+				into[s] = true
+			}
+		}
+		return true
+	})
+}
+
+// unusedKeys are the keys of a catalog that nothing names.
+func unusedKeys(catalog map[string]string, written map[string]bool) []string {
+	var unused []string
+	for k := range catalog {
+		base := strings.TrimSuffix(strings.TrimSuffix(k, ".one"), ".many")
+		if !written[k] && !written[base] {
+			unused = append(unused, k)
+		}
+	}
+	slices.Sort(unused)
+	return unused
 }
 
 // wantedData are the data a key asks for, in both languages; false if it is no key.
@@ -101,8 +192,9 @@ func wantedData(catalogs []map[string]string, key string) ([]string, bool) {
 }
 
 // textProblems is everything wrong with the literals of a file. used collects
-// the exceptions that are in it.
-func textProblems(src string, catalogs []map[string]string, used map[string]bool) []string {
+// the exceptions that are in it. only, if there is one, leaves out the literals
+// that do not match it.
+func textProblems(src string, catalogs []map[string]string, used map[string]bool, only *regexp.Regexp) []string {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, 0)
 	if err != nil {
@@ -130,6 +222,10 @@ func textProblems(src string, catalogs []map[string]string, used map[string]bool
 			return n.Tag == nil
 		case *ast.CallExpr:
 			sel, ok := n.Fun.(*ast.SelectorExpr)
+			// what the adapter matches against is not shown
+			if ok && only != nil && sel.Sel.Name == "MustCompile" {
+				return false
+			}
 			if ok && sel.Sel.Name == "Because" {
 				caused[sel.X] = true // seen before the fault inside it
 			}
@@ -168,7 +264,7 @@ func textProblems(src string, catalogs []map[string]string, used map[string]bool
 			}
 		case *ast.BasicLit:
 			s, ok := literal(n)
-			if !ok || checked[n] || !hasWords(s) {
+			if !ok || checked[n] || !hasWords(s) || only != nil && !only.MatchString(s) {
 				return true
 			}
 			if _, ok := notTexts[s]; ok {
@@ -201,10 +297,19 @@ func TestShellTexts(t *testing.T) {
 		catalogs = append(catalogs, texts)
 	}
 	used := map[string]bool{}
+	written := map[string]bool{}
+	patterns := []string{shellFiles}
 	for _, pkg := range shellPackages {
-		files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pkg), "*.go"))
+		patterns = append(patterns, pkg+"/*.go")
+	}
+	for _, pattern := range patterns {
+		files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(pattern)))
 		if err != nil || len(files) == 0 {
-			t.Fatalf("no files in %s: %v", pkg, err)
+			t.Fatalf("no files in %s: %v", pattern, err)
+		}
+		var only *regexp.Regexp
+		if pattern == adapter+"/*.go" {
+			only = prose
 		}
 		for _, path := range files {
 			if strings.HasSuffix(path, "_test.go") {
@@ -214,15 +319,32 @@ func TestShellTexts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, p := range textProblems(string(src), catalogs, used) {
+			literals(string(src), written)
+			for _, p := range textProblems(string(src), catalogs, used, only) {
 				t.Errorf("%s: %s", filepath.ToSlash(path), p)
 			}
 		}
+	}
+	extension, err := os.ReadFile(filepath.Join("..", "host", "pi", "extension", "nxy.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range extensionProblems(string(extension)) {
+		t.Errorf("extension/nxy.ts: %s", p)
 	}
 	for s := range notTexts {
 		if !used[s] {
 			t.Errorf("%q is in the list and not in the code", s)
 		}
+	}
+
+	for _, k := range unusedKeys(catalogs[0], written) {
+		t.Errorf("%s: nobody says it", k)
+	}
+	named := map[string]bool{}
+	literals(`package p; var _ = []string{"a", "n"}`, named)
+	if got := unusedKeys(map[string]string{"a": "", "b": "", "n.one": "", "n.many": ""}, named); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("unused keys: %v", got)
 	}
 
 	fake := []map[string]string{
@@ -231,7 +353,7 @@ func TestShellTexts(t *testing.T) {
 	}
 	file := func(body string) string { return "package p\nfunc f() {\n" + body + "\n}" }
 	good := `w.Say("a", "name", x); w.Say("b"); w.Say("n", "n", 2); words.NewFault("c.c").Because(err); _ = "b"; w.Say(k); _ = "\x1b[%dA · %d%%"`
-	if p := textProblems(file(good), fake, map[string]bool{}); len(p) > 0 {
+	if p := textProblems(file(good), fake, map[string]bool{}, nil); len(p) > 0 {
 		t.Errorf("good code: %v", p)
 	}
 	for name, bad := range map[string]string{
@@ -249,11 +371,30 @@ func TestShellTexts(t *testing.T) {
 		"fault without its cause": `words.NewFault("c.c")`,
 		"a cause it does not say": `words.NewFault("b").Because(err)`,
 	} {
-		if p := textProblems(file(bad), fake, map[string]bool{}); len(p) == 0 {
+		if p := textProblems(file(bad), fake, map[string]bool{}, nil); len(p) == 0 {
 			t.Errorf("%s: passes", name)
 		}
 	}
-	if p := textProblems(file(`w.Say("b")`), []map[string]string{fake[0], {}}, map[string]bool{}); len(p) == 0 {
+	if p := textProblems(file(`w.Say("b")`), []map[string]string{fake[0], {}}, map[string]bool{}, nil); len(p) == 0 {
 		t.Error("a key of one language passes")
+	}
+
+	names := `_ = "prompt"; _ = "--mode"; _ = "auth.json"; _ = "extension_ui_response"`
+	if p := textProblems(file(names), fake, map[string]bool{}, prose); len(p) > 0 {
+		t.Errorf("names of the adapter: %v", p)
+	}
+	for _, bad := range []string{`_ = "no se muestra"`, `_ = "Frenado."`, `_ = "bloqueó"`, `_ = "pi.nobody"`} {
+		if p := textProblems(file(bad), fake, map[string]bool{}, prose); len(p) == 0 {
+			t.Errorf("%s: passes", bad)
+		}
+	}
+	quiet := "// it isn't a \"text of the code\"\n/* 'nor this one' */ const a = \"nxy:faltan\" + 'ls' + `${a} ${b}`;"
+	if p := extensionProblems(quiet); len(p) > 0 {
+		t.Errorf("good extension: %v", p)
+	}
+	for _, bad := range []string{`x("no permission")`, `x('Stopped.')`, "x(`blocked: the user ${why}`)", `x("http://a", "no se")`} {
+		if p := extensionProblems(bad); len(p) == 0 {
+			t.Errorf("%s: passes", bad)
+		}
 	}
 }

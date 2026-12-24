@@ -1,7 +1,9 @@
 package pi
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/version"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -205,4 +208,171 @@ func TestPiLanguages(t *testing.T) {
 			}
 		})
 	}
+}
+
+// aboutLanguage is what would tell Pi in which language to answer.
+var aboutLanguage = regexp.MustCompile(`(?i)idioma|español|inglés|castellano|language|spanish|english|--lang`)
+
+func TestPermissionLanguages(t *testing.T) {
+	no := false
+	type texts struct {
+		lang, denied, why, unknown, secrets, hidden, unchecked, asks string
+	}
+	both := []texts{
+		{
+			lang:      "es",
+			denied:    "La persona no dio permiso para usar esta herramienta",
+			why:       "La persona no dio permiso para usar esta herramienta: mejor no",
+			unknown:   "nxy bloqueó esta herramienta: no se puede saber qué archivo es, y puede guardar claves",
+			secrets:   "nxy bloqueó esta herramienta: .env guarda claves, y esos archivos no se leen, ni se buscan, ni se editan",
+			hidden:    "nxy ocultó resultados de archivos con claves: .env",
+			unchecked: "nxy no pudo revisar lo encontrado: no se muestra nada.",
+			asks:      "nxy pide permiso antes de cada herramienta que no sea leer o buscar",
+		},
+		{
+			lang:      "en",
+			denied:    "The user did not give permission to use this tool",
+			why:       "The user did not give permission to use this tool: mejor no",
+			unknown:   "nxy blocked this tool: there is no way to tell which file this is, and it may hold secrets",
+			secrets:   "nxy blocked this tool: .env holds secrets, and files like that are never read, searched or edited",
+			hidden:    "nxy hid results from files with secrets: .env",
+			unchecked: "nxy could not check the results, so nothing is shown.",
+			asks:      "nxy asks for permission before any tool other than reading and searching",
+		},
+	}
+
+	// what Pi was given in each language: its arguments and its messages
+	var given []string
+	for _, l := range both {
+		t.Run(l.lang, func(t *testing.T) {
+			c := open(t, Options{Words: words.New(l.lang)})
+			// want checks what the last verdict says
+			want := func(what, text string) {
+				t.Helper()
+				var v struct{ Reason, Text string }
+				all := c.verdicts()
+				if len(all) == 0 || json.Unmarshal([]byte(all[len(all)-1]), &v) != nil {
+					t.Fatalf("%s: verdicts = %q", what, all)
+				}
+				if got := v.Reason + v.Text; got != text {
+					t.Errorf("%s: %q, want %q", what, got, text)
+				}
+			}
+			c.answerAsk("bash", ls, chat.Answer{Confirmed: &no})
+			want("no", l.denied)
+			c.answerAsk("bash", ls, chat.Answer{Confirmed: &no, Value: "mejor no"})
+			want("no with a reason", l.why)
+			c.free("read", `{"path":7}`)
+			want("unknown file", l.unknown)
+			c.free("read", `{"path":".env"}`)
+			want("file with keys", l.secrets)
+			c.send("salida .env:1: CLAVE=1")
+			c.turn()
+			want("hidden results", l.hidden)
+
+			var sent []string
+			own := ""
+			for _, e := range c.received() {
+				if e.Argv != nil {
+					own = e.Words
+				}
+				if e.Type == "prompt" || e.Type == "steer" {
+					sent = append(sent, e.Type+" "+e.Message)
+				}
+			}
+			for _, s := range []string{l.denied, l.unchecked, l.asks} {
+				if !strings.Contains(own, s) {
+					t.Errorf("NXY_WORDS = %q, without %q", own, s)
+				}
+			}
+			all := fmt.Sprintf("%q %q", c.launches(), sent)
+			if aboutLanguage.MatchString(all) {
+				t.Errorf("Pi is told of the language: %s", all)
+			}
+			given = append(given, all)
+		})
+	}
+	if len(given) != 2 || given[0] != given[1] {
+		t.Errorf("Pi was not given the same: %q", given)
+	}
+
+	t.Run("the extension says what nxy gives it", func(t *testing.T) {
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Skip("sin node")
+		}
+		v, err := exec.Command(node, "--version").Output()
+		if err != nil || version.Compare(strings.TrimPrefix(strings.TrimSpace(string(v)), "v"), "22.19.0") < 0 {
+			t.Skipf("node %s no lee TypeScript", v)
+		}
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "nxy.mts"), string(extensionSource))
+		module := filepath.Join(dir, "node_modules", "@earendil-works", "pi-coding-agent")
+		writeFile(t, filepath.Join(module, "package.json"), `{"type":"module","main":"index.js"}`)
+		writeFile(t, filepath.Join(module, "index.js"), `export const getAgentDir = () => "sin-carpeta";`)
+		writeFile(t, filepath.Join(dir, "probar.mjs"), `
+const all = {};
+const out = {};
+(await import("./nxy.mts")).default({
+	registerCommand(name, command) { out.command = name; out.description = command.description; },
+	getActiveTools: () => [],
+	getAllTools: () => [],
+	setActiveTools() {},
+	on: (name, h) => (all[name] ??= []).push(h),
+});
+const call = async (name, event, answer) => {
+	const ctx = { cwd: ".", ui: { input: async () => answer } };
+	let last;
+	for (const h of all[name]) last = await h(event, ctx);
+	return last;
+};
+const tool = { toolCallId: "1", toolName: "bash", input: {} };
+const grep = { toolCallId: "1", toolName: "grep", input: {}, content: [{ type: "text", text: "CLAVE" }] };
+out.cancelled = await call("tool_call", tool, undefined);
+out.no = await call("tool_call", tool, JSON.stringify({ allow: false, reason: "entera" }));
+out.yes = (await call("tool_call", tool, JSON.stringify({ allow: true }))) ?? null;
+out.unchecked = (await call("tool_result", grep, undefined)).content[0].text;
+console.log(JSON.stringify(out));
+`)
+		type stopped struct {
+			Block  bool
+			Reason string
+		}
+		type said struct {
+			Command, Description, Unchecked string
+			Cancelled, No                   stopped
+			Yes                             *stopped
+		}
+		run := func(own string) (got said) {
+			t.Helper()
+			cmd := exec.Command(node, filepath.Join(dir, "probar.mjs"))
+			cmd.Env = append(os.Environ(), "NXY_WORDS="+own)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(out, &got); err != nil {
+				t.Fatalf("%s: %v", out, err)
+			}
+			return got
+		}
+		for _, l := range both {
+			own, err := json.Marshal(map[string]string{"denied": l.denied, "unchecked": l.unchecked, "asks": l.asks})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := said{Command: permissionsCommand, Description: l.asks, Unchecked: l.unchecked,
+				Cancelled: stopped{true, l.denied}, No: stopped{true, "entera"}}
+			if got := run(string(own)); got != want {
+				t.Errorf("%s: %+v, want %+v", l.lang, got, want)
+			}
+		}
+		// without its texts it blocks all the same, and says nothing
+		want := said{Command: permissionsCommand, Cancelled: stopped{Block: true}, No: stopped{true, "entera"}}
+		for _, own := range []string{"", "roto", "null", `{"denied":7}`} {
+			if got := run(own); got != want {
+				t.Errorf("NXY_WORDS=%q: %+v, want %+v", own, got, want)
+			}
+		}
+	})
 }

@@ -72,6 +72,8 @@ func (c *client) free(tool, input string) {
 const (
 	allowed = `{"allow":true}`
 	ls      = `{"command":"ls"}`
+	// refused is a no without a reason: the sentence is whole
+	refused = `{"allow":false,"reason":"La persona no dio permiso para usar esta herramienta"}`
 )
 
 func TestPermissions(t *testing.T) {
@@ -125,7 +127,7 @@ func TestPermissions(t *testing.T) {
 		c.answerAsk("bash", `{"command":"ls -a"}`, chat.Answer{Confirmed: &no})
 		c.answerAsk("edit", `{"path":"a"}`, chat.Answer{Confirmed: &yes, Always: true})
 		c.free("write", `{"path":"b"}`)
-		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed, `{"allow":false}`, allowed, allowed}) {
+		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed, refused, allowed, allowed}) {
 			t.Errorf("verdicts = %q", got)
 		}
 	})
@@ -186,7 +188,7 @@ func TestPermissions(t *testing.T) {
 			t.Errorf("answer = %+v", it.Answer)
 		}
 		c.answerAsk("bash", ls, chat.Answer{}) // a no is not remembered either
-		want := []string{`{"allow":false,"reason":"mejor no"}`, `{"allow":false}`}
+		want := []string{`{"allow":false,"reason":"La persona no dio permiso para usar esta herramienta: mejor no"}`, refused}
 		if got := c.verdicts(); !reflect.DeepEqual(got, want) {
 			t.Errorf("verdicts = %q", got)
 		}

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // What holds keys is told by its name, with no care for capitals: these folders
@@ -152,9 +154,8 @@ func reads(tool string) bool {
 }
 
 // blockedWhy says why a tool that works on a path cannot run, or "" if it can.
-func blockedWhy(dir, tool string, input json.RawMessage) string {
-	const lead = "nxy bloqueó esta herramienta: "
-	const unknown = lead + "no se puede saber qué archivo es, y puede guardar claves"
+func blockedWhy(w *words.Words, dir, tool string, input json.RawMessage) string {
+	unknown := w.Say("pi.blocked.unknown")
 	var in map[string]json.RawMessage
 	if json.Unmarshal(input, &in) != nil {
 		return unknown
@@ -180,7 +181,7 @@ func blockedWhy(dir, tool string, input json.RawMessage) string {
 	case err != nil:
 		return unknown
 	case secret:
-		return lead + raw + " guarda claves, y esos archivos no se leen, ni se buscan, ni se editan"
+		return w.Say("pi.blocked.secrets", "file", raw)
 	}
 	return ""
 }
@@ -334,14 +335,14 @@ var grepMark = regexp.MustCompile(`:\d+: |-\d+- `)
 
 // hideSecrets takes out of the output of grep the lines of files with keys and
 // says which ones they were. A line that cannot be read is taken out too.
-func hideSecrets(dir string, input json.RawMessage, output string) string {
+func hideSecrets(w *words.Words, dir string, input json.RawMessage, output string) string {
 	raw, _ := fieldOf(input, "path")
 	if raw == "" {
 		raw = "."
 	}
 	base, err := piPath(dir, raw)
 	if err != nil {
-		return "nxy no pudo revisar lo encontrado: no se muestra nada."
+		return w.Say("pi.search.unchecked")
 	}
 	// of a single file, grep gives only its name
 	if info, err := os.Stat(base); err == nil && !info.IsDir() {
@@ -382,7 +383,7 @@ func hideSecrets(dir string, input json.RawMessage, output string) string {
 	if len(hidden) == 0 {
 		return out
 	}
-	note := "nxy ocultó resultados de archivos con claves: " + strings.Join(hidden, ", ")
+	note := w.Say("pi.search.hidden", "files", strings.Join(hidden, ", "))
 	if out = strings.TrimRight(out, "\n"); out == "" {
 		return note
 	}

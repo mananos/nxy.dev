@@ -30,7 +30,7 @@ func TestPiPermissions(t *testing.T) {
 		t.Helper()
 		dir, agent := t.TempDir(), t.TempDir()
 		s, err := Open(Options{
-			Dir: dir, Model: "prueba/prueba",
+			Dir: dir, Model: "prueba/prueba", Words: es,
 			Env:       []string{"PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1"},
 			argv:      append(install.Argv(), append([]string{"--extension", provider}, flags...)...),
 			extension: extension,

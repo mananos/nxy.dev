@@ -8,6 +8,19 @@ import { join } from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
+	// What this file says comes from nxy, in the language of the person. Reading
+	// it must not throw: without it the tools are blocked all the same.
+	let words: Record<string, unknown> | null = null;
+	try {
+		words = JSON.parse(process.env.NXY_WORDS || "{}");
+	} catch {
+		words = null;
+	}
+	const say = (key: string): string => {
+		const text = words?.[key];
+		return typeof text === "string" ? text : "";
+	};
+
 	// The environment of each provider comes from nxy, by its name. It is set
 	// only while that provider is the chosen one, and undone on leaving it.
 	const own: Record<string, Record<string, string>> = JSON.parse(process.env.NXY_PROVIDERS || "{}");
@@ -54,9 +67,9 @@ export default function (pi: ExtensionAPI) {
 
 	// Pi lists it in get_commands: that is how nxy knows this file loaded.
 	pi.registerCommand("nxy-permisos", {
-		description: "nxy pide permiso antes de cada herramienta que no sea leer o buscar",
+		description: say("asks"),
 		handler: async (_args, ctx) => {
-			ctx.ui.notify("nxy pide permiso antes de cada herramienta que no sea leer o buscar", "info");
+			ctx.ui.notify(say("asks"), "info");
 		},
 	});
 
@@ -64,16 +77,15 @@ export default function (pi: ExtensionAPI) {
 		// The title is reserved: nxy takes it as a request of permission.
 		const request = JSON.stringify({ id: event.toolCallId, tool: event.toolName, input: event.input, cwd: ctx.cwd });
 		const answer = await ctx.ui.input("nxy:permiso", request, { signal: ctx.signal });
-		let verdict: { allow?: boolean; reason?: string; blocked?: boolean } | undefined;
+		let verdict: { allow?: boolean; reason?: string } | undefined;
 		try {
 			verdict = JSON.parse(answer ?? "");
 		} catch {
 			verdict = undefined; // cancelled: it is a no
 		}
 		if (verdict?.allow === true) return undefined;
-		if (verdict?.blocked && verdict.reason) return { block: true, reason: verdict.reason };
-		const why = verdict?.reason ? `: ${verdict.reason}` : "";
-		return { block: true, reason: `La persona no dio permiso para usar esta herramienta${why}` };
+		// the reason of nxy is the whole sentence
+		return { block: true, reason: verdict?.reason || say("denied") };
 	});
 
 	pi.on("tool_result", async (event, ctx) => {
@@ -90,6 +102,6 @@ export default function (pi: ExtensionAPI) {
 			text = undefined; // no clear answer: nothing is shown
 		}
 		// the details may hold what was found too
-		return { content: [{ type: "text", text: text ?? "nxy no pudo revisar lo encontrado: no se muestra nada." }], details: {} };
+		return { content: [{ type: "text", text: text ?? say("unchecked") }], details: {} };
 	});
 }

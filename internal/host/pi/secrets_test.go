@@ -122,10 +122,10 @@ func TestSecrets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if blockedWhy(dir, "read", input) == "" {
+			if blockedWhy(es, dir, "read", input) == "" {
 				t.Errorf("read %q is not blocked", raw)
 			}
-			if why := blockedWhy(dir, "edit", input); why != "" {
+			if why := blockedWhy(es, dir, "edit", input); why != "" {
 				t.Errorf("edit %q: %s", raw, why)
 			}
 		}

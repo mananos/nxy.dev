@@ -6,10 +6,12 @@ import (
 	"errors"
 	"os"
 	"sync"
+
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // ErrNotTerminal is returned by Open when input or output is not a terminal.
-var ErrNotTerminal = errors.New("not a terminal: input and output must both be one (no pipes nor redirections)")
+var ErrNotTerminal = words.NewFault("terminal.not_terminal")
 
 // Terminal is a terminal in raw mode. Close it to leave it as it was, with a
 // defer so that it also happens on an error or a panic.

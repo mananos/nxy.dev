@@ -4,13 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -26,38 +27,28 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-const shellUsage = "uso: nxy shell [--continue | --resume [id]] [--model proveedor/modelo] [--effort nivel] [--no-ask]"
-
 // runShell is the conversation in the terminal. It is not in the usage until the
 // shell is complete. The terminal is the one of the process, not stdin.
 func runShell(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	var f shellFlags
-	flags := flag.NewFlagSet("shell", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.BoolVar(&f.noAsk, "no-ask", false, "las herramientas corren sin pedir permiso")
-	flags.StringVar(&f.model, "model", "", "proveedor/modelo con el que abrir")
-	flags.StringVar(&f.effort, "effort", "", "nivel de razonamiento con el que abrir")
-	flags.BoolVar(&f.last, "continue", false, "sigue la última charla de la carpeta")
-	flags.BoolVar(&f.resume, "resume", false, "sigue la charla del id que le sigue, o la que se elija")
-	if err := flags.Parse(args); err != nil {
+	f, lang, wrong := shellArgs(args)
+	dir, _ := os.Getwd() // converse says it if it fails
+	said := words.New(shellLang(lang, dir, func() string { return platform.SystemLanguage(os.Getenv) }))
+	tell := func(err error) { fmt.Fprintf(stderr, "nxy shell: %s\n", said.Error(err)) }
+	if wrong != nil {
+		switch wrong.Key {
+		case "shell.open.options":
+			fmt.Fprintln(stderr, said.Say("shell.open.usage"))
+			fmt.Fprintln(stderr, said.Error(wrong))
+		case "shell.open.usage":
+			fmt.Fprintln(stderr, said.Error(wrong))
+		default:
+			tell(wrong)
+			fmt.Fprintln(stderr, said.Say("shell.open.usage"))
+		}
 		return 1
 	}
-	// the id of --resume is optional, so it is not a value of the flag
-	if f.resume && flags.NArg() > 0 {
-		f.id = flags.Arg(0)
-		if err := flags.Parse(flags.Args()[1:]); err != nil {
-			return 1
-		}
-	}
-	if flags.NArg() > 0 || f.last && f.resume {
-		fmt.Fprintln(stderr, shellUsage)
-		return 1
-	}
-	if err := converse(stdout, f); err != nil {
-		if errors.Is(err, terminal.ErrNotTerminal) {
-			err = errors.New("hace falta una terminal: ni la entrada ni la salida pueden ser una tubería o un archivo")
-		}
-		fmt.Fprintf(stderr, "nxy shell: %s\n", words.New("es").Error(err))
+	if err := converse(stdout, f, said); err != nil {
+		tell(err)
 		return 1
 	}
 	return 0
@@ -71,8 +62,79 @@ type shellFlags struct {
 	id            string // of --resume; empty to choose from the list
 }
 
+// shellArgs reads what the shell was opened with. lang is what --lang asks for,
+// read wherever it is, so that what is wrong is said in it. wrong is the first
+// thing that keeps the shell from opening, asking for the help included.
+func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
+	fail := func(fault *words.Fault) {
+		if wrong == nil {
+			wrong = fault
+		}
+	}
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			rest = append(rest, args[i+1:]...)
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			rest = append(rest, arg)
+			continue
+		}
+		option, value, has := strings.Cut(arg, "=")
+		var text *string
+		var on *bool
+		switch strings.TrimPrefix(option[1:], "-") {
+		case "lang":
+			text = &lang
+		case "model":
+			text = &f.model
+		case "effort":
+			text = &f.effort
+		case "continue":
+			on = &f.last
+		case "resume":
+			on = &f.resume
+		case "no-ask":
+			on = &f.noAsk
+		case "h", "help":
+			fail(words.NewFault("shell.open.options"))
+			continue
+		default:
+			fail(words.NewFault("shell.open.unknown", "option", option))
+			continue
+		}
+		switch {
+		case on != nil && !has:
+			*on = true
+		case on != nil:
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				fail(words.NewFault("shell.open.bad_value", "value", value, "option", option))
+			}
+			*on = b
+		case has:
+			*text = value
+		case i+1 < len(args):
+			i++
+			*text = args[i]
+		default:
+			fail(words.NewFault("shell.open.missing_value", "option", option))
+		}
+	}
+	// the id of --resume is optional, so it is not a value of the option
+	if f.resume && len(rest) > 0 {
+		f.id, rest = rest[0], rest[1:]
+	}
+	if len(rest) > 0 || f.last && f.resume {
+		fail(words.NewFault("shell.open.usage"))
+	}
+	return f, lang, wrong
+}
+
 // converse holds conversations until the person leaves.
-func converse(stdout io.Writer, f shellFlags) error {
+func converse(stdout io.Writer, f shellFlags, said *words.Words) error {
 	out, ok := stdout.(*os.File)
 	if !ok {
 		return terminal.ErrNotTerminal
@@ -88,7 +150,6 @@ func converse(stdout io.Writer, f shellFlags) error {
 	if err != nil {
 		return err
 	}
-	said := words.New("es")
 	held := &shellSessions{
 		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said,
 	}
@@ -100,14 +161,14 @@ func converse(stdout io.Writer, f shellFlags) error {
 			return err
 		}
 		if f.id, ok = shell.Latest(entries); !ok {
-			return errors.New("no hay charlas guardadas en esta carpeta")
+			return words.NewFault("shell.open.nothing_saved")
 		}
 	}
 	if f.id != "" {
 		config.Resumed = true
 		missing, err = held.resume(f.id, f.model, f.effort)
 		if errors.Is(err, os.ErrNotExist) {
-			err = fmt.Errorf("no hay ninguna charla %s en esta carpeta", f.id)
+			err = words.NewFault("shell.open.no_chat", "id", f.id)
 		}
 	} else if f.resume {
 		config.Pick = true
@@ -126,7 +187,7 @@ func converse(stdout io.Writer, f shellFlags) error {
 	ran := showShell(out, config)
 	id, closed := held.end()
 	if id != "" {
-		fmt.Fprintf(stdout, "Para retomar esta charla, desde esta carpeta: nxy shell --resume %s\n", id)
+		fmt.Fprintln(stdout, said.Say("shell.open.resume_with", "id", id))
 	}
 	return errors.Join(ran, closed)
 }
@@ -200,7 +261,7 @@ func (s *shellSessions) Switch(id string) (shell.Opened, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
-		return shell.Opened{}, errors.New("la shell ya se cerró") // nobody waits for it
+		return shell.Opened{}, words.NewFault("shell.open.closed") // nobody waits for it
 	}
 	left, leftID, fresh := s.live, s.id, s.fresh
 	missing, err := s.resume(id, s.model, s.effort)

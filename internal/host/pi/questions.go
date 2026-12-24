@@ -157,7 +157,11 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		if yes {
 			s.count(q.call)
 		}
-		r.Value = encodeVerdict(verdict{Allow: yes, Reason: reason})
+		v := verdict{Allow: true}
+		if !yes {
+			v = denied(s.opts.Words, reason)
+		}
+		r.Value = encodeVerdict(v)
 	default:
 		a = chat.Answer{Value: a.Value}
 		r.Value = &a.Value
