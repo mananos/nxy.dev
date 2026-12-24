@@ -161,7 +161,7 @@ func TestShellLogin(t *testing.T) {
 			cancelled: "Cancelaste la entrada a Solo Clave.", failed: "No se pudo entrar a Solo Clave", code: "código 3",
 			out: "Solo Clave sigue sin entrar.", retry: "/login solo",
 			busy: "Está trabajando: esperá a que termine o frenalo con Esc antes de entrar a un proveedor.",
-			pick: "Elegí el modelo: solo/", help: "entra a un proveedor",
+			pick: "¿Con cuál seguimos?  solo/", help: "entra a un proveedor",
 			incomplete: "No se completó la entrada a Solo Clave: se canceló o falló",
 		},
 		"en": {
@@ -172,7 +172,7 @@ func TestShellLogin(t *testing.T) {
 			cancelled: "You cancelled signing in to Solo Clave.", failed: "Could not sign in to Solo Clave", code: "code 3",
 			out: "Solo Clave is still not signed in.", retry: "/login solo",
 			busy: "It is working: wait for it to finish or stop it with Esc before signing in to a provider.",
-			pick: "Choose the model: solo/", help: "sign in to a provider",
+			pick: "Which one next?  solo/", help: "sign in to a provider",
 			incomplete: "Signing in to Solo Clave was not completed: it was cancelled or it failed",
 		},
 	}
@@ -210,7 +210,7 @@ func TestShellLogin(t *testing.T) {
 				s := startSigning(t, lang, succeeds, nil)
 				s.type_("/login falta\r")
 				s.expect(want.way)
-				s.expect("→ " + want.browser)
+				s.expect("› " + want.browser)
 				s.expect(want.noBrowser)
 				s.expect(want.key)
 				if strings.Contains(s.screen.text(), "Solo Clave") {
@@ -322,7 +322,7 @@ func TestShellLogin(t *testing.T) {
 		s := startSigning(t, "es", succeeds, nil)
 		s.type_("/login cla\r")
 		s.expect("Entrar a un proveedor: cla")
-		s.expect("→ Solo Clave")
+		s.expect("› Solo Clave")
 		if frame := s.frame(); strings.Contains(frame, "Falta Uno") {
 			t.Fatalf("not filtered:\n%s", frame)
 		}
@@ -367,7 +367,7 @@ func TestShellLogin(t *testing.T) {
 func TestShellNoProvider(t *testing.T) {
 	const (
 		title  = "Entrar a un proveedor"
-		closed = "/login para entrar o /exit para salir"
+		closed = "/login para entrar o /exit"
 	)
 
 	t.Run("the list of sessions follows the login", func(t *testing.T) {
@@ -406,7 +406,7 @@ func TestShellNoProvider(t *testing.T) {
 
 	t.Run("closing the sessions opens the models without a usable one", func(t *testing.T) {
 		s := closedSessions(t, "")
-		s.expect("Elegí el modelo: solo/")
+		s.expect("¿Con cuál seguimos?  solo/")
 		s.expect("nuevo-de-solo")
 	})
 
@@ -414,7 +414,7 @@ func TestShellNoProvider(t *testing.T) {
 		s := closedSessions(t, "puesto/usado")
 		s.type_("sigue\r")
 		s.gets("sigue")
-		if strings.Contains(s.screen.text(), "Elegí el modelo") {
+		if strings.Contains(s.screen.text(), "¿Con cuál seguimos?") {
 			t.Fatalf("the models open with a usable one:\n%s", s.screen.text())
 		}
 	})
@@ -458,9 +458,9 @@ func TestShellNoProvider(t *testing.T) {
 
 	const (
 		down   = "\x1b[B"
-		first  = "→ Puesto"
-		middle = "→ Falta Uno"
-		last   = "→ Solo Clave"
+		first  = "› Puesto"
+		middle = "› Falta Uno"
+		last   = "› Solo Clave"
 	)
 	// offered is a shell that opens with the list, the chat left with model
 	offered := func(t *testing.T, model string, set func(*Config)) *signing {
@@ -476,6 +476,7 @@ func TestShellNoProvider(t *testing.T) {
 	// it was taken and painted
 	late := func(s *signing, model string) {
 		s.happen(chat.Event{Type: chat.Model, Model: model}, chat.Event{Type: chat.Model, Model: model})
+		time.Sleep(3 * frameEvery) // what changed is drawn a little later
 	}
 	stands := func(s *signing, want string) {
 		s.t.Helper()

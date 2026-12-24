@@ -113,7 +113,7 @@ type Session struct {
 	grants     grants          // what was allowed for the whole Session
 	blocked    map[string]bool // calls nxy blocked and that did not end yet
 	// written are the lines of the writes let run and that did not end yet
-	written  map[string]*chat.Lines
+	written  map[string]edit
 	home     string // folder of nxy
 	provider string // of the last Model event
 	listed   string // the providers Pi told, until the response of who asked
@@ -526,8 +526,8 @@ func (s *Session) receive(in incoming, closing bool) {
 					delete(s.blocked, e.ID) // Pi repeats the ids of calls
 				}
 				if e.Type == chat.ToolEnded {
-					if n := s.written[e.ID]; n != nil && !e.Failed {
-						e.Lines = n
+					if n, ok := s.written[e.ID]; ok && !e.Failed {
+						e.Lines, e.Changes = n.lines, n.changes
 					}
 					delete(s.written, e.ID)
 					// what fails while stopping was cut short: it stays open, and

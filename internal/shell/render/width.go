@@ -1,82 +1,15 @@
 package render
 
 import (
+	"math"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 )
-
-// wide are the ranges drawn on two cells: East Asian wide and emoji.
-var wide = [][2]rune{
-	{0x1100, 0x115f}, {0x231a, 0x231b}, {0x2329, 0x232a}, {0x23e9, 0x23ec}, {0x23f0, 0x23f0}, {0x23f3, 0x23f3},
-	{0x25fd, 0x25fe}, {0x2614, 0x2615}, {0x2648, 0x2653}, {0x267f, 0x267f}, {0x2693, 0x2693}, {0x26a1, 0x26a1},
-	{0x26aa, 0x26ab}, {0x26bd, 0x26be}, {0x26c4, 0x26c5}, {0x26ce, 0x26ce}, {0x26d4, 0x26d4}, {0x26ea, 0x26ea},
-	{0x26f2, 0x26f3}, {0x26f5, 0x26f5}, {0x26fa, 0x26fa}, {0x26fd, 0x26fd}, {0x2705, 0x2705}, {0x270a, 0x270b},
-	{0x2728, 0x2728}, {0x274c, 0x274c}, {0x274e, 0x274e}, {0x2753, 0x2755}, {0x2757, 0x2757}, {0x2795, 0x2797},
-	{0x27b0, 0x27b0}, {0x27bf, 0x27bf}, {0x2b1b, 0x2b1c}, {0x2b50, 0x2b50}, {0x2b55, 0x2b55}, {0x2e80, 0x303e},
-	{0x3041, 0x33ff}, {0x3400, 0x4dbf}, {0x4e00, 0x9fff}, {0xa000, 0xa4cf}, {0xa960, 0xa97f}, {0xac00, 0xd7a3},
-	{0xf900, 0xfaff}, {0xfe10, 0xfe19}, {0xfe30, 0xfe6f}, {0xff00, 0xff60}, {0xffe0, 0xffe6}, {0x1f004, 0x1f004},
-	{0x1f0cf, 0x1f0cf}, {0x1f18e, 0x1f18e}, {0x1f191, 0x1f19a}, {0x1f200, 0x1f2ff}, {0x1f300, 0x1f64f},
-	{0x1f680, 0x1f6ff}, {0x1f7e0, 0x1f7eb}, {0x1f900, 0x1f9ff}, {0x1fa70, 0x1faff}, {0x20000, 0x3fffd},
-}
-
-const (
-	joiner       = '\u200d'
-	emojiVariant = '\ufe0f'
-)
-
-// zero reports whether a rune is drawn over the one before it.
-func zero(r rune) bool {
-	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) ||
-		r >= 0x1160 && r <= 0x11ff || r >= 0x1f3fb && r <= 0x1f3ff
-}
-
-func runeWidth(r rune) int {
-	if zero(r) {
-		return 0
-	}
-	i, found := slices.BinarySearchFunc(wide, r, func(w [2]rune, r rune) int { return int(w[0] - r) })
-	if found || i > 0 && r <= wide[i-1][1] {
-		return 2
-	}
-	return 1
-}
-
-// cluster is what s starts with that is seen as one character, and its cells.
-func cluster(s string) (string, int) {
-	r, n := utf8.DecodeRuneInString(s)
-	w := runeWidth(r)
-	joined := r == joiner
-	for n < len(s) {
-		next, size := utf8.DecodeRuneInString(s[n:])
-		switch {
-		case joined:
-			joined = false
-		case next == joiner:
-			joined = true
-		case next == emojiVariant:
-			if w == 1 {
-				w = 2
-			}
-		case !zero(next):
-			return s[:n], w
-		}
-		n += size
-	}
-	return s[:n], w
-}
 
 // Width is how many cells of a terminal a clean text takes.
-func Width(s string) int {
-	total := 0
-	for s != "" {
-		c, w := cluster(s)
-		total += w
-		s = s[len(c):]
-	}
-	return total
-}
+func Width(s string) int { return canvas.Width(s) }
 
 type style int
 
@@ -87,13 +20,26 @@ const (
 	italic
 	code
 	attention // yellow: what asks to be looked at
+	live      // what is running
+	good      // what was searched for
 )
 
-// sgr are the parameters of each style, with and without color.
+// themes are how each style looks, with and without color: with the numbered
+// colors, which follow the theme of the terminal.
 var (
-	colored   = [...]string{plain: "", bold: "1", dim: "2", italic: "3", code: "36", attention: "33"}
-	colorless = [...]string{plain: "", bold: "1", dim: "2", italic: "3", code: "", attention: "1"}
+	colored = [...]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
+		code: {Fg: canvas.Gold}, attention: {Fg: canvas.Index(3)},
+		live: {Bold: true, Fg: canvas.Yellow}, good: {Fg: canvas.Good}}
+	colorless = [...]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
+		code: {}, attention: {Bold: true}, live: {Bold: true}, good: {}}
 )
+
+func theme(noColor bool) *[8]canvas.Style {
+	if noColor {
+		return &colorless
+	}
+	return &colored
+}
 
 type span struct {
 	text  string // clean, without "\n"
@@ -108,122 +54,150 @@ type line struct {
 	// whole is one row in the history however long, with no cuts of its own, so
 	// that it is copied at once. What is drawn again wraps it.
 	whole bool
+	lead  int    // cells at the start that are not text: a bar or an indent
+	right []span // at the end of the row, or after the rest if it does not fit
+	fill  bool   // a rule goes on to the end of the row, fading
+	// stripe is the color behind the rows, which fades to the right; the zero
+	// one is none
+	stripe canvas.Color
+	// card draws the line by itself, in one row, in place of all the rest
+	card func(width int, noColor bool) row
 }
 
 func text(s string, st style) line { return line{spans: []span{{s, st}}} }
 
-type row struct {
-	out   string // with its styles
-	width int
+// row is one row of a screen.
+type row []canvas.Cell
+
+func (r row) width() int {
+	n := 0
+	for _, c := range r {
+		n += c.Width
+	}
+	return n
 }
 
-type cell struct {
-	g     string
-	w     int
-	style style
+// String is what writes the row with its styles, with the colors as they are.
+func (r row) String() string {
+	out, _ := canvas.Draw(r, canvas.TrueColor)
+	return out
+}
+
+// piece is one row of a logical line, and what of it is text: what is copied.
+type piece struct {
+	cells    row
+	from, to int    // of cells
+	gap      string // left out between it and the row before
+	joins    bool   // it goes on from the row before
+}
+
+// pieces are the rows of wrap, told apart from what goes around the text.
+func pieces(l line, width int, noColor bool) []piece {
+	rows, gaps := wrapGaps(l, width, noColor)
+	n := math.MaxInt // cells of the text, without what follows it
+	if l.card == nil {
+		n = 0
+		for _, sp := range l.spans {
+			n += len(canvas.Cells(sp.text, canvas.Style{}))
+		}
+	}
+	hang := l.hang
+	if hang > max(width, 2)/2 {
+		hang = 0
+	}
+	out := make([]piece, len(rows))
+	at := 0 // the cell of the line the row starts with
+	for i, r := range rows {
+		indent, gap := 0, ""
+		if i > 0 {
+			indent = hang
+		}
+		if i < len(gaps) {
+			gap = gaps[i]
+		}
+		at += len(gap)
+		from := min(max(indent, l.lead-at+indent), len(r))
+		to := len(r)
+		if n != math.MaxInt {
+			to = max(min(to, n-at+indent), from)
+		}
+		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0}
+		at += len(r) - indent
+	}
+	return out
 }
 
 // wrap cuts a logical line in rows of at most width cells, between words when it
 // can.
 func wrap(l line, width int, noColor bool) []row {
-	width = max(width, 2)
-	var cells []cell
-	for _, sp := range l.spans {
-		for s := sp.text; s != ""; {
-			g, w := cluster(s)
-			cells = append(cells, cell{g, w, sp.style})
-			s = s[len(g):]
+	rows, _ := wrapGaps(l, width, noColor)
+	return rows
+}
+
+// striped puts the stripe behind rows, from the cell after the bar.
+func striped(rows []row, from canvas.Color, width int) []row {
+	for y, r := range rows {
+		out := slices.Clone(r)
+		for used := out.width(); used < width; used++ {
+			out = append(out, canvas.Cell{Text: " ", Width: 1})
 		}
+		x := 0
+		for i, c := range out {
+			if x > 0 && c.Style.Bg == 0 {
+				out[i].Style.Bg = canvas.Mix(from, canvas.Background, x, width*2/3)
+			}
+			x += c.Width
+		}
+		rows[y] = out
+	}
+	return rows
+}
+
+// wrapGaps is wrap, with what canvas.WrapGaps leaves out.
+func wrapGaps(l line, width int, noColor bool) ([]row, []string) {
+	width = max(width, 2)
+	if l.stripe != 0 && !noColor {
+		from := l.stripe
+		l.stripe = 0
+		rows, gaps := wrapGaps(l, width, noColor)
+		return striped(rows, from, width), gaps
+	}
+	if l.card != nil {
+		return []row{l.card(width, noColor)}, nil
+	}
+	styles := theme(noColor)
+	cellsOf := func(spans []span) (out []canvas.Cell) {
+		for _, sp := range spans {
+			out = append(out, canvas.Cells(sp.text, styles[sp.style])...)
+		}
+		return out
+	}
+	cells := cellsOf(l.spans)
+	if l.fill {
+		n := max(width-row(cells).width(), 0)
+		rule := canvas.Cells(strings.Repeat("─", n), styles[dim])
+		if !noColor {
+			for i := range rule {
+				rule[i].Style = canvas.Style{Fg: canvas.Mix(canvas.Border, canvas.Background, i, n)}
+			}
+		}
+		cells = append(cells, rule...)
+	}
+	if len(l.right) > 0 {
+		end := cellsOf(l.right)
+		if gap := width - row(cells).width() - row(end).width(); gap >= 2 {
+			cells = append(cells, canvas.Cells(strings.Repeat(" ", gap), canvas.Style{})...)
+			return []row{append(cells, end...)}, nil
+		}
+		cells = append(append(cells, canvas.Cells("  ", canvas.Style{})...), end...)
 	}
 	if l.cut {
-		return []row{draw(truncate(cells, width), noColor)}
-	}
-	hang := l.hang
-	if hang > width/2 {
-		hang = 0
+		return []row{canvas.Truncate(cells, width)}, nil
 	}
 	var out []row
-	var cur []cell
-	used := 0
-	for i := 0; i < len(cells); i++ {
-		c := cells[i]
-		if used+c.w <= width || len(cur) == 0 {
-			cur, used = append(cur, c), used+c.w
-			continue
-		}
-		// break at the last space, unless it is part of the indent
-		at := len(cur)
-		if c.g != " " {
-			for j := len(cur) - 1; j > 0 && j >= l.hang; j-- {
-				if cur[j].g == " " {
-					at = j
-					break
-				}
-			}
-		}
-		rest := slices.Clone(cur[at:])
-		out = append(out, draw(cur[:at], noColor))
-		for len(rest) > 0 && rest[0].g == " " {
-			rest = rest[1:]
-		}
-		cur, used = nil, hang
-		for range hang {
-			cur = append(cur, cell{g: " ", w: 1})
-		}
-		for _, r := range rest {
-			cur, used = append(cur, r), used+r.w
-		}
-		if c.g == " " && len(rest) == 0 {
-			continue
-		}
-		i-- // place it on the new row
+	wrapped, gaps := canvas.WrapGaps(cells, width, l.hang)
+	for _, r := range wrapped {
+		out = append(out, r)
 	}
-	if len(cur) > 0 || len(out) == 0 {
-		out = append(out, draw(cur, noColor))
-	}
-	return out
-}
-
-func truncate(cells []cell, width int) []cell {
-	used := 0
-	for _, c := range cells {
-		used += c.w
-	}
-	if used <= width {
-		return cells
-	}
-	used = 0
-	for i, c := range cells {
-		if used+c.w > width-1 {
-			return append(slices.Clip(cells[:i]), cell{"…", 1, c.style})
-		}
-		used += c.w
-	}
-	return cells
-}
-
-func draw(cells []cell, noColor bool) row {
-	codes := colored
-	if noColor {
-		codes = colorless
-	}
-	var out strings.Builder
-	width, open := 0, ""
-	for _, c := range cells {
-		if want := codes[c.style]; want != open {
-			if open != "" {
-				out.WriteString("\x1b[0m")
-			}
-			if want != "" {
-				out.WriteString("\x1b[" + want + "m")
-			}
-			open = want
-		}
-		out.WriteString(c.g)
-		width += c.w
-	}
-	if open != "" {
-		out.WriteString("\x1b[0m")
-	}
-	return row{out.String(), width}
+	return out, gaps
 }

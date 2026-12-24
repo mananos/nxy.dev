@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func started() Event { return Event{Type: TurnStarted} }
@@ -294,4 +296,63 @@ func TestApplyKeepsWhatAToolDoes(t *testing.T) {
 	if it := c.Items[0]; it.Action != ActionEdit || it.Lines == nil || *it.Lines != (Lines{Added: 2}) {
 		t.Errorf("item = %+v", it)
 	}
+}
+
+func TestApplyAt(t *testing.T) {
+	at := func(s int) time.Time { return time.Date(2026, 1, 2, 3, 0, s, 0, time.UTC) }
+	tool := func(typ Type, id string) Event { return Event{Type: typ, ID: id, Tool: "bash"} }
+
+	t.Run("a tool and the turn know how long they took", func(t *testing.T) {
+		var ch Chat
+		ch.ApplyAt(started(), at(1))
+		ch.ApplyAt(tool(ToolStarted, "t"), at(2))
+		ch.ApplyAt(Event{Type: ToolOutput, ID: "t", Text: "x"}, at(3))
+		ch.ApplyAt(tool(ToolEnded, "t"), at(5))
+		ch.ApplyAt(ask("q"), at(6))
+		ch.ApplyAt(ask("q"), at(7)) // asked again: it waits since the first time
+		ch.ApplyAt(Event{Type: Answered, ID: "q", Answer: &Answer{Confirmed: new(bool)}}, at(8))
+		ch.ApplyAt(ended(Stopped), at(9))
+		if it := ch.Items[0]; !it.Began.Equal(at(2)) || !it.Ended.Equal(at(5)) {
+			t.Errorf("tool: %v %v", it.Began, it.Ended)
+		}
+		if it := ch.Items[1]; !it.Began.Equal(at(6)) || !it.Ended.Equal(at(8)) {
+			t.Errorf("question: %v %v", it.Began, it.Ended)
+		}
+		if !ch.Turn.Began.Equal(at(1)) || !ch.Turn.Ended.Equal(at(9)) {
+			t.Errorf("turn: %v %v", ch.Turn.Began, ch.Turn.Ended)
+		}
+		ch.ApplyAt(ended(Done), at(20)) // nothing was running
+		if !ch.Turn.Ended.Equal(at(9)) {
+			t.Errorf("turn ended again: %v", ch.Turn.Ended)
+		}
+		data, err := json.Marshal(ch)
+		if err != nil || strings.Contains(string(data), "2026") {
+			t.Errorf("the times are not part of the JSON: %s %v", data, err)
+		}
+	})
+
+	t.Run("absent without a time", func(t *testing.T) {
+		var ch Chat
+		for _, e := range []Event{started(), tool(ToolStarted, "t"), tool(ToolEnded, "t"), ended(Done)} {
+			ch.Apply(e)
+		}
+		if it := ch.Items[0]; !it.Began.IsZero() || !it.Ended.IsZero() || !ch.Turn.Began.IsZero() || !ch.Turn.Ended.IsZero() {
+			t.Errorf("%+v %+v", it, ch.Turn)
+		}
+	})
+
+	t.Run("absent in what was cut", func(t *testing.T) {
+		var ch Chat
+		ch.ApplyAt(ask("antes"), at(1))
+		ch.ApplyAt(Event{Type: Answered, ID: "antes", Answer: &Answer{Cancelled: true}}, at(2))
+		ch.ApplyAt(started(), at(3))
+		ch.ApplyAt(tool(ToolStarted, "t"), at(4))
+		ch.ApplyAt(Event{Type: TurnEnded, Result: Failed, Trouble: TroubleCut}, at(50))
+		if !ch.Items[0].Ended.IsZero() || !ch.Items[1].Ended.IsZero() || !ch.Turn.Ended.IsZero() {
+			t.Errorf("%+v %+v", ch.Items, ch.Turn)
+		}
+		if !ch.Items[1].Began.Equal(at(4)) || !ch.Turn.Began.Equal(at(3)) {
+			t.Errorf("the start is known: %v %v", ch.Items[1].Began, ch.Turn.Began)
+		}
+	})
 }

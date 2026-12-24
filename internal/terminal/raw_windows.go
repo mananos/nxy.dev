@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"regexp"
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
@@ -57,6 +58,33 @@ func save(in, out *os.File) (state, error) {
 		return state{}, err
 	}
 	return s, nil
+}
+
+// ptyPipe is the name of the pipe that stands for a terminal of Git Bash, or of
+// Cygwin, without ConPTY.
+var ptyPipe = regexp.MustCompile(`^\\(msys|cygwin)-[0-9a-f]+-pty[0-9]+-(from|to)-master$`)
+
+// Is reports whether a person is at the other end of f: a console, or the
+// terminal of Git Bash that Open cannot work with.
+func Is(f *os.File) bool {
+	h := windows.Handle(f.Fd())
+	var mode uint32
+	if windows.GetConsoleMode(h, &mode) == nil {
+		return true
+	}
+	if t, err := windows.GetFileType(h); err != nil || t != windows.FILE_TYPE_PIPE {
+		return false
+	}
+	// FILE_NAME_INFO: the length in bytes and then the name
+	var info struct {
+		length uint32
+		name   [windows.MAX_PATH]uint16
+	}
+	if windows.GetFileInformationByHandleEx(h, windows.FileNameInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))) != nil {
+		return false
+	}
+	n := min(int(info.length/2), len(info.name))
+	return ptyPipe.MatchString(windows.UTF16ToString(info.name[:n]))
 }
 
 // makeRaw asks for keys as VT sequences and for VT output, both in UTF-8. A

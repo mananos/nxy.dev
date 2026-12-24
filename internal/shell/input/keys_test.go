@@ -23,6 +23,8 @@ func k(kinds ...Kind) []Key {
 
 func paste(s string) []Key { return []Key{{Kind: Paste, Text: s}} }
 
+func at(kind Kind, col, row int) Key { return Key{Kind: kind, Col: col, Row: row} }
+
 func decode(chunks ...[]byte) []Key {
 	var d Decoder
 	var out []Key
@@ -60,6 +62,14 @@ func TestKeys(t *testing.T) {
 		{"paste drops controls and escape sequences", "\x1b[200~a\x1b[31mb\x03c\u009b\x1b[201~\r", append(paste("a[31mbc"), k(Enter)...)},
 		{"paste keeps emoji", "\x1b[200~ñ 👩‍💻\x1b[201~", paste("ñ 👩‍💻")},
 		{"invalid bytes are dropped", "a\xff\xc3b", r("ab")},
+		{"page up and down", "\x1b[5~\x1b[6~\x1b[5;5~\x1b[6;2~", k(PageUp, PageDown, PageUp, PageDown)},
+		{"ctrl+s", "\x13", k(CtrlS)},
+		{"wheel", "\x1b[<64;10;5M\x1b[<65;1;1M\x1b[<80;2;3M", []Key{at(WheelUp, 9, 4), at(WheelDown, 0, 0), at(WheelUp, 1, 2)}},
+		{"press, drag and release", "\x1b[<0;3;2M\x1b[<32;300;120M\x1b[<0;300;120m", []Key{at(MousePress, 2, 1), at(MouseDrag, 299, 119), at(MouseRelease, 299, 119)}},
+		{"other buttons and moves are ignored", "\x1b[<2;1;1M\x1b[<2;1;1m\x1b[<1;1;1M\x1b[<34;1;1M\x1b[<35;1;1M\x1b[<66;1;1M\x1b[<67;1;1M\x1b[<128;1;1Ma", r("a")},
+		{"old mouse format", "\x1b[M !!a\x1b[M`\x7f\xffb\x1b[M#[Ac", r("abc")},
+		{"broken old mouse format", "\x1b[M \x1b[A\x1b[M\r", k(Up, Enter)},
+		{"broken mouse sequences", "\x1b[<M\x1b[<0;1M\x1b[<0;1;1;1M\x1b[<0;0;0M\x1b[<0;1;1~\x1b[<0;1\x1b[B\x1b[0;1;1Mz", append(k(Down), r("z")...)},
 	}
 	for _, c := range cases {
 		in := []byte(c.in)
@@ -92,6 +102,22 @@ func TestKeys(t *testing.T) {
 	d.Feed([]byte("\x1b[1;"))
 	if got := d.Flush(); len(got) != 0 || d.Pending() {
 		t.Fatalf("unfinished sequence: got %+v, pending %v", got, d.Pending())
+	}
+	// a mouse sequence that arrives slowly is never dropped half way, which
+	// would leave the rest to be read as text
+	for _, c := range []struct {
+		first, rest string
+		want        []Key
+	}{
+		{"\x1b[<0;1", ";1M", []Key{at(MousePress, 0, 0)}},
+		{"\x1b[<", "64;1;1M", []Key{at(WheelUp, 0, 0)}},
+		{"\x1b[M ", "!!", nil},
+	} {
+		got := d.Feed([]byte(c.first))
+		got = append(got, d.Flush()...)
+		if got = append(got, d.Feed([]byte(c.rest))...); !slices.Equal(got, c.want) {
+			t.Fatalf("slow mouse %q %q: got %+v", c.first, c.rest, got)
+		}
 	}
 	// half a letter and an open paste are not cut by the deadline
 	d.Feed([]byte("\xc3"))

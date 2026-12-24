@@ -40,6 +40,7 @@ type Live struct {
 	mu      sync.Mutex
 	chat    chat.Chat        // of the saved records
 	records []session.Record // saved, in order; only appended to
+	summary session.Summary  // of records, for the title
 	changed chan struct{}    // closed and replaced when there is news for a follower
 	ended   bool             // no more records will come
 	failed  error            // why it stopped being saved
@@ -130,8 +131,9 @@ func (l *Live) publish(r session.Record) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if r.Event != nil {
-		l.chat.Apply(*r.Event)
+		l.chat.ApplyAt(*r.Event, r.At)
 	}
+	l.summary.Add(r)
 	l.records = append(l.records, r)
 	l.wake()
 }
@@ -230,6 +232,14 @@ func (l *Live) Providers(refresh string) ([]chat.Provider, error) {
 		return nil, err
 	}
 	return l.engine.Providers(refresh)
+}
+
+// Title is the one given by hand, or else the first message; empty if there is
+// neither.
+func (l *Live) Title() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.summary.Title()
 }
 
 // Snapshot is the conversation as saved, and the number of the last record in

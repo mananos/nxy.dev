@@ -81,31 +81,55 @@ type Lines struct {
 	Removed int `json:"removed"`
 }
 
+// Sign is what an edit did with a line.
+type Sign string
+
+// What a line of an edit can be. ChangeCut stands for lines that are left out,
+// and has neither number nor text.
+const (
+	ChangeAdded   Sign = "+"
+	ChangeRemoved Sign = "-"
+	ChangeKept    Sign = " "
+	ChangeCut     Sign = "…"
+)
+
+// Change is one line shown of an edit. Number is that of the file as it was for
+// a removed or kept line, and as it is left for an added one.
+type Change struct {
+	Sign   Sign   `json:"sign"`
+	Number int    `json:"number,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
 // Event is one thing that happened in a conversation. Type says which of the
 // other fields are meaningful.
 type Event struct {
 	Type Type `json:"type"`
 	// ID names a block, a tool or a question. Engines repeat block ids
 	// from one turn to the next.
-	ID       string          `json:"id,omitempty"`
-	Delta    string          `json:"delta,omitempty"`
-	Text     string          `json:"text,omitempty"`
-	Result   Result          `json:"result,omitempty"`
-	Trouble  Trouble         `json:"trouble,omitempty"` // of a failed turn or a rejected message
-	Tool     string          `json:"tool,omitempty"`
-	Input    json.RawMessage `json:"input,omitempty"`
-	Failed   bool            `json:"failed,omitempty"`
-	Blocked  bool            `json:"blocked,omitempty"` // of a tool that ended: nxy did not let it run
-	Action   Action          `json:"action,omitempty"`  // of a tool that started
-	Lines    *Lines          `json:"lines,omitempty"`   // of an edit that ended; nil if not counted
-	Level    string          `json:"level,omitempty"`   // of a notice
-	Question *Ask            `json:"question,omitempty"`
-	Answer   *Answer         `json:"answer,omitempty"`
-	Queue    *Pending        `json:"queue,omitempty"`
-	Usage    *Spend          `json:"usage,omitempty"`
-	Retry    *Attempt        `json:"retry,omitempty"`
-	Model    string          `json:"model,omitempty"`
-	Effort   string          `json:"effort,omitempty"`
+	ID      string          `json:"id,omitempty"`
+	Delta   string          `json:"delta,omitempty"`
+	Text    string          `json:"text,omitempty"`
+	Result  Result          `json:"result,omitempty"`
+	Trouble Trouble         `json:"trouble,omitempty"` // of a failed turn or a rejected message
+	Tool    string          `json:"tool,omitempty"`
+	Input   json.RawMessage `json:"input,omitempty"`
+	Failed  bool            `json:"failed,omitempty"`
+	Blocked bool            `json:"blocked,omitempty"` // of a tool that ended: nxy did not let it run
+	Action  Action          `json:"action,omitempty"`  // of a tool that started
+	Lines   *Lines          `json:"lines,omitempty"`   // of an edit that ended; nil if not counted
+	Changes []Change        `json:"changes,omitempty"` // of an edit that ended; none if not told
+	// Count is the lines a tool that ended read, or the results of its search;
+	// nil if not known.
+	Count    *int     `json:"count,omitempty"`
+	Level    string   `json:"level,omitempty"` // of a notice
+	Question *Ask     `json:"question,omitempty"`
+	Answer   *Answer  `json:"answer,omitempty"`
+	Queue    *Pending `json:"queue,omitempty"`
+	Usage    *Spend   `json:"usage,omitempty"`
+	Retry    *Attempt `json:"retry,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
 	// Session is what the engine goes on with this conversation by. It means
 	// nothing to anyone else.
 	Session string      `json:"session,omitempty"`
@@ -125,6 +149,8 @@ type ModelInfo struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`
 	Window   *int   `json:"window,omitempty"` // nil if not known
+	// Efforts are the thinking levels it has, lowest first; none if not known.
+	Efforts []string `json:"efforts,omitempty"`
 }
 
 // Provider is a model service of the engine that can be signed in to.

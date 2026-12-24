@@ -85,14 +85,97 @@ func TestTranslate(t *testing.T) {
 		if e.Lines == nil || *e.Lines != (chat.Lines{Added: 2, Removed: 1}) {
 			t.Errorf("lines = %+v", e.Lines)
 		}
+		wantChanges := []chat.Change{
+			{Sign: chat.ChangeKept, Number: 1, Text: "a"}, {Sign: chat.ChangeRemoved, Number: 2, Text: "b"},
+			{Sign: chat.ChangeAdded, Number: 2, Text: "c"}, {Sign: chat.ChangeAdded, Number: 3, Text: "d"}, {Sign: chat.ChangeCut},
+		}
+		if !reflect.DeepEqual(e.Changes, wantChanges) {
+			t.Errorf("changes = %+v", e.Changes)
+		}
+		// padded numbers and empty lines, as Pi writes them
+		e = end("edit", `"result":{"content":"ok","details":{"diff":"    ...\n-  9 \n+ 10   x"}},"isError":false`)
+		wantChanges = []chat.Change{
+			{Sign: chat.ChangeCut}, {Sign: chat.ChangeRemoved, Number: 9}, {Sign: chat.ChangeAdded, Number: 10, Text: "  x"},
+		}
+		if !reflect.DeepEqual(e.Changes, wantChanges) {
+			t.Errorf("changes = %+v", e.Changes)
+		}
+		// one that is not understood gives none
+		if e := end("edit", `"result":{"content":"ok","details":{"diff":"+1 a\n@@ otro @@"}},"isError":false`); e.Changes != nil {
+			t.Errorf("changes = %+v", e.Changes)
+		}
 		for _, e := range []chat.Event{
 			end("edit", `"result":{"content":"no"},"isError":true`),
 			end("edit", `"result":{"content":"ok","details":"otra cosa"},"isError":false`),
 			end("bash", `"result":{"content":"ok","details":{"diff":`+diff+`}},"isError":false`),
 		} {
-			if e.Lines != nil || e.Text == "" {
+			if e.Lines != nil || e.Changes != nil || e.Text == "" {
 				t.Errorf("ended = %+v", e)
 			}
+		}
+	})
+
+	t.Run("the lines of a write", func(t *testing.T) {
+		n, changes := countLines("a\nb\n", "a\nc\n")
+		want := []chat.Change{
+			{Sign: chat.ChangeKept, Number: 1, Text: "a"}, {Sign: chat.ChangeRemoved, Number: 2, Text: "b"},
+			{Sign: chat.ChangeAdded, Number: 2, Text: "c"},
+		}
+		if n == nil || *n != (chat.Lines{Added: 1, Removed: 1}) || !reflect.DeepEqual(changes, want) {
+			t.Errorf("%+v, %+v", n, changes)
+		}
+		// far apart, what is between them is cut
+		between := strings.Repeat("=\n", 20)
+		_, changes = countLines("x\n"+between+"y\n", "X\n"+between+"Y\n")
+		if len(changes) != 11 || changes[5] != (chat.Change{Sign: chat.ChangeCut}) || changes[10].Number != 22 {
+			t.Errorf("%+v", changes)
+		}
+		// a huge one is capped, in lines and in the length of each
+		n, changes = countLines("", strings.Repeat(strings.Repeat("é", 2000)+"\n", 1000))
+		if n.Added != 1000 || len(changes) != maxChanges || len([]rune(changes[0].Text)) != maxChangeText {
+			t.Errorf("%+v, %d", n, len(changes))
+		}
+	})
+
+	t.Run("how much a tool read or found, only if it came whole", func(t *testing.T) {
+		count := func(tool, result string, failed bool) *int {
+			t.Helper()
+			tr := translator{words: es}
+			line, err := json.Marshal(map[string]any{"type": "tool_execution_end", "toolCallId": "c", "toolName": tool,
+				"result": json.RawMessage(result), "isError": failed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tr.translate(line)[0].Count
+		}
+		for _, c := range []struct {
+			tool, result string
+			want         int // -1: not known
+		}{
+			{"read", `{"content":"a\nb\nc\n"}`, 3},
+			{"read", `{"content":"a\n\nc"}`, 3},
+			{"read", `{"content":"a","details":{"truncation":{"truncated":true}}}`, -1},
+			{"read", `{"content":"a\n\n[7 more lines in file. Use offset=2 to continue.]"}`, -1},
+			{"read", `{"content":[{"type":"text","text":"Read image file [image/png]"},{"type":"image"}]}`, -1},
+			{"read", `{"content":""}`, -1},
+			{"grep", `{"content":"a.go:1: x\na.go-2- y\nb.go:9: x"}`, 2},
+			{"grep", `{"content":"No matches found"}`, 0},
+			{"grep", `{"content":"a.go:1: x…\n\n[Some lines truncated]","details":{"linesTruncated":true}}`, 1},
+			{"grep", `{"content":"a.go:1: x","details":{"matchLimitReached":1}}`, -1},
+			{"grep", `{"content":"a.go:1: x","details":{"truncation":{}}}`, -1},
+			{"find", `{"content":"a.go\nb.go"}`, 2},
+			{"find", `{"content":"No files found matching pattern"}`, 0},
+			{"find", `{"content":"a.go","details":{"resultLimitReached":1}}`, -1},
+			{"ls", `{"content":"a.go"}`, -1},
+			{"bash", `{"content":"a"}`, -1},
+		} {
+			got := count(c.tool, c.result, false)
+			if c.want < 0 && got != nil || c.want >= 0 && (got == nil || *got != c.want) {
+				t.Errorf("%s %s: %v, want %d", c.tool, c.result, got, c.want)
+			}
+		}
+		if got := count("read", `{"content":"no existe"}`, true); got != nil {
+			t.Errorf("of a failed one: %d", *got)
 		}
 	})
 

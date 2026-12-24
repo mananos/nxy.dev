@@ -1,10 +1,17 @@
 package render
 
-import "github.com/mananos/nxy.dev/v2/internal/words"
+import (
+	"cmp"
+	"strings"
+
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/words"
+)
 
 // Menu is a list that takes the place of the box: to choose from, or only to be
 // read.
 type Menu struct {
+	Kind    MenuKind // what its plate says, if not only to be read
 	Title   string
 	Filter  string      // what was written to narrow the list
 	Empty   string      // said when there are no entries
@@ -13,6 +20,9 @@ type Menu struct {
 	// shown.
 	Selected int
 	Info     bool // only to be read
+	// Note says which entry is the one in use, and Help which keys it takes,
+	// instead of what every list says.
+	Note, Help string
 }
 
 // MenuEntry is one line of a Menu. Entries of the same Group go together.
@@ -20,55 +30,129 @@ type MenuEntry struct {
 	Group   string
 	Text    string
 	Current bool // the one in use
+	// Levels are those to choose from of the entry chosen, and Level the one
+	// marked, -1 for none.
+	Levels []string
+	Level  int
 }
 
 // menuRows draws a menu in at most `most` rows, which scroll to keep the
 // selected entry in view, and finds where the cursor goes: after the filter.
 func menuRows(w *words.Words, m Menu, width, most int, noColor bool) (out []row, cursorCol int) {
-	title, help := m.Title, w.Say("shell.menu.help")
+	help := cmp.Or(m.Help, w.Say("shell.menu.help"))
+	var head row
 	if m.Info {
 		help = w.Say("shell.menu.help_info")
+		head = wrap(line{spans: []span{{m.Title, attention}}, cut: true}, width, noColor)[0]
+		cursorCol = head.width()
 	} else {
-		title += ": " + oneLine(m.Filter)
+		said := []span{{m.Title + ": " + oneLine(m.Filter), bold}}
+		if m.Kind == MenuModel && strings.HasSuffix(m.Title, "?") {
+			said = []span{{m.Title, bold}}
+			if f := oneLine(m.Filter); f != "" {
+				said = append(said, span{"  " + f, plain})
+			}
+		}
+		head, cursorCol = plateRow(w.Say(plates[m.Kind]), false, said, width, noColor)
 	}
-	head := wrap(line{spans: []span{{title, attention}}, cut: true}, width, noColor)[0]
 	out = []row{head}
-	cursorCol = min(head.width, max(width-1, 0))
+	cursorCol = min(cursorCol, max(width-1, 0))
 	n := most - 1
 	var foot []row
 	if n >= 3 {
-		foot = wrap(line{spans: []span{{help, dim}}, cut: true}, width, noColor)
+		if m.Help != "" && !m.Info {
+			foot = []row{keyRow(help, width, noColor)}
+		} else {
+			foot = wrap(line{spans: []span{{help, dim}}, cut: true}, width, noColor)
+		}
 		n--
 	}
 	if n > 0 {
-		out = append(out, listRows(w, m, width, n, noColor)...)
+		list := listRows(w, m, width, n, noColor)
+		if !m.Info {
+			list = grounded(list, boxGround, width, noColor)
+		}
+		out = append(out, list...)
 	}
 	return append(out, foot...), cursorCol
+}
+
+// levelLines is the line of the entry chosen with its levels, which go beside
+// its name if they fit, or else below, and then only the marked one if need be.
+func levelLines(w *words.Words, name line, e MenuEntry, width int, noColor bool) []line {
+	chips := func(levels []string, marked int) row {
+		out := row(canvas.Cells("   "+w.Say("shell.menu.levels")+" ", theme(noColor)[dim]))
+		for i, level := range levels {
+			st, chip := canvas.Style{Bg: canvas.RGB(0x2a2720)}, " "+level+" "
+			switch {
+			case noColor:
+				st = canvas.Style{}
+				if i == marked {
+					st, chip = canvas.Style{Bold: true}, "["+level+"]"
+				}
+			case i == marked:
+				st = canvas.Style{Bold: true, Fg: canvas.Background, Bg: canvas.Yellow}
+			}
+			out = append(out, canvas.Cells(" ", canvas.Style{})...)
+			out = append(out, canvas.Cells(chip, st)...)
+		}
+		return out
+	}
+	drawn := func(cells row) line {
+		return line{card: func(width int, _ bool) row { return canvas.Truncate(cells, width) }}
+	}
+	under := chips(e.Levels, e.Level)
+	var beside row
+	for _, s := range name.spans {
+		beside = append(beside, canvas.Cells(s.text, theme(noColor)[s.style])...)
+	}
+	beside = append(beside, under...)
+	if beside.width() <= width {
+		return []line{drawn(beside)}
+	}
+	if under.width() > width {
+		one := max(e.Level, 0)
+		under = chips(e.Levels[one:one+1], e.Level-one)
+		if under.width() > width { // without the word before them
+			under = under[len(under)-min(width, len(under)):]
+		}
+	}
+	return []line{name, drawn(under)}
 }
 
 // listRows are the n rows of the entries that are shown.
 func listRows(w *words.Words, m Menu, width, n int, noColor bool) []row {
 	var all []line
-	var group []int // of each line, the one that names its group; -1 for none
-	at, header := 0, -1
+	var group []int               // of each line, the one that names its group; -1 for none
+	at, header, below := 0, -1, 0 // below: the rows of the chosen one after its own
 	for i, e := range m.Entries {
 		if m.Info {
 			all = append(all, text(oneLine(e.Text), plain))
 			continue
 		}
 		if e.Group != "" && (i == 0 || e.Group != m.Entries[i-1].Group) {
+			if len(all) > 0 { // air between the groups
+				all, group = append(all, line{}), append(group, -1)
+			}
 			header = len(all)
-			all, group = append(all, text(oneLine(e.Group), dim)), append(group, header)
+			all, group = append(all, text(oneLine(e.Group), bold)), append(group, header)
 		}
-		lead, st := "  ", plain
+		lead, st := span{"  ", plain}, plain
 		if i == m.Selected {
-			lead, st, at = "→ ", bold, len(all)
+			lead, st, at = span{"› ", live}, bold, len(all)
 		}
-		s := lead + oneLine(e.Text)
+		spans := []span{lead, {oneLine(e.Text), st}}
 		if e.Current {
-			s += " · " + w.Say("shell.menu.current")
+			spans = append(spans, span{"  " + cmp.Or(m.Note, w.Say("shell.menu.current")), code})
 		}
-		all, group = append(all, line{spans: []span{{s, st}}, cut: true}), append(group, header)
+		chosen := []line{{spans: spans, cut: true}}
+		if i == m.Selected && len(e.Levels) > 0 {
+			chosen = levelLines(w, chosen[0], e, width, noColor)
+			below = len(chosen) - 1
+		}
+		for _, l := range chosen {
+			all, group = append(all, l), append(group, header)
+		}
 	}
 	if len(all) == 0 {
 		all = []line{text(m.Empty, dim)}
@@ -84,6 +168,9 @@ func listRows(w *words.Words, m Menu, width, n int, noColor bool) []row {
 		return rows[from:min(from+n, len(rows))]
 	}
 	from := max(min(at-n/2, len(all)-n), 0)
+	if n > below {
+		from = max(from, at+below+1-n)
+	}
 	shown := all[from:min(from+n, len(all))]
 	for i, l := range shown {
 		// the group of the first one shown stays in view

@@ -28,18 +28,18 @@ func markdown(s string) []line {
 			continue
 		}
 		if fenced != "" {
-			out = append(out, line{spans: []span{{"  ", plain}, {l, code}}, hang: 2})
+			out = append(out, line{spans: []span{{"  ", plain}, {l, code}}, hang: 2, lead: 2})
 			continue
 		}
 		if m := heading.FindStringSubmatch(l); m != nil {
 			out = append(out, text(m[1], bold))
 		} else if m := bullet.FindStringSubmatch(l); m != nil {
-			lead := m[1] + "• "
+			lead := m[1] + "· "
 			out = append(out, line{spans: append([]span{{lead, plain}}, inline(m[2])...), hang: Width(lead)})
 		} else if m := number.FindStringSubmatch(l); m != nil {
 			out = append(out, line{spans: append([]span{{m[1], plain}}, inline(m[2])...), hang: Width(m[1])})
 		} else if quoted, ok := strings.CutPrefix(l, ">"); ok {
-			out = append(out, line{spans: append([]span{{"│ ", dim}}, inline(strings.TrimPrefix(quoted, " "))...), hang: 2})
+			out = append(out, line{spans: append([]span{{"│ ", dim}}, inline(strings.TrimPrefix(quoted, " "))...), hang: 2, lead: 2})
 		} else {
 			out = append(out, line{spans: inline(l)})
 		}

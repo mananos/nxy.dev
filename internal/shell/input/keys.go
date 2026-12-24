@@ -36,12 +36,22 @@ const (
 	KillToEnd
 	CtrlC
 	CtrlD
+	CtrlS
+	PageUp
+	PageDown
+	// The mouse. These carry where it happened.
+	WheelUp
+	WheelDown
+	MousePress // of the left button, as the two that follow
+	MouseDrag
+	MouseRelease
 )
 
-// Key is one key press, or one whole paste.
+// Key is one key press, one whole paste or one thing the mouse did.
 type Key struct {
-	Kind Kind
-	Text string
+	Kind     Kind
+	Text     string
+	Col, Row int // of the mouse, from 0 at the top left
 }
 
 // EscWait is how long a Pending decoder waits for the rest of a sequence before
@@ -50,7 +60,11 @@ const EscWait = 50 * time.Millisecond
 
 const esc = 0x1b
 
-var pasteEnd = []byte("\x1b[201~")
+var (
+	pasteEnd = []byte("\x1b[201~")
+	sgrMouse = []byte("\x1b[<")
+	oldMouse = []byte("\x1b[M")
+)
 
 var controls = map[byte]Kind{
 	'\r': Enter, '\n': NewLine, '\t': Tab,
@@ -63,6 +77,7 @@ var controls = map[byte]Kind{
 	0x10: Up, 0x0e: Down, // Ctrl+P, Ctrl+N
 	0x15: KillToStart, 0x0b: KillToEnd, // Ctrl+U, Ctrl+K
 	0x03: CtrlC, 0x04: CtrlD,
+	0x13: CtrlS,
 }
 
 // Decoder reads keys from a byte stream that may be cut anywhere. The zero value
@@ -93,9 +108,12 @@ func (d *Decoder) Feed(b []byte) []Key {
 	return out
 }
 
-// Pending reports that an escape is waiting for what follows it.
+// Pending reports that an escape is waiting for what follows it. The start of a
+// mouse sequence is not one: nobody types it, and dropping it would leave the
+// rest to be read as text.
 func (d *Decoder) Pending() bool {
-	return !d.pasting && len(d.buf) > 0 && d.buf[0] == esc
+	return !d.pasting && len(d.buf) > 0 && d.buf[0] == esc &&
+		!bytes.HasPrefix(d.buf, sgrMouse) && !bytes.HasPrefix(d.buf, oldMouse)
 }
 
 // Flush ends the wait: an escape alone is the Esc key and an unfinished sequence
@@ -211,6 +229,9 @@ func (d *Decoder) escape(out *[]Key) int {
 
 // csi decodes ESC [ parameters final.
 func (d *Decoder) csi(out *[]Key) int {
+	if bytes.HasPrefix(d.buf, oldMouse) {
+		return d.skipOldMouse()
+	}
 	i := 2
 	for i < len(d.buf) && d.buf[i] >= 0x20 && d.buf[i] <= 0x3f {
 		i++
@@ -221,6 +242,12 @@ func (d *Decoder) csi(out *[]Key) int {
 	last := d.buf[i]
 	if last < 0x40 || last > 0x7e {
 		return i // broken: what follows is read on its own
+	}
+	if bytes.HasPrefix(d.buf, sgrMouse) {
+		if k, ok := mouse(string(d.buf[len(sgrMouse):i]), last); ok {
+			*out = append(*out, k)
+		}
+		return i + 1
 	}
 	first, mod, _ := strings.Cut(string(d.buf[2:i]), ";")
 	number, _ := strconv.Atoi(first)
@@ -237,6 +264,10 @@ func (d *Decoder) csi(out *[]Key) int {
 			kind, ok = End, true
 		case 3:
 			kind, ok = Delete, true
+		case 5:
+			kind, ok = PageUp, true
+		case 6:
+			kind, ok = PageDown, true
 		case 200:
 			d.pasting = true
 		}
@@ -256,6 +287,59 @@ func (d *Decoder) csi(out *[]Key) int {
 	}
 	*out = append(*out, Key{Kind: kind})
 	return i + 1
+}
+
+// skipOldMouse takes ESC [ M and the three bytes that follow it, which a
+// terminal without the SGR format sends. A control byte among them means it was
+// cut short: that byte is read on its own.
+func (d *Decoder) skipOldMouse() int {
+	end := len(oldMouse) + 3
+	for i := len(oldMouse); i < min(len(d.buf), end); i++ {
+		if d.buf[i] < 0x20 {
+			return i
+		}
+	}
+	if len(d.buf) < end {
+		return 0
+	}
+	return end
+}
+
+// mouse reads an SGR report, ESC [ < button ; column ; row and M, or m on
+// letting go. It reports false for what nothing is done with.
+func mouse(params string, last byte) (Key, bool) {
+	fields := strings.Split(params, ";")
+	if len(fields) != 3 || last != 'M' && last != 'm' {
+		return Key{}, false
+	}
+	var n [3]int
+	for i, f := range fields {
+		v, err := strconv.Atoi(f)
+		if err != nil || v < 0 {
+			return Key{}, false
+		}
+		n[i] = v
+	}
+	if n[1] < 1 || n[2] < 1 {
+		return Key{}, false
+	}
+	// shift 4, alt 8 and ctrl 16 change nothing
+	var kind Kind
+	switch button := n[0] &^ (4 | 8 | 16); {
+	case button == 64 && last == 'M':
+		kind = WheelUp
+	case button == 65 && last == 'M':
+		kind = WheelDown
+	case button == 0 && last == 'M':
+		kind = MousePress
+	case button == 32 && last == 'M': // 32 is moving
+		kind = MouseDrag
+	case button == 0:
+		kind = MouseRelease
+	default:
+		return Key{}, false
+	}
+	return Key{Kind: kind, Col: n[1] - 1, Row: n[2] - 1}, true
 }
 
 // final is the key named by the last byte of a CSI or SS3 sequence.

@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"errors"
+	"io"
 	"os"
 	"sync"
 
@@ -23,10 +24,13 @@ type Terminal struct {
 	input   chan []byte
 	shut    func() // closes input, once
 	before  state
+	control io.StringWriter // where the modes of the terminal are asked for: out
 
-	mu     sync.Mutex // guards lease and closed
+	mu     sync.Mutex // guards lease, closed, full and shown
 	lease  *reading   // nil while lent or closed
 	closed bool
+	full   bool // the full screen was asked for
+	shown  bool // and is on now: not while lent or closed
 
 	closeErr error
 }
@@ -44,6 +48,14 @@ const (
 	pasteOff = "\x1b[?2004l"
 )
 
+// The sequences of the full screen: the other screen (1049), the mouse with its
+// buttons and drags (1002) told in the SGR format (1006), and no cursor. They
+// are undone in the reverse order.
+const (
+	fullOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l"
+	fullOff = "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+)
+
 // Check reports, changing nothing, whether Open can work with in and out:
 // ErrNotTerminal if they are not a terminal.
 func Check(in, out *os.File) error {
@@ -58,7 +70,7 @@ func Open(in, out *os.File) (*Terminal, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Terminal{in: in, out: out, input: make(chan []byte), before: before}
+	t := &Terminal{in: in, out: out, input: make(chan []byte), before: before, control: out}
 	t.shut = sync.OnceFunc(func() { close(t.input) })
 	if err := t.take(); err != nil {
 		return nil, err
@@ -78,9 +90,15 @@ func (t *Terminal) take() error {
 		return errors.Join(err, restore(t.in, t.out, t.before))
 	}
 	// so that pasting several lines does not press Enter at each one
-	if _, err := t.out.WriteString(pasteOn); err != nil {
+	if _, err := t.control.WriteString(pasteOn); err != nil {
 		r.close()
 		return errors.Join(err, restore(t.in, t.out, t.before))
+	}
+	if t.full {
+		if err := t.screen(true); err != nil {
+			r.close()
+			return errors.Join(err, t.screen(false), restore(t.in, t.out, t.before))
+		}
 	}
 	t.lease = &reading{reader: r, stop: make(chan struct{}), done: make(chan struct{})}
 	go t.read(t.lease)
@@ -118,8 +136,40 @@ func (t *Terminal) leave() error {
 		l.reader.close()
 		t.lease = nil
 	}
-	_, _ = t.out.WriteString(pasteOff) // fails only if the terminal is gone
+	// these fail only if the terminal is gone
+	if t.shown {
+		_ = t.screen(false)
+	}
+	_, _ = t.control.WriteString(pasteOff)
 	return restore(t.in, t.out, t.before)
+}
+
+// screen asks for the full screen or leaves it. Leaving a screen that is not on
+// would move the cursor, so it is only done after asking for it.
+func (t *Terminal) screen(on bool) error {
+	sequences := fullOff
+	if on {
+		sequences = fullOn
+	}
+	t.shown = on
+	_, err := t.control.WriteString(sequences)
+	return err
+}
+
+// Full turns the full screen on or off: another screen, the mouse and no cursor.
+// It stays as asked across Lend, and Close leaves it. ErrNotHeld once the
+// terminal is closed or while it is lent.
+func (t *Terminal) Full(on bool) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lease == nil {
+		return ErrNotHeld
+	}
+	t.full = on
+	if on == t.shown {
+		return nil
+	}
+	return t.screen(on)
 }
 
 // Input gives what is typed, as UTF-8 and terminal sequences; a chunk may cut

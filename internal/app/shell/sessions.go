@@ -14,7 +14,7 @@ func (s *shell) sessions(arg string) {
 		return
 	}
 	said := s.Words
-	s.open(said.Say("shell.menu.session"), "", func() ([]option, error) {
+	s.open(render.MenuSessions, said.Say("shell.menu.session"), "", func() ([]option, error) {
 		entries, err := store.List()
 		var out []option
 		for _, e := range entries {
@@ -72,11 +72,12 @@ func (s *shell) entered(c change) {
 		return
 	}
 	o := c.opened
-	s.before += s.painter.Close(s.chat, s.cols)
 	s.painter.Reset()
 	s.Chat, s.ID = o.Chat, o.ID
 	s.rejected, s.unusable = "", o.Missing
 	s.chat, s.last = o.Chat.Snapshot()
+	s.heading = o.Chat.Title()
+	s.painter.Note(s.chat)
 	s.follow(s.last)
 	s.ask, s.answered, s.menu = nil, nil, nil
 	s.noProvider, s.pick = false, false

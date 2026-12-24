@@ -52,6 +52,9 @@ type fakeLog struct {
 	closed bool
 }
 
+// clock gives each record a time, a second after the one before.
+func clock(n int) time.Time { return time.Date(2026, 1, 2, 3, 0, n, 0, time.UTC) }
+
 func (l *fakeLog) Append(e chat.Event) (session.Record, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -59,7 +62,7 @@ func (l *fakeLog) Append(e chat.Event) (session.Record, error) {
 		return session.Record{}, l.fail
 	}
 	l.last++
-	r := session.Record{N: l.last, Event: &e}
+	r := session.Record{N: l.last, At: clock(l.last), Event: &e}
 	line, err := r.Line()
 	if err != nil {
 		return session.Record{}, err
@@ -75,7 +78,7 @@ func (l *fakeLog) Rename(title string) (session.Record, error) {
 		return session.Record{}, l.fail
 	}
 	l.last++
-	r := session.Record{N: l.last, Title: &title}
+	r := session.Record{N: l.last, At: clock(l.last), Title: &title}
 	line, err := r.Line()
 	if err != nil {
 		return session.Record{}, err
@@ -396,4 +399,60 @@ func TestFollow(t *testing.T) {
 			_, open = next(t, unread)
 		}
 	})
+}
+
+func TestLiveTitle(t *testing.T) {
+	engine, log := newEngine(), &fakeLog{}
+	store := &fakeStore{log: log}
+	config := Config{Store: store, Header: header(), Launch: func(Options) (Engine, error) { return engine, nil }}
+	l, err := Start(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := l.Follow(t.Context(), 0)
+	title := func(want string) {
+		t.Helper()
+		if got := l.Title(); got != want {
+			t.Fatalf("title = %q, want %q", got, want)
+		}
+	}
+	title("")
+	engine.emit(
+		chat.Event{Type: chat.User, Text: "arreglá\n  el login"}, turn,
+		chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash"},
+		chat.Event{Type: chat.ToolEnded, ID: "t"},
+		chat.Event{Type: chat.Session, Session: "/pi/uno"},
+		chat.Event{Type: chat.TurnEnded, Result: chat.Done},
+	)
+	for range 6 {
+		next(t, ch)
+	}
+	title("arreglá el login")
+	for _, c := range []struct{ name, want string }{{"Lo del login", "Lo del login"}, {"", "arreglá el login"}, {"A mano", "A mano"}} {
+		if err := l.Rename(c.name); err != nil {
+			t.Fatal(err)
+		}
+		next(t, ch)
+		title(c.want)
+	}
+
+	live, _ := l.Snapshot()
+	if it := live.Items[1]; it.Ended.Sub(it.Began) != time.Second || live.Turn.Ended.Sub(live.Turn.Began) != 4*time.Second {
+		t.Fatalf("times: %+v %+v", it, live.Turn)
+	}
+	if got := log.replay(t).Chat; !reflect.DeepEqual(got, live) {
+		t.Fatalf("live %+v\nread %+v", live, got)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	engine = newEngine()
+	again, err := Resume(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if got, _ := again.Snapshot(); !reflect.DeepEqual(got, live) || again.Title() != "A mano" {
+		t.Fatalf("resumed %q %+v", again.Title(), got)
+	}
 }

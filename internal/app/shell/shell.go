@@ -3,7 +3,9 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -18,14 +20,27 @@ import (
 // sizeEvery is how often the size of the terminal is looked at.
 const sizeEvery = 100 * time.Millisecond
 
+// frameEvery is the least time from a screen to the next one: what changes in
+// between is drawn at once.
+const frameEvery = time.Second / 30
+
+// branchEvery is how often the branch is read again.
+const branchEvery = 2 * time.Second
+
 // Config is what the shell runs with.
 type Config struct {
-	Screen  Screen
-	Chat    Chat
-	Words   *words.Words // of the language the person reads
-	NoAsk   bool         // tools run without asking
-	NoColor bool         // NO_COLOR was asked for
-	Choose  bool         // the list of models opens at the start
+	Screen Screen
+	Chat   Chat
+	Words  *words.Words // of the language the person reads
+	// Project names where the shell works, and Branch reads the branch it is on,
+	// empty without git; with no Project there is no header.
+	Project string
+	Branch  func() string
+	NoAsk   bool // tools run without asking
+	NoColor bool // the terminal is given no color
+	// Color256: it is given those of the table of 256, not of 24 bits.
+	Color256 bool
+	Choose   bool // the list of models opens at the start
 	// Asked is the model that was asked for and cannot be used, if Choose;
 	// empty leaves the one of the conversation.
 	Asked string
@@ -44,6 +59,9 @@ type Config struct {
 	// Login runs the program that signs in to a provider, with the terminal it
 	// is lent; nil if there is no way to sign in.
 	Login func(provider string, way chat.LoginWay) (Entered, error)
+	// KeepDefaults saves the model and the effort, empty if not known, that new
+	// chats start with; nil if there is no way to.
+	KeepDefaults func(model, effort string) error
 }
 
 // message is one given to Send, which has not returned yet.
@@ -58,13 +76,21 @@ type message struct {
 type shell struct {
 	Config
 	chat    chat.Chat
+	heading string // the title of the conversation
 	box     input.Box
 	keys    input.Decoder
 	painter render.Painter
-	hint    string // of the last failure
-	echo    echo   // of hint, while the conversation may come to say it too
+	names   map[string]string      // what the models are called
+	named   chan map[string]string // what a read of them gave
+	asked   string                 // the last model its name was looked for
+	hint    string                 // of the last failure
+	echo    echo                   // of hint, while the conversation may come to say it too
 
 	cols, rows int
+
+	branch          string      // the last one read
+	branches        chan string // what a read of it gave
+	reading, reread bool        // a read is under way, and one more is wanted
 
 	ask      *asking         // the question that takes the keys, if any
 	answered map[string]bool // questions answered here
@@ -83,18 +109,25 @@ type shell struct {
 
 	leaving <-chan time.Time // not nil after a first Ctrl+C, while it counts
 
+	recent  []recent      // the saved conversations offered at the start
+	recents chan []recent // what the list of them gave
+
 	menu      *picker       // the list that takes the keys, if any
+	pane      render.Pane   // the view in place of the conversation, if any
 	changes   chan change   // what came of the requests about the model
 	requested chan struct{} // closed once the last of those requests ends
 	changing  int           // changes of model or level not made yet
 	offers    chan offered  // the commands of the engine
+	copies    chan copied   // what came of copying
 
 	ctx       context.Context
 	records   <-chan session.Record // of the conversation; nil if none will come
 	unfollow  context.CancelFunc    // of records
 	last      int                   // number of the last record taken
 	switching bool                  // another conversation is being opened
-	before    string                // to be written before the next frame
+	before    string                // to be written before what is left at the end
+	painted   time.Time             // when the last screen was drawn
+	panics    chan any              // of what runs apart
 	quitting  bool                  // /exit was asked for
 
 	rejected string // the message refused for lack of a login, until one is made
@@ -105,29 +138,45 @@ type shell struct {
 	pick       bool // the list of sessions opens after that login
 }
 
-// Run shows the conversation and takes what is typed until the person leaves,
-// the terminal is gone or ctx is cancelled. It closes neither the screen nor the
-// conversation, and it returns even if the engine does not answer: closing the
+// Run shows the conversation on the full screen and takes what is typed until
+// the person leaves, the terminal is gone or ctx is cancelled. However it ends,
+// also with a panic, the terminal is back as it was, with the conversation on
+// it. It closes neither the screen nor the conversation, and it returns even if the engine does not answer: closing the
 // conversation is what releases what was left waiting for it.
-func Run(ctx context.Context, c Config) error {
+func Run(ctx context.Context, c Config) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if c.Guard == 0 {
 		c.Guard = askGuard
 	}
-	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1),
-		refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), gone: ctx.Done(), ctx: ctx}
-	s.painter.Words, s.painter.NoColor = c.Words, c.NoColor
+	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1), named: make(chan map[string]string),
+		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
+	s.painter.Words, s.painter.NoColor, s.painter.Color256 = c.Words, c.NoColor, c.Color256
 	snapshot, last := c.Chat.Snapshot()
-	s.chat, s.last = snapshot, last
+	s.chat, s.last, s.heading = snapshot, last, c.Chat.Title()
 	s.follow(last)
 	tick := time.NewTicker(sizeEvery)
 	defer tick.Stop()
 	var escape <-chan time.Time // the end of the wait for the rest of a key
+	var due <-chan time.Time    // when what changed is drawn
+	var again <-chan time.Time  // when the branch is read again
+	if c.Branch != nil {
+		s.branch = c.Branch() // for the first screen
+		every := time.NewTicker(branchEvery)
+		defer every.Stop()
+		again = every.C
+	}
 
+	if err := c.Screen.Full(true); err != nil {
+		return errors.Join(err, c.Screen.Full(false))
+	}
+	defer func() { err = errors.Join(err, s.leave()) }() // a panic goes on after it
 	s.measure()
+	s.painter.Note(s.chat)
 	s.nextQuestion()
 	s.unusable = c.Choose
+	s.readRecent()
+	s.readName()
 	switch {
 	case c.NoProvider:
 		if c.Resumed {
@@ -147,10 +196,10 @@ func Run(ctx context.Context, c Config) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return s.leave()
+			return nil
 		case b, ok := <-c.Screen.Input():
 			if !ok || s.press(s.keys.Feed(b)) {
-				return s.leave()
+				return nil
 			}
 			escape = nil
 			if s.keys.Pending() {
@@ -159,17 +208,26 @@ func Run(ctx context.Context, c Config) error {
 		case <-escape:
 			escape = nil
 			if s.press(s.keys.Flush()) {
-				return s.leave()
+				return nil
 			}
 		case r, ok := <-s.records:
 			if !ok {
 				s.records = nil
 				s.unsaved()
+				s.painter.Note(s.chat)
 				break
 			}
 			s.last = r.N
+			// renamed, or the first message of one that had no title
+			if r.Title != nil || (s.heading == "" && r.Event != nil && r.Event.Type == chat.User) {
+				s.heading = s.Chat.Title()
+			}
 			if r.Event != nil {
-				s.chat.Apply(*r.Event)
+				s.chat.ApplyAt(*r.Event, r.At)
+				s.painter.Note(s.chat)
+				if r.Event.Type == chat.ToolEnded { // it may have changed branch
+					s.readBranch()
+				}
 				if r.Event.Type == chat.Model {
 					s.unusable = false
 					if p := s.menu; p != nil && p.start != nil && !p.moved && !p.loading {
@@ -184,6 +242,10 @@ func Run(ctx context.Context, c Config) error {
 			s.delivered(err)
 		case o := <-s.offers:
 			s.checked(o)
+		case c := <-s.copies:
+			s.told(c)
+		case s.recent = <-s.recents:
+		case s.names = <-s.named:
 		case c := <-s.changes:
 			s.changed(c)
 		case err := <-s.refused:
@@ -192,20 +254,75 @@ func Run(ctx context.Context, c Config) error {
 			s.stopped = &queued
 		case <-s.leaving:
 			s.leaving = nil
-		case <-tick.C:
-			if !s.measure() {
+		case p := <-s.panics:
+			panic(p)
+		case <-again:
+			s.readBranch()
+			continue
+		case b := <-s.branches:
+			s.reading = false
+			if s.reread {
+				s.reread = false
+				s.readBranch()
+			}
+			if b == s.branch {
 				continue
 			}
+			s.branch = b
+		case <-tick.C:
+			if !s.measure() && !s.timing() {
+				continue
+			}
+		case <-due:
+			due = nil
 		}
 		if s.fatal != nil {
-			return s.leave()
+			return nil // leaving says it
 		}
 		s.settle()
 		s.nextQuestion()
 		s.dispatch()
+		s.readName()
+		s.hush() // before what it goes by changes again
+		if due != nil {
+			continue
+		}
+		if left := frameEvery - time.Since(s.painted); left > 0 {
+			due = time.After(left)
+			continue
+		}
 		if err := s.paint(); err != nil {
 			return err
 		}
+	}
+}
+
+// aside runs f apart. A panic there goes on in the loop, so that the terminal is
+// left as it was.
+func (s *shell) aside(f func()) {
+	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				select {
+				case s.panics <- fmt.Sprintf("%v\n\n%s", p, debug.Stack()):
+				case <-s.gone:
+				}
+			}
+		}()
+		f()
+	}()
+}
+
+// readBranch reads the branch apart, one read at a time.
+func (s *shell) readBranch() {
+	switch {
+	case s.Branch == nil:
+	case s.reading:
+		s.reread = true
+	default:
+		s.reading = true
+		read := s.Branch
+		s.aside(func() { s.branches <- read() })
 	}
 }
 
@@ -218,13 +335,13 @@ func (s *shell) dispatch() {
 	s.waiting, s.sending = s.waiting[1:], m
 	engine := s.Chat
 	if _, ok := unsure(m.text); ok {
-		go func() {
+		s.aside(func() {
 			names, err := engine.Commands()
 			s.offers <- offered{names, err}
-		}()
+		})
 		return
 	}
-	go func() { s.sent <- engine.Send(m.text) }()
+	s.aside(func() { s.sent <- engine.Send(m.text) })
 }
 
 // delivered takes what Send returned. A message that did not get there goes back
@@ -298,6 +415,14 @@ func (s *shell) unsaved() {
 	s.chat.Apply(chat.Event{Type: chat.Notice, Level: "error", Text: s.Words.Say("shell.unsaved")})
 }
 
+// timing reports whether something is running, whose time is to be drawn again.
+func (s *shell) timing() bool {
+	return s.chat.Turn.Running && (!s.chat.Turn.Began.IsZero() ||
+		slices.ContainsFunc(s.chat.Items[s.chat.Turn.Start:], func(it chat.Item) bool {
+			return it.Kind == chat.KindTool && it.Open
+		}))
+}
+
 // measure reads the size of the terminal and reports whether it changed.
 func (s *shell) measure() bool {
 	cols, rows, err := s.Screen.Size()
@@ -324,10 +449,17 @@ func (s *shell) view() render.View {
 	if s.leaving != nil {
 		hint = s.Words.Say("shell.leave_hint")
 	}
-	return render.View{
-		Words: s.Words, Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
-		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(), Menu: s.menuView(),
+	v := render.View{
+		ModelName: s.names[s.chat.Model],
+		Words:     s.Words, Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
+		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(), Menu: s.menuView(), Pane: s.paneView(),
+		Now: time.Now(), Title: s.heading, Project: s.Project, Branch: s.branch,
 	}
+	for _, r := range s.recent {
+		v.Recent = append(v.Recent, r.Recent)
+	}
+	v.Marked = s.marked(v)
+	return v
 }
 
 // arrived reports whether the conversation already shows a message being sent.
@@ -342,14 +474,23 @@ func (s *shell) arrived(m *message) bool {
 
 func (s *shell) paint() error {
 	s.hush()
-	frame := s.before + s.painter.Paint(s.view())
-	s.before = ""
+	s.painted = time.Now()
+	frame := s.painter.Paint(s.view())
+	if frame == "" {
+		return nil
+	}
 	_, err := io.WriteString(s.Screen, frame)
 	return err
 }
 
-// leave leaves the conversation in the history of the terminal, without the box.
+// leave gives the terminal back as it was and writes the conversation on it,
+// without the box. The screen goes first: the terminal is back even if what
+// follows fails.
 func (s *shell) leave() error {
+	off := s.Screen.Full(false)
+	if s.fatal != nil { // the terminal was not taken back: it is not held
+		off = nil
+	}
 	_, err := io.WriteString(s.Screen, s.before+s.painter.Close(s.chat, s.cols))
-	return errors.Join(s.fatal, err)
+	return errors.Join(s.fatal, off, err)
 }

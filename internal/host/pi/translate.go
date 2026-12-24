@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -111,7 +114,10 @@ func (t *translator) translate(line []byte) []chat.Event {
 	case "tool_execution_end":
 		e := chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError}
 		if r.ToolName == "edit" && !r.IsError {
-			e.Lines = r.Result.edited()
+			e.Lines, e.Changes = r.Result.edited()
+		}
+		if !r.IsError {
+			e.Count = r.Result.count(r.ToolName)
 		}
 		return one(e)
 	case "queue_update":
@@ -148,16 +154,19 @@ func actionOf(tool string) chat.Action {
 	return ""
 }
 
-// edited counts the lines of the diff Pi shows of an edit: each one starts with
-// "+", "-" or a space. It is nil without one.
-func (r *result) edited() *chat.Lines {
+// edited counts the lines of the diff Pi shows of an edit, each one starting with
+// "+", "-" or a space, and gives them. The count is nil without a diff, and the
+// lines if some of it is not understood.
+func (r *result) edited() (*chat.Lines, []chat.Change) {
 	var details struct {
 		Diff string `json:"diff"`
 	}
 	if r == nil || json.Unmarshal(r.Details, &details) != nil || details.Diff == "" {
-		return nil
+		return nil, nil
 	}
 	n := &chat.Lines{}
+	var changes []chat.Change
+	understood := true
 	for _, l := range strings.Split(details.Diff, "\n") {
 		switch {
 		case strings.HasPrefix(l, "+"):
@@ -165,8 +174,85 @@ func (r *result) edited() *chat.Lines {
 		case strings.HasPrefix(l, "-"):
 			n.Removed++
 		}
+		if cutLine.MatchString(l) {
+			changes = addChange(changes, chat.ChangeCut, 0, "")
+			continue
+		}
+		m := diffLine.FindStringSubmatch(l)
+		if m == nil {
+			understood = false
+			continue
+		}
+		number, err := strconv.Atoi(m[2])
+		understood = understood && err == nil
+		changes = addChange(changes, chat.Sign(m[1]), number, m[3])
 	}
-	return n
+	if !understood {
+		changes = nil
+	}
+	return n, changes
+}
+
+var (
+	// diffLine is a line of the diff of an edit, with its number padded with
+	// spaces, and cutLine what stands for those left out.
+	diffLine = regexp.MustCompile(`^([-+ ]) *(\d+)(?: (.*))?$`)
+	cutLine  = regexp.MustCompile(`^ +\.\.\.$`)
+	// moreLines ends what was read up to the limit that was asked for.
+	moreLines = regexp.MustCompile(`\n\n\[\d+ more lines in file\. Use offset=\d+ to continue\.\]$`)
+	// grepLine tells a match, with ":", from a line around it, with "-".
+	grepLine = regexp.MustCompile(`^.*?(:\d+: |-\d+- )`)
+)
+
+// count is the lines a read gave or the results of a search. It is nil unless Pi
+// returned all of them.
+func (r *result) count(tool string) *int {
+	if r == nil {
+		return nil
+	}
+	var details map[string]any
+	if len(r.Details) > 0 && json.Unmarshal(r.Details, &details) != nil {
+		return nil
+	}
+	if tool == "grep" {
+		delete(details, "linesTruncated") // long lines are cut, none is left out
+	}
+	if len(details) > 0 { // some limit was reached, or it is not of text
+		return nil
+	}
+	out, n := r.text(), 0
+	switch tool {
+	case "read":
+		image := slices.ContainsFunc(blocks(r.Content), func(b block) bool { return b.Type != "text" })
+		if image || out == "" || moreLines.MatchString(out) {
+			return nil
+		}
+		n = strings.Count(strings.TrimSuffix(out, "\n"), "\n") + 1
+	case "grep":
+		if out == "No matches found" {
+			break
+		}
+		list, _, _ := strings.Cut(out, "\n\n") // what follows is about the list
+		for _, l := range strings.Split(list, "\n") {
+			if m := grepLine.FindStringSubmatch(l); m != nil && m[1][0] == ':' {
+				n++
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+	case "find":
+		if out == "No files found matching pattern" {
+			break
+		}
+		if out == "" {
+			return nil
+		}
+		n = strings.Count(strings.TrimSuffix(out, "\n"), "\n") + 1
+	default:
+		return nil
+	}
+	return &n
 }
 
 func one(e chat.Event) []chat.Event { return []chat.Event{e} }

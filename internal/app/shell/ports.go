@@ -18,6 +18,11 @@ type Screen interface {
 	Input() <-chan []byte
 	// Size is the size of the visible window.
 	Size() (cols, rows int, err error)
+	// Full turns the full screen on or off: another screen, the mouse and no
+	// cursor. Off, what the terminal showed before is back.
+	Full(on bool) error
+	// Copy puts a text in the clipboard. It may take long.
+	Copy(text string) error
 	// Lend leaves the terminal as it was, calls run, which may give it to another
 	// program, and takes it back, without what was typed meanwhile. An error
 	// means run was not called, or that the terminal could not be taken back.
@@ -57,6 +62,9 @@ type Chat interface {
 	Commands() ([]string, error)
 	// Rename gives the conversation a title.
 	Rename(title string) error
+	// Title is the one given by hand, or else the first message; empty if there
+	// is neither.
+	Title() string
 	// Providers lists the providers that can be signed in to; with the id of one
 	// in refresh, the engine reads it again first.
 	Providers(refresh string) ([]chat.Provider, error)

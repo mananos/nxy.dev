@@ -29,7 +29,7 @@ func (s *shell) login(arg string) {
 		return
 	}
 	said, engine := s.Words, s.Chat
-	s.open(said.Say("shell.menu.login"), arg, func() ([]option, error) {
+	s.open(render.MenuLogin, said.Say("shell.menu.login"), arg, func() ([]option, error) {
 		providers, err := engine.Providers("")
 		providers = slices.Clone(providers)
 		slices.SortStableFunc(providers, func(a, b chat.Provider) int { // the ready ones first
@@ -86,7 +86,7 @@ func (s *shell) ways(p chat.Provider) {
 		s.enter(p, p.Ways[0])
 		return
 	}
-	menu := &picker{title: s.Words.Say("shell.menu.way", "provider", cmp.Or(p.Name, p.ID))}
+	menu := &picker{kind: render.MenuLogin, title: s.Words.Say("shell.menu.way", "provider", cmp.Or(p.Name, p.ID))}
 	for _, way := range p.Ways {
 		menu.options = append(menu.options, option{
 			entry: render.MenuEntry{Text: s.Words.Say(wayKeys[way])},
@@ -112,14 +112,17 @@ func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 	}
 	name := cmp.Or(p.Name, p.ID)
 	s.hint, s.menu = "", nil
-	notice := s.before + s.painter.Clear(s.cols) + s.Words.Say("shell.login.lending", "provider", name) + "\r\n"
-	s.before = ""
+	// the program has the normal screen of the terminal
+	notice := s.before + s.Words.Say("shell.login.lending", "provider", name) + "\r\n"
 	var (
 		ran   bool
 		ended Entered
 		err   error
 	)
-	_, lost := io.WriteString(s.Screen, notice)
+	lost := s.Screen.Full(false)
+	if lost == nil {
+		_, lost = io.WriteString(s.Screen, notice)
+	}
 	if lost == nil {
 		lost = s.Screen.Lend(func() {
 			ran = true
@@ -131,6 +134,15 @@ func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 	if ran {
 		// the program may have left the cursor in the middle of a line
 		s.before = "\r\n"
+	} else {
+		s.before = ""
+	}
+	if lost == nil || !ran { // the terminal is held: all of it is drawn again
+		s.painter.Invalidate()
+		if err := s.Screen.Full(true); err != nil {
+			s.fatal = err
+			return
+		}
 	}
 	switch {
 	case lost != nil && ran:

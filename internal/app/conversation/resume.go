@@ -39,6 +39,9 @@ func Resume(c Config) (*Live, error) {
 		engine: engine, log: log, done: make(chan struct{}), changed: make(chan struct{}),
 		chat: saved.Chat, records: saved.Records,
 	}
+	for _, r := range saved.Records {
+		l.summary.Add(r)
+	}
 	go l.record()
 	return l, nil
 }

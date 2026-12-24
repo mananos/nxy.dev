@@ -1,6 +1,11 @@
 package chat
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+)
 
 // Kind is what an item of the conversation is.
 type Kind string
@@ -32,6 +37,8 @@ type Item struct {
 	Input     json.RawMessage `json:"input,omitempty"`
 	Action    Action          `json:"action,omitempty"`
 	Lines     *Lines          `json:"lines,omitempty"`
+	Changes   []Change        `json:"changes,omitempty"` // see Event.Changes
+	Count     *int            `json:"count,omitempty"`   // see Event.Count
 	Failed    bool            `json:"failed,omitempty"`
 	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
@@ -39,6 +46,11 @@ type Item struct {
 	Trouble   Trouble         `json:"trouble,omitempty"` // of a notice of a failure
 	Question  *Ask            `json:"question,omitempty"`
 	Answer    *Answer         `json:"answer,omitempty"`
+	// Began is when the item appeared, and Ended when a tool or a question was
+	// closed. Zero if not known: what was cut has no end. They come from the
+	// time of the records, so they are not part of the JSON.
+	Began time.Time `json:"-"`
+	Ended time.Time `json:"-"`
 }
 
 // Turn is the state of the current turn, or of the last one.
@@ -48,6 +60,9 @@ type Turn struct {
 	Error   string  `json:"error,omitempty"`
 	Trouble Trouble `json:"trouble,omitempty"`
 	Start   int     `json:"start"` // first item of the turn
+	// Began and Ended are zero if not known, as those of an Item.
+	Began time.Time `json:"-"`
+	Ended time.Time `json:"-"`
 }
 
 // Chat is the snapshot of a conversation. The zero value is an empty one.
@@ -65,18 +80,47 @@ type Chat struct {
 	Context *ContextUse `json:"context,omitempty"`
 }
 
+// LastReply is the last thing the model answered, as it wrote it: its text since
+// the last message or tool that was followed by any. It is "" if there is none.
+func (c Chat) LastReply() string {
+	var said []string
+	for i := len(c.Items) - 1; i >= 0; i-- {
+		it := c.Items[i]
+		if (it.Kind == KindUser || it.Kind == KindTool) && len(said) > 0 {
+			break
+		}
+		if it.Kind == KindText && strings.TrimSpace(it.Text) != "" {
+			said = append(said, it.Text)
+		}
+	}
+	slices.Reverse(said)
+	return strings.Join(said, "\n\n")
+}
+
 // Apply adds an event to the snapshot and returns the index of the first item
 // it changed, or len(Items) if it changed none. Blocks and tools only exist
 // inside a turn: outside one their events are ignored.
-func (c *Chat) Apply(e Event) int {
+func (c *Chat) Apply(e Event) int { return c.ApplyAt(e, time.Time{}) }
+
+// ApplyAt is Apply for an event that happened at a known time.
+func (c *Chat) ApplyAt(e Event, at time.Time) int {
+	n := len(c.Items)
+	first := c.apply(e, at)
+	for i := n; i < len(c.Items); i++ {
+		c.Items[i].Began = at
+	}
+	return first
+}
+
+func (c *Chat) apply(e Event, at time.Time) int {
 	switch e.Type {
 	case TurnStarted:
 		if !c.Turn.Running {
-			c.Turn = Turn{Running: true, Start: len(c.Items)}
+			c.Turn = Turn{Running: true, Start: len(c.Items), Began: at}
 			c.Retry = nil
 		}
 	case TurnEnded:
-		return c.end(e)
+		return c.end(e, at)
 	case User:
 		return c.add(Item{Kind: KindUser, ID: e.ID, Text: e.Text})
 	case Text:
@@ -84,11 +128,11 @@ func (c *Chat) Apply(e Event) int {
 	case Thinking:
 		return c.write(KindThinking, e)
 	case ToolStarted, ToolOutput, ToolEnded:
-		return c.tool(e)
+		return c.tool(e, at)
 	case Question:
 		return c.ask(e)
 	case Answered:
-		return c.answer(e)
+		return c.answer(e, at)
 	case Queue:
 		c.Queue = Pending{}
 		if e.Queue != nil {
@@ -163,7 +207,7 @@ func (c *Chat) write(kind Kind, e Event) int {
 	return i
 }
 
-func (c *Chat) tool(e Event) int {
+func (c *Chat) tool(e Event, at time.Time) int {
 	if !c.Turn.Running {
 		return len(c.Items)
 	}
@@ -181,6 +225,8 @@ func (c *Chat) tool(e Event) int {
 	changed := it.put(e)
 	if e.Type == ToolEnded {
 		it.Open, it.Failed, it.Blocked, it.Lines = false, e.Failed, e.Blocked, e.Lines
+		it.Count, it.Changes = e.Count, e.Changes
+		it.Ended = at
 		changed = true
 	}
 	if !changed {
@@ -202,18 +248,22 @@ func (c *Chat) pending(id string) int {
 func (c *Chat) ask(e Event) int {
 	it := Item{Kind: KindQuestion, ID: e.ID, Question: e.Question, Open: true}
 	if i := c.pending(e.ID); i >= 0 {
+		it.Began = c.Items[i].Began // it waits since it was first asked
 		c.Items[i] = it
 		return i
 	}
 	return c.add(it)
 }
 
-func (c *Chat) answer(e Event) int {
+func (c *Chat) answer(e Event, at time.Time) int {
 	i := c.pending(e.ID)
 	if i < 0 {
 		return len(c.Items)
 	}
 	c.Items[i].Open, c.Items[i].Answer = false, e.Answer
+	if e.Answer == nil || !e.Answer.Cancelled {
+		c.Items[i].Ended = at
+	}
 	return i
 }
 
@@ -245,7 +295,12 @@ func plus[T int | float64](total, part *T) *T {
 }
 
 // end closes the turn: nothing stays open and no question stays pending.
-func (c *Chat) end(e Event) int {
+func (c *Chat) end(e Event, at time.Time) int {
+	// a turn that was cut is closed when the session is opened again: that is
+	// not when it ended
+	if c.Turn.Running && e.Trouble != TroubleCut {
+		c.Turn.Ended = at
+	}
 	c.Turn.Running, c.Turn.Result, c.Turn.Error = false, e.Result, e.Text
 	c.Turn.Trouble = e.Trouble
 	c.Retry, c.Compacting = nil, false

@@ -44,10 +44,11 @@ func create(t *testing.T, s *Store, id, dir string) *Log {
 func write(t *testing.T, l *Log, live *chat.Chat, events ...chat.Event) {
 	t.Helper()
 	for _, e := range events {
-		if _, err := l.Append(e); err != nil {
+		r, err := l.Append(e)
+		if err != nil {
 			t.Fatalf("Append: %v", err)
 		}
-		live.Apply(e)
+		live.ApplyAt(e, r.At)
 	}
 }
 

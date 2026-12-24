@@ -20,6 +20,33 @@ type piModel struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
 	ContextWindow int    `json:"contextWindow"`
+	// Reasoning says if it has thinking levels, nil if not told. In
+	// ThinkingLevelMap a null level is one it does not have.
+	Reasoning        *bool          `json:"reasoning"`
+	ThinkingLevelMap map[string]any `json:"thinkingLevelMap"`
+}
+
+// thinkingLevels are the ones Pi knows, lowest first.
+var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// levels are the ones the model has, by the rule of Pi: without reasoning only
+// "off", and "xhigh" and "max" only if the model names them.
+func (m piModel) levels() []string {
+	switch {
+	case m.Reasoning == nil:
+		return nil
+	case !*m.Reasoning:
+		return []string{"off"}
+	}
+	var out []string
+	for _, level := range thinkingLevels {
+		mapped, named := m.ThinkingLevelMap[level]
+		if named && mapped == nil || !named && (level == "xhigh" || level == "max") {
+			continue
+		}
+		out = append(out, level)
+	}
+	return out
 }
 
 // callRequest is a command whose response the caller waits for.
@@ -47,7 +74,7 @@ func (s *Session) Models() ([]chat.ModelInfo, error) {
 	}
 	var out []chat.ModelInfo
 	for _, m := range r.Data.Models {
-		info := chat.ModelInfo{Provider: m.Provider, ID: m.ID, Name: m.Name}
+		info := chat.ModelInfo{Provider: m.Provider, ID: m.ID, Name: m.Name, Efforts: m.levels()}
 		if m.ContextWindow > 0 {
 			info.Window = &m.ContextWindow
 		}

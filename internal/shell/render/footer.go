@@ -4,9 +4,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -21,58 +23,71 @@ type View struct {
 	NoAsk  bool   // tools run without asking
 	Hint   string // a line of whoever runs the shell, above the box
 	Ask    *AskView
-	Menu   *Menu // nil if there is none
+	Menu   *Menu     // nil if there is none
+	Pane   Pane      // another view in place of the conversation, nil if none
+	Now    time.Time // by which what is running is timed; zero leaves it without
+	// Title is that of the conversation; Project and Branch are where the person
+	// is. Without a Project there is no header, and Branch is empty without git.
+	Title, Project, Branch string
+	// ModelName is what the model in use is called, empty if it is not known.
+	ModelName string
+	// Recent are the saved conversations offered at the start, and Marked the
+	// number of the one Enter would go on with, 0 for none.
+	Recent []Recent
+	Marked int
 
-	// inHistory: the permission that is asked did not fit, and the painter left
-	// it whole in the history
-	inHistory bool
+	// top is the first row shown of the question, if it does not fit whole
+	top int
+	// paneled: the panel is beside, which says who answers
+	paneled bool
 }
 
-// bottom is what goes below the conversation, never more than a row short of the
-// screen, and where the cursor is in it.
-func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol int) {
+// bottom is what goes below the conversation, leaving it at least a row, where
+// the cursor is in it, the row of the plate of the box, -1 if it has none, and
+// how the question in it is gone through.
+func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, scroll askScroll) {
 	room := max(v.Height-1, 1)
 
 	var foot []row
-	if l := footerLine(v); len(l.spans) > 0 { // with nothing to say it takes no row
+	// a question in a low window takes all of it: it is not answered unseen
+	if low := v.Menu == nil && asked(v) != nil && v.Height < compactBelow; low {
+		room = max(v.Height, 1)
+	} else if l := footerLine(v); len(l.spans) > 0 { // with nothing to say it takes no row
+		l.cut = true
 		foot = wrap(l, v.Width, noColor)
-		if len(foot) > max(v.Height/4, 1) {
-			l.cut = true
-			foot = wrap(l, v.Width, noColor)
-		}
 	}
 	if len(foot) >= room {
 		foot = foot[:room-1]
 	}
+	room -= len(foot)
 
-	above := []row{{}}
-	for _, l := range append(statusLines(v), askLines(v)...) {
-		above = append(above, wrap(l, v.Width, noColor)...)
+	above := append([]row{{}}, wrapAll(statusLines(v), v.Width, noColor)...)
+	var box []row
+	plated := true
+	switch q := asked(v); {
+	case v.Menu != nil:
+		box, cursorCol = menuRows(v.Words, *v.Menu, v.Width, max(room-len(above), min(room, 4)), noColor)
+	case q != nil:
+		i := slices.IndexFunc(v.Chat.Items, func(it chat.Item) bool { return it.Question == q })
+		above, box, cursorRow, cursorCol, scroll = questionBox(v, v.Chat.Items[i], above, room, noColor)
+	default:
+		box, cursorRow, cursorCol = writeBox(v, room, len(above), noColor)
+		plated = v.Height >= compactBelow
 	}
-
-	if v.Menu != nil {
-		menu, col := menuRows(v.Words, *v.Menu, v.Width, max(room-len(foot)-len(above), min(room-len(foot), 4)), noColor)
-		if over := len(above) + len(menu) + len(foot) - room; over > 0 {
-			above = above[min(over, len(above)):]
-		}
-		return append(append(above, menu...), foot...), len(above), col
-	}
-
-	typed, cursor := v.Text, v.Cursor
-	if writing(v) {
-		typed, cursor = v.Ask.Text, v.Ask.Cursor
-	}
-	box, at, col := boxRows(typed, cursor, v.Width, noColor)
-	// a box taller than its room shows the rows around the cursor
-	if most := max(room-len(foot)-len(above), min(room-len(foot), 3)); len(box) > most {
-		from := min(max(at-most+1, 0), len(box)-most)
-		box, at = box[from:from+most], at-from
-	}
-	if over := len(above) + len(box) + len(foot) - room; over > 0 {
+	// with no room for all of it, what is above the box goes first
+	if over := len(above) + len(box) - room; over > 0 {
 		above = above[min(over, len(above)):]
 	}
+	if over := len(above) + len(box) - room; over > 0 {
+		box, cursorRow = box[over:], max(cursorRow-over, 0)
+		plated = false
+	}
 	out = append(append(above, box...), foot...)
-	return out, len(above) + at, col
+	plate = -1
+	if plated {
+		plate = len(above)
+	}
+	return out, len(above) + cursorRow, cursorCol, plate, scroll
 }
 
 // statusLines is what is going on: retrying, compacting, the queue and the hint.
@@ -84,11 +99,6 @@ func statusLines(v View) []line {
 	}
 	if c.Compacting {
 		out = append(out, text(v.Words.Say("shell.status.compacting"), dim))
-	}
-	// while a question is open it is the person who is awaited
-	waits := slices.ContainsFunc(c.Items, func(it chat.Item) bool { return it.Kind == chat.KindQuestion && it.Open })
-	if len(out) == 0 && c.Turn.Running && !waits {
-		out = append(out, text(v.Words.Say("shell.status.working"), dim))
 	}
 	for _, queued := range [][]string{c.Queue.Steering, c.Queue.FollowUp} {
 		for _, m := range queued {
@@ -104,6 +114,11 @@ func statusLines(v View) []line {
 }
 
 func retryLine(w *words.Words, a chat.Attempt) line {
+	return text(Retrying(w, a), attention)
+}
+
+// Retrying is a retry the engine waits on, told in a line.
+func Retrying(w *words.Words, a chat.Attempt) string {
 	name := TroubleWords(w, a.Trouble)
 	first, n := utf8.DecodeRuneInString(name)
 	trouble := strings.ToLower(string(first)) + name[n:]
@@ -122,7 +137,7 @@ func retryLine(w *words.Words, a chat.Attempt) line {
 	if why := oneLine(a.Error); why != "" {
 		s += " (" + why + ")"
 	}
-	return text(s, attention)
+	return s
 }
 
 // boxRows draws the message being written, and finds the cursor in it. It cuts
@@ -130,15 +145,16 @@ func retryLine(w *words.Words, a chat.Attempt) line {
 func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, cursorCol int) {
 	width = max(width, 4)
 	cursor = min(max(cursor, 0), len(s))
-	var cur []cell
+	styles := theme(noColor)
+	var cur []canvas.Cell
 	used := 0
 	start := func(lead string) {
-		cur, used = []cell{{lead, 2, bold}}, 2
+		cur, used = []canvas.Cell{{Text: lead, Width: 2, Style: styles[bold]}}, 2
 	}
-	end := func() { out = append(out, draw(cur, noColor)) }
+	end := func() { out = append(out, cur) }
 	add := func(part string) {
 		for part != "" {
-			g, w := cluster(part)
+			g, w := canvas.Cluster(part)
 			part = part[len(g):]
 			switch {
 			case g == "\n":
@@ -149,10 +165,14 @@ func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, c
 				end()
 				start("  ")
 			}
-			cur, used = append(cur, cell{g: g, w: w}), used+w
+			cur, used = append(cur, canvas.Cell{Text: g, Width: w}), used+w
 		}
 	}
-	start("> ")
+	if noColor { // without the ground of the box, a sign says where it is written
+		start("> ")
+	} else {
+		start("  ")
+	}
 	add(Clean(s[:cursor]))
 	after := Clean(s[cursor:])
 	if used >= width { // the cursor goes to the next row
@@ -165,41 +185,35 @@ func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, c
 	return out, cursorRow, cursorCol
 }
 
-// footerLine says who answers, how full the conversation is and what it spent,
-// as far as it is known. What did not come with an answer is said to be missing,
-// never shown as 0. It has no spans when there is nothing to say.
+// footerLine says, where there is no panel, who answers, how full the
+// conversation is and what it spent, as far as it is known: what did not come
+// with an answer is left out, never shown as 0. It also warns that permissions
+// are not asked for, if the header does not. It has no spans when there is
+// nothing to say.
 func footerLine(v View) line {
 	c := v.Chat
-	missed := responded(c)
-	// unknown is what is said of a datum that is not known
-	unknown := func(said string) string {
-		if missed {
-			return said
+	var said []string
+	if !v.paneled {
+		provider, model, found := strings.Cut(oneLine(c.Model), "/")
+		if name := oneLine(v.ModelName); found && name != "" {
+			model = name
 		}
-		return ""
+		who := provider
+		if found {
+			who += " · " + model
+		}
+		effort := ""
+		if c.Effort != "" {
+			effort = v.Words.Say("shell.footer.effort", "effort", oneLine(c.Effort))
+		}
+		said = slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context), spentWords(v.Words, c.Usage)},
+			func(s string) bool { return s == "" })
 	}
-	provider, model, found := strings.Cut(oneLine(c.Model), "/")
-	who := provider
-	switch {
-	case found:
-		who += " · " + model
-	case who == "":
-		who = unknown(v.Words.Say("shell.footer.model_unknown"))
-	}
-	effort := unknown(v.Words.Say("shell.footer.effort_unknown"))
-	if c.Effort != "" {
-		effort = v.Words.Say("shell.footer.effort", "effort", oneLine(c.Effort))
-	}
-	// the context is asked for when a turn ends or the conversation is compacted:
-	// before that, its absence says nothing
-	asked := c.Context != nil || !c.Turn.Running && c.Turn.Result != ""
-	said := slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context, missed && asked), spentWords(v.Words, c.Usage, missed)},
-		func(s string) bool { return s == "" })
 	var l line
 	if len(said) > 0 {
 		l = text(strings.Join(said, " · "), dim)
 	}
-	if v.NoAsk {
+	if v.NoAsk && !headed(v) {
 		lead := []span{{v.Words.Say("shell.footer.no_ask"), attention}}
 		if len(said) > 0 {
 			lead = append(lead, span{" · ", dim})
@@ -209,29 +223,12 @@ func footerLine(v View) line {
 	return l
 }
 
-// responded reports whether the model already answered: with a tool, or with a
-// text that is whole. While the first one comes nothing is missing yet.
-func responded(c chat.Chat) bool {
-	for i, it := range c.Items {
-		if it.Kind == chat.KindTool || it.Kind == chat.KindText && final(c, i) {
-			return true
-		}
-	}
-	return false
-}
-
-func contextWords(w *words.Words, u *chat.ContextUse, missed bool) string {
+func contextWords(w *words.Words, u *chat.ContextUse) string {
 	switch {
 	case u == nil || u.Used == nil && u.Window == nil:
-		if !missed {
-			return ""
-		}
-		return w.Say("shell.footer.context_unknown")
+		return ""
 	case u.Used == nil:
-		if !missed {
-			return w.Say("shell.footer.context_max", "max", tokens(*u.Window))
-		}
-		return w.Say("shell.footer.context_unknown_max", "max", tokens(*u.Window))
+		return w.Say("shell.footer.context_max", "max", tokens(*u.Window))
 	case u.Window == nil || *u.Window <= 0:
 		return w.Say("shell.footer.context_used", "used", tokens(*u.Used))
 	}
@@ -249,12 +246,9 @@ func tokens(n int) string {
 	return strconv.Itoa(n)
 }
 
-func spentWords(w *words.Words, s chat.Spend, missed bool) string {
+func spentWords(w *words.Words, s chat.Spend) string {
 	if s.Cost == nil {
-		if !missed {
-			return ""
-		}
-		return w.Say("shell.footer.spent_unknown")
+		return ""
 	}
 	decimals := 2
 	if *s.Cost > 0 && *s.Cost < 0.01 {

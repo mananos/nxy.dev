@@ -242,8 +242,8 @@ func TestShellModelFlag(t *testing.T) {
 	t.Run("one that is not configured opens the list", func(t *testing.T) {
 		w := newShellWorld(t)
 		w.open("--model", "falso/ninguno")
-		w.expect("Elegí el modelo")
-		w.expect("→ uno")
+		w.expect("¿Con cuál seguimos?")
+		w.showing("› Uno")
 		w.send("\r")
 		w.send("hola\r") // it waits for the change
 		w.expect("eco:hola")
@@ -253,12 +253,12 @@ func TestShellModelFlag(t *testing.T) {
 	t.Run("the effort asked for stays on the one chosen", func(t *testing.T) {
 		w := newShellWorld(t)
 		w.open("--model", "falso/ninguno", "--effort", "low")
-		w.expect("→ uno")
+		w.showing("› Uno")
 		w.send("\r") // it brings its own level
 		w.send("hola\r")
 		w.expect("eco:hola")
-		w.expect("effort low")
-		if strings.Contains(w.s.Output(), "effort high") {
+		// the plate of the model in the panel says the level
+		if got := w.s.Output(); !strings.Contains(got, "low") || strings.Contains(got, "high") {
 			t.Fatalf("the level of the model took over: %q", w.s.Output())
 		}
 		w.quit()
@@ -272,29 +272,175 @@ func TestShellSearchTools(t *testing.T) {
 	w.send("primera\r")
 	w.expect("eco:primera")
 	w.quit()
-	// told counts the warnings on the terminal, one mark for each program
-	told := func() {
+	// told counts the warnings on the screen, one mark for each program: what
+	// was written to the terminal has a row as many times as it was drawn again
+	told := func(want int) {
 		t.Helper()
 		for _, mark := range []string{"(grep)", "(find)"} {
-			if n := strings.Count(w.s.Output(), mark); n != 1 {
-				t.Fatalf("%s is %d times in %q", mark, n, w.s.Output())
+			if n := strings.Count(w.s.Shown(), mark); n != want {
+				t.Fatalf("%s is %d times in %q", mark, n, w.s.Shown())
 			}
 		}
 	}
 
 	t.Setenv(fakeMissingVar, "1")
 	w.start()
-	w.expect("(find)")
-	told()
+	w.showing("(grep)", "(find)")
+	told(1)
 	w.send("/sessions primera\r")
 	w.expect("Elegí")
 	time.Sleep(time.Second)
 	w.send("\r")
 	w.expect("eco:primera") // the other one, with its own Pi
 	w.send("segunda\r")
-	w.expect("eco:segunda")
-	told()
+	w.showing("eco:segunda")
+	told(0) // the other chat does not say it again
 	w.quit()
+}
+
+// plain runs nxy shell without a terminal, with input as what comes in.
+func (w *shellWorld) plain(input string, args ...string) (code int, out, errs string) {
+	w.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), shellWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, append([]string{"shell", "--lang", "es"}, args...)...)
+	cmd.Env = append(os.Environ(), shellTestVar+"=1")
+	cmd.Stdin = strings.NewReader(input)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	var exit *exec.ExitError
+	if ctx.Err() != nil || err != nil && !errors.As(err, &exit) {
+		w.t.Fatalf("run: %v (%v), stderr %q", err, ctx.Err(), stderr.String())
+	}
+	return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
+}
+
+func TestShellPlain(t *testing.T) {
+	check := func(t *testing.T, code int, out, errs string, wantCode int, wantOut string, wantErrs ...string) {
+		t.Helper()
+		if code != wantCode || out != wantOut {
+			t.Fatalf("exit %d, stdout %q, stderr %q; want %d, %q", code, out, errs, wantCode, wantOut)
+		}
+		for _, want := range wantErrs {
+			if !strings.Contains(errs, want) {
+				t.Errorf("%q does not say %q", errs, want)
+			}
+		}
+		if strings.Contains(errs, "\x1b") {
+			t.Errorf("sequences in %q", errs)
+		}
+	}
+
+	t.Run("only the answer comes out, and it can be continued", func(t *testing.T) {
+		w := newShellWorld(t)
+		mustWrite(t, installedPiSession(), "") // the file the fake says it goes on by
+		code, out, errs := w.plain("hola\n")
+		check(t, code, out, errs, 0, "eco:hola\n", "nxy shell --resume ")
+		id := resumeCommand.FindStringSubmatch(errs)[1]
+		code, out, errs = w.plain("dos\r\nrenglones\r\n", "--continue")
+		check(t, code, out, errs, 0, "eco:dos|renglones\n", id)
+		code, out, errs = w.plain("tres", "--resume", id)
+		check(t, code, out, errs, 0, "eco:tres\n", id)
+		if n := w.saved(); n != 1 {
+			t.Fatalf("%d sessions saved", n)
+		}
+	})
+
+	t.Run("what asks for permission is blocked", func(t *testing.T) {
+		w := newShellWorld(t)
+		code, out, errs := w.plain("corre:uno\n")
+		check(t, code, out, errs, 0, "fin1:no:"+denied+"no hay una terminal para pedir permiso\n", "Bloqueado", "uno", "--no-ask")
+	})
+
+	t.Run("--no-ask lets it run", func(t *testing.T) {
+		w := newShellWorld(t)
+		code, out, errs := w.plain("corre:uno\n", "--no-ask")
+		check(t, code, out, errs, 0, "fin1:si\n")
+		if strings.Contains(errs, "Bloqueado") {
+			t.Errorf("%q", errs)
+		}
+	})
+
+	t.Run("a question is not waited for", func(t *testing.T) {
+		w := newShellWorld(t)
+		code, out, errs := w.plain("pregunta\n")
+		check(t, code, out, errs, 0, "elegido:\n", "color")
+	})
+
+	t.Run("the provider fails", func(t *testing.T) {
+		w := newShellWorld(t)
+		code, out, errs := w.plain("limite\n")
+		check(t, code, out, errs, 1, "", "429")
+		if n := strings.Count(errs, "429"); n != 1 {
+			t.Errorf("%d times in %q", n, errs)
+		}
+	})
+
+	t.Run("what is wrong before sending", func(t *testing.T) {
+		for _, c := range []struct {
+			name, input string
+			args        []string
+			want        string
+			launched    bool
+		}{
+			{"no message", " \n\n", nil, "no llegó ningún mensaje", false},
+			{"--resume without an id", "hola\n", []string{"--resume"}, "--resume", false},
+			{"a model that cannot be used", "hola\n", []string{"--model", "falso/ninguno"}, "falso/ninguno", true},
+			{"a command of the shell", "/model\n", nil, "/model", true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				w := newShellWorld(t)
+				code, out, errs := w.plain(c.input, c.args...)
+				check(t, code, out, errs, 1, "", c.want)
+				if _, err := os.Stat(w.lock); errors.Is(err, os.ErrNotExist) == c.launched {
+					t.Errorf("launched: want %v, %v", c.launched, err)
+				}
+				if n := w.saved(); n != 0 {
+					t.Errorf("%d sessions saved", n)
+				}
+			})
+		}
+	})
+
+	t.Run("without a provider", func(t *testing.T) {
+		w := newShellWorld(t)
+		t.Setenv(fakeNoModelsVar, "1")
+		code, out, errs := w.plain("hola\n")
+		check(t, code, out, errs, 1, "", "/login")
+	})
+
+	t.Run("with the input on a terminal it says how, and does not wait", func(t *testing.T) {
+		w := newShellWorld(t)
+		redirected := filepath.Join(t.TempDir(), "out")
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := ptytest.Start([]string{self, "shell", "--lang", "es"}, []string{shellTestVar + "=1", shellOutVar + "=" + redirected}, 120, 30)
+		if errors.Is(err, ptytest.ErrUnsupported) {
+			t.Skip(err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		w.s = s
+		w.expect("| nxy shell")
+		if code, err := s.Wait(shellWait); err != nil || code != 1 {
+			t.Fatalf("exit %d, %v\n%s", code, err, s.Output())
+		}
+		if out, err := os.ReadFile(redirected); err != nil || len(out) != 0 {
+			t.Fatalf("stdout %q, %v", out, err)
+		}
+		if _, err := os.Stat(w.lock); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("Pi was launched")
+		}
+	})
 }
 
 func TestShell(t *testing.T) {
@@ -304,6 +450,7 @@ func TestShell(t *testing.T) {
 		w.send("hola\r")
 		w.expect("eco:hola")
 		w.quit()
+		w.expect("eco:hola") // again: the chat is left in the terminal
 		if n := w.saved(); n != 1 {
 			t.Fatalf("%d sessions saved", n)
 		}
@@ -358,32 +505,6 @@ func TestShell(t *testing.T) {
 		w.quit()
 		if n := w.saved(); n != 0 {
 			t.Fatalf("%d sessions saved", n)
-		}
-	})
-
-	t.Run("without a terminal it says so and does not hang", func(t *testing.T) {
-		w := newShellWorld(t)
-		self, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), shellWait)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, self, "shell", "--lang", "es")
-		cmd.Env = append(os.Environ(), shellTestVar+"=1")
-		cmd.Stdin = strings.NewReader("hola\n")
-		var out, errb bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errb
-		err = cmd.Run()
-		var exit *exec.ExitError
-		if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() != 1 {
-			t.Fatalf("run: %v (%v), stderr %q", err, ctx.Err(), errb.String())
-		}
-		if !strings.Contains(errb.String(), "terminal") || out.Len() != 0 {
-			t.Fatalf("stdout %q, stderr %q", out.String(), errb.String())
-		}
-		if _, err := os.Stat(w.lock); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("Pi was launched")
 		}
 	})
 

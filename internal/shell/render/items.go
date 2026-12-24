@@ -2,11 +2,12 @@ package render
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -61,18 +62,27 @@ func asksFor(q chat.Item, tool string) bool {
 	return tool != "" && q.Question != nil && q.Question.Kind == chat.AskPermission && q.Question.Tool == tool
 }
 
-// itemLines draws an item. current is the id of the question that is being
-// answered, and brief is for a question, at i or of the tool at i, whose whole
-// text is already in the history.
-func itemLines(w *words.Words, c chat.Chat, i int, current string, brief bool) []line {
+// scene is what the items of a conversation are drawn with.
+type scene struct {
+	words   *words.Words
+	chat    chat.Chat
+	current string    // the id of the question that is being answered
+	from    int       // the items before it are not shown
+	now     time.Time // zero if what goes on is not to be timed
+}
+
+// itemLines draws an item.
+func itemLines(s scene, i int) []line {
+	w, c, current := s.words, s.chat, s.current
 	it := c.Items[i]
 	var out []line
 	switch it.Kind {
 	case chat.KindUser:
-		lead := "> "
 		for _, l := range lines(it.Text) {
-			out = append(out, line{spans: []span{{lead, bold}, {l, bold}}, hang: 2})
-			lead = "  "
+			out = append(out, line{spans: []span{{"▌ ", live}, {l, bold}}, hang: 2, lead: 2, stripe: userStripe})
+		}
+		if len(out) > 0 && !it.Began.IsZero() {
+			out[0].right = []span{{it.Began.Local().Format("15:04"), dim}}
 		}
 	case chat.KindText:
 		if s := strings.Trim(Clean(it.Text), "\n"); s != "" {
@@ -83,23 +93,14 @@ func itemLines(w *words.Words, c chat.Chat, i int, current string, brief bool) [
 			out = []line{{spans: []span{{w.Say("shell.thinking", "text", l[len(l)-1]), dim}}, cut: true}}
 		}
 	case chat.KindTool:
-		k := permissionOf(c, i)
-		switch {
-		case k < 0:
-			out = toolLines(w, it, nil)
-		case c.Items[k].Open && c.Items[k].ID == current: // in place of the row
-			if !brief {
-				out = questionLines(w, c.Items[k], false)
-			}
-		default:
-			out = toolLines(w, it, &c.Items[k])
-		}
+		out = stepLines(s, i)
 	case chat.KindQuestion:
 		switch {
+		case it.Open && it.ID == current: // it is in the box
 		case it.Question == nil || it.Question.Kind != chat.AskPermission:
-			out = questionLines(w, it, brief)
-		case toolOf(c, i) < 0 && (!it.Open || it.ID == current):
-			out = questionLines(w, it, brief)
+			out = questionLines(w, it)
+		case toolOf(c, i) < 0 && !it.Open:
+			out = questionLines(w, it)
 		}
 	case chat.KindNotice:
 		st := plain
@@ -117,10 +118,36 @@ func itemLines(w *words.Words, c chat.Chat, i int, current string, brief bool) [
 	case chat.KindCompacted:
 		out = []line{text(w.Say("shell.compacted"), dim)}
 	}
-	if len(out) == 0 || i == 0 {
+	if len(out) == 0 || i == 0 || looked(c, i) && follows(c, i, s.from) {
 		return out
 	}
 	return append([]line{{}}, out...)
+}
+
+// What is behind the message of the person and behind what runs.
+var (
+	userStripe = canvas.RGB(0x2c230a)
+	liveStripe = canvas.RGB(0x241d09)
+)
+
+// looked reports whether item i is a step that only looked at something and
+// ended well: those in a row go with no room between them.
+func looked(c chat.Chat, i int) bool {
+	if c.Items[i].Kind != chat.KindTool {
+		return false
+	}
+	t := stepOf(c, i)
+	return (t.Action == chat.ActionRead || t.Action == chat.ActionSearch) && !t.Open && !t.Failed && t.ran()
+}
+
+// follows reports whether what is drawn before item i is one of those steps.
+func follows(c chat.Chat, i, from int) bool {
+	for k := i - 1; k >= from && k >= 0; k-- {
+		if !silent(c, k) {
+			return looked(c, k)
+		}
+	}
+	return false
 }
 
 // lines are those of a text of someone else, without the empty ones at the ends.
@@ -147,65 +174,6 @@ func noticeLines(s string, st style) []line {
 		for _, part := range strings.Split(Clean(l), "\n") {
 			out = append(out, text(part, st))
 		}
-	}
-	return out
-}
-
-// toolLines draws a tool. permission is the question asked for it, nil if none
-// was.
-func toolLines(w *words.Words, it chat.Item, permission *chat.Item) []line {
-	var answer chat.Answer
-	cancelled := it.Cancelled
-	if permission != nil {
-		if a := permission.Answer; a != nil {
-			answer = *a
-		}
-		cancelled = cancelled || permission.Cancelled || answer.Cancelled
-	}
-	denied := !answer.Cancelled && answer.Confirmed != nil && !*answer.Confirmed
-
-	status := span{" …", dim}
-	switch {
-	case denied:
-		status = span{" ✗ " + w.Say("shell.tool.denied"), attention}
-	case cancelled:
-		status = span{" " + w.Say("shell.tool.cancelled"), dim}
-	case it.Blocked: // it did not run, so it did not fail
-		status = span{" ✗ " + w.Say("shell.tool.blocked"), attention}
-	case it.Failed:
-		status = span{" ✗ " + w.Say("shell.tool.failed"), attention}
-	case !it.Open && it.Lines != nil:
-		status = span{fmt.Sprintf(" ✓ +%d −%d", it.Lines.Added, it.Lines.Removed), plain}
-	case !it.Open:
-		status = span{" ✓", plain}
-	}
-	head := "● " + oneLine(it.Tool)
-	if what := summary(it.Input); what != "" {
-		head += " " + what
-	}
-	// the status is at the start of a long line, where the cut does not reach it
-	out := []line{{spans: []span{{head, plain}, status}, hang: 2}}
-
-	// what a tool that never ran says is for the model
-	printed := lines(it.Text)
-	switch {
-	case denied:
-		printed = lines(answer.Value)
-	case answer.Cancelled:
-		printed = nil
-	case it.Action == chat.ActionRead || it.Action == chat.ActionSearch || it.Action == chat.ActionEdit:
-		if !it.Failed && !it.Blocked || cancelled {
-			printed = nil
-		}
-	}
-	// why it did not run is read whole
-	whole := denied || it.Blocked
-	if hidden := len(printed) - outputLines; hidden > 0 && !denied {
-		out = append(out, text("  "+w.Say("shell.tool.earlier", "n", hidden), dim))
-		printed = printed[hidden:]
-	}
-	for _, l := range printed {
-		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, cut: !whole})
 	}
 	return out
 }
@@ -295,7 +263,7 @@ func whyLines(why string, indent string) []line {
 			continue
 		}
 		for _, part := range lines(l) {
-			out = append(out, line{spans: []span{{indent + part, plain}}, hang: len(indent)})
+			out = append(out, line{spans: []span{{indent + part, plain}}, hang: len(indent), lead: len(indent)})
 		}
 	}
 	return out
@@ -311,13 +279,19 @@ func troubleLines(w *words.Words, t chat.Trouble, why string) []line {
 	return out
 }
 
-// endLines says how a turn that did not finish well ended.
+// endLines says how a turn that did not finish well ended, and closes one that
+// is known to have taken some time.
 func endLines(w *words.Words, t chat.Turn) []line {
+	var out []line
 	switch t.Result {
 	case chat.Stopped:
-		return []line{{}, text(w.Say("shell.turn.stopped"), dim)}
+		out = []line{{}, text(w.Say("shell.turn.stopped"), dim)}
 	case chat.Failed:
-		return append([]line{{}}, troubleLines(w, t.Trouble, t.Error)...)
+		out = append([]line{{}}, troubleLines(w, t.Trouble, t.Error)...)
 	}
-	return nil
+	if !t.Began.IsZero() && !t.Ended.IsZero() {
+		took := elapsed(w, t.Ended.Sub(t.Began), false)
+		out = append(out, line{}, line{spans: []span{{took + " ", dim}}, fill: true})
+	}
+	return out
 }

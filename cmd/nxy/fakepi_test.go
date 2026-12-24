@@ -20,7 +20,10 @@ import (
 // of a Pi, into a fake Pi. fakePiLockVar names a file that the fake keeps locked
 // while it lives.
 const (
-	shellTestVar  = "NXY_SHELL_TEST"
+	shellTestVar = "NXY_SHELL_TEST"
+	// shellOutVar names a file that the output of nxy goes to, with its input
+	// still on the terminal.
+	shellOutVar   = "NXY_SHELL_TEST_OUT"
 	fakePiLockVar = "NXY_SHELL_TEST_LOCK"
 	// fakeMissingVar set makes the fake say that rg and fd are not there.
 	fakeMissingVar = "NXY_SHELL_TEST_MISSING"
@@ -186,6 +189,14 @@ func shellTestMain() {
 		return
 	}
 	enableCtrlC() // the programs it runs inherit it
+	if path := os.Getenv(shellOutVar); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Stdout = f
+	}
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 

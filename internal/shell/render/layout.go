@@ -1,0 +1,399 @@
+package render
+
+import (
+	"math"
+	"slices"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/words"
+)
+
+// Pane is what fills the main place of the screen, above the box: the
+// conversation, or another view that takes its place.
+type Pane interface {
+	// Rows are what is shown of it on height rows of width cells: at most that
+	// many.
+	Rows(width, height int) [][]canvas.Cell
+}
+
+// Page is another view of the main place: a title and lines only to be read.
+type Page struct {
+	Words   *words.Words // of the foot
+	NoColor bool         // NO_COLOR was asked for
+	Title   string
+	Lines   []string
+	top     int // the first of the rows of Lines that is shown
+}
+
+// Scroll moves what is shown n rows down, or up if negative.
+func (p *Page) Scroll(n int) { p.top = max(p.top+n, 0) }
+
+// Rows are the title, the lines from the one it is on and how to leave.
+func (p *Page) Rows(width, height int) [][]canvas.Cell {
+	if height <= 0 {
+		return nil
+	}
+	m := Menu{Title: p.Title, Info: true}
+	total := 0
+	for _, l := range p.Lines {
+		m.Entries = append(m.Entries, MenuEntry{Text: l})
+		total += len(wrap(text(oneLine(l), plain), width, p.NoColor))
+	}
+	rows, _ := menuRows(p.Words, m, width, height, p.NoColor)
+	// going on past the end is not to be undone row by row
+	if p.top = min(p.top, max(total-(len(rows)-1), 0)); p.top > 0 {
+		m.Selected = p.top
+		rows, _ = menuRows(p.Words, m, width, height, p.NoColor)
+	}
+	var out [][]canvas.Cell
+	for _, r := range rows {
+		out = append(out, r)
+	}
+	return out
+}
+
+// compose puts head at the top of a screen, main under it and below at the
+// bottom. at is the row where below starts, and room the rows main has.
+func compose(head []row, main Pane, below []row, width, height int) (out [][]canvas.Cell, at, room int) {
+	at = max(height-len(below), 0)
+	out = make([][]canvas.Cell, at, at+len(below))
+	top := min(len(head), at)
+	for i := range top {
+		out[i] = head[i]
+	}
+	room = at - top
+	copy(out[top:], main.Rows(width, room))
+	for _, r := range below {
+		out = append(out, r)
+	}
+	return out, at, room
+}
+
+// talk is the conversation as a Pane. It keeps the rows already cut of what will
+// not change.
+type talk struct {
+	words   *words.Words
+	noColor bool
+	chat    chat.Chat
+	current string    // the id of the question that is being answered
+	now     time.Time // by which what is running is timed
+
+	from  int        // the items before it are not shown, only told of
+	ends  []turnEnd  // of the turns that did not finish well, in order
+	ended *chat.Turn // the last of those taken
+	cut   map[int]cutItem
+
+	// up is the first row shown, nil while the end is followed; seen is up to
+	// where the person has had the conversation in front.
+	up   *place
+	seen place
+
+	shown []place    // what is on each row of the last Rows
+	mark  *selection // what the mouse is marking
+}
+
+// place is a row of the conversation, told by what is on it and not by where it
+// falls on the screen: a row of one of its blocks. Item i is block 2i+1, how
+// the turns after the first i items ended is block 2i, and what is said of the
+// items that are not shown is the one before the first.
+type place struct{ block, row int }
+
+// turnEnd is what is said of the end of a turn, after the first at items.
+type turnEnd struct {
+	at    int
+	lines []line
+}
+
+type cutItem struct {
+	width int
+	rows  []row
+}
+
+// note takes notice of the conversation as it is now: how a turn ended stays
+// after the next one starts.
+func (t *talk) note(c chat.Chat) {
+	if len(c.Items) < t.from {
+		*t = talk{words: t.words, noColor: t.noColor}
+	}
+	t.chat = c
+	if c.Turn.Running {
+		t.ended = nil
+		return
+	}
+	if t.ended != nil && *t.ended == c.Turn {
+		return
+	}
+	if l := endLines(t.words, c.Turn); l != nil {
+		turn := c.Turn
+		t.ends, t.ended = append(t.ends, turnEnd{len(c.Items), l}), &turn
+	}
+}
+
+// earlier is what is said of the items that are not shown.
+func (t *talk) earlier() line {
+	return text(t.words.Say("shell.earlier", "n", t.from), dim)
+}
+
+// item is the rows of item i.
+func (t *talk) item(i, width int) []row {
+	if kept, ok := t.cut[i]; ok && kept.width == width {
+		return kept.rows
+	}
+	out := wrapAll(margined(itemLines(scene{t.words, t.chat, t.current, t.from, t.now}, i)), width, t.noColor)
+	if t.settled(i) {
+		if t.cut == nil {
+			t.cut = map[int]cutItem{}
+		}
+		t.cut[i] = cutItem{width, out}
+	}
+	return out
+}
+
+// settled reports whether item i is always drawn the same from now on: it will
+// not change, nor will the permission asked for it.
+func (t *talk) settled(i int) bool {
+	it := t.chat.Items[i]
+	switch {
+	case !final(t.chat, i):
+		return false
+	case it.Kind == chat.KindQuestion:
+		return !it.Open
+	case it.Kind == chat.KindTool:
+		k := permissionOf(t.chat, i)
+		// one of the turn that goes on may still be joined by the next ones
+		if t.chat.Turn.Running && i >= t.chat.Turn.Start && stepOf(t.chat, i).joins() {
+			return false
+		}
+		return !it.Open && (k < 0 || !t.chat.Items[k].Open)
+	}
+	return true
+}
+
+// first and last are the blocks of the conversation.
+func (t *talk) first() int {
+	if t.from > 0 {
+		return 2*t.from - 1
+	}
+	return 0
+}
+
+func (t *talk) last() int { return 2 * len(t.chat.Items) }
+
+// block are the rows of block b.
+func (t *talk) block(b, width int) []row {
+	i := b / 2
+	switch {
+	case b < 2*t.from:
+		return wrapAll(margined([]line{t.earlier()}), width, t.noColor)
+	case b%2 == 1:
+		return t.item(i, width)
+	}
+	var out []row
+	e, _ := slices.BinarySearchFunc(t.ends, i, func(end turnEnd, i int) int { return end.at - i })
+	for ; e < len(t.ends) && (t.ends[e].at == i || i == len(t.chat.Items)); e++ {
+		out = append(out, wrapAll(margined(t.ends[e].lines), width, t.noColor)...)
+	}
+	return out
+}
+
+// end is the place after the last row.
+func (t *talk) end(width int) place {
+	b := t.last()
+	for b > t.first() && len(t.block(b, width)) == 0 {
+		b--
+	}
+	return place{b, len(t.block(b, width))}
+}
+
+// back is the place n rows before p, or the start of the conversation.
+func (t *talk) back(p place, n, width int) place {
+	for n > p.row && p.block > t.first() {
+		n -= p.row
+		p.block--
+		p.row = len(t.block(p.block, width))
+	}
+	p.row = max(p.row-n, 0)
+	return p
+}
+
+// forth is the place n rows after p, or the end of the conversation.
+func (t *talk) forth(p place, n, width int) place {
+	for {
+		rows := len(t.block(p.block, width))
+		if p.row+n < rows || p.block >= t.last() {
+			p.row = min(p.row+n, rows)
+			return p
+		}
+		n -= max(rows-p.row, 0)
+		p.block, p.row = p.block+1, 0
+	}
+}
+
+// after are the rows from p to the end, counted up to most.
+func (t *talk) after(p place, width, most int) int {
+	n := 0
+	for b := p.block; b <= t.last() && n < most; b++ {
+		rows := len(t.block(b, width))
+		if b == p.block {
+			rows = max(rows-p.row, 0)
+		}
+		n += rows
+	}
+	return min(n, most)
+}
+
+// scroll moves what is shown n rows down, or up if negative, on a screen where
+// the conversation has height rows. Down to the end it is followed again.
+func (t *talk) scroll(n, width, height int) {
+	if height <= 0 || t.words == nil {
+		return
+	}
+	var p place
+	switch {
+	case t.up != nil:
+		p = *t.up
+	case n < 0 && t.after(place{block: t.first()}, width, height+1) > height:
+		t.seen = t.end(width)
+		p = t.back(t.seen, height, width)
+	default:
+		return // all of it is seen, or it is at the end already
+	}
+	if n < 0 {
+		p = t.back(p, -n, width)
+	} else {
+		p = t.forth(p, n, width)
+	}
+	if t.up = &p; t.after(p, width, height+1) <= height {
+		t.up = nil
+	}
+}
+
+// unseen are the rows that came after what the person has had in front.
+func (t *talk) unseen(width int) int {
+	if t.up == nil {
+		return 0
+	}
+	return t.after(t.seen, width, math.MaxInt)
+}
+
+// held are the height rows from the place it was left on.
+func (t *talk) held(width, height int) [][]canvas.Cell {
+	var out [][]canvas.Cell
+	t.shown = t.shown[:0]
+	b, skip := t.up.block, t.up.row
+	for ; b <= t.last() && len(out) < height; b++ {
+		rows := t.block(b, width)
+		from := min(skip, len(rows))
+		to := min(len(rows), from+height-len(out))
+		for k, r := range rows[from:to] {
+			out = append(out, r)
+			t.shown = append(t.shown, place{b, from + k})
+		}
+		skip = 0
+		if b > t.seen.block || b == t.seen.block && to > t.seen.row {
+			if to > 0 {
+				t.seen = place{b, to}
+			}
+		}
+	}
+	return out
+}
+
+// Rows are the end of the conversation, or what is on the place it was left on.
+func (t *talk) Rows(width, height int) [][]canvas.Cell {
+	t.shown = t.shown[:0]
+	if height <= 0 {
+		return nil
+	}
+	if t.up != nil {
+		if t.after(*t.up, width, height) >= height {
+			return t.held(width, height)
+		}
+		t.up = nil // what there is left fits: it is the end
+	}
+	// from the end, only as much as it takes to know that there is more
+	var blocks [][]row
+	var of []int // the block of each of them
+	n, e := 0, len(t.ends)-1
+	add := func(b int, rows []row) { blocks, of, n = append(blocks, rows), append(of, b), n+len(rows) }
+	for i := len(t.chat.Items); i >= t.from && n <= height; i-- {
+		for ; e >= 0 && t.ends[e].at >= i; e-- {
+			add(2*t.ends[e].at, wrapAll(margined(t.ends[e].lines), width, t.noColor))
+		}
+		if i > t.from {
+			add(2*i-1, t.item(i-1, width))
+		} else if t.from > 0 {
+			add(2*t.from-1, wrapAll(margined([]line{t.earlier()}), width, t.noColor))
+		}
+	}
+	var out [][]canvas.Cell
+	at := place{block: -1}
+	for k, rows := range slices.Backward(blocks) {
+		if len(rows) > 0 && of[k] != at.block {
+			at = place{block: of[k]}
+		}
+		for _, r := range rows {
+			out = append(out, r)
+			t.shown = append(t.shown, at)
+			at.row++
+		}
+	}
+	if len(out) > height {
+		out = out[len(out)-height:]
+		out[0] = wrap(text("…", dim), width, t.noColor)[0]
+		t.shown = t.shown[len(t.shown)-height:]
+		t.shown[0] = place{block: -1} // it is not a row of the conversation
+	}
+	return out
+}
+
+// left is the whole conversation, to be left in a terminal that scrolls: a
+// command there is one row however long.
+func (t *talk) left(width int) []row {
+	var out []row
+	if t.from > 0 {
+		out = kept([]line{t.earlier()}, width, t.noColor)
+	}
+	e := 0
+	for e < len(t.ends) && t.ends[e].at < t.from {
+		e++
+	}
+	for i := t.from; i <= len(t.chat.Items); i++ {
+		for ; e < len(t.ends) && (t.ends[e].at <= i || i == len(t.chat.Items)); e++ {
+			out = append(out, kept(t.ends[e].lines, width, t.noColor)...)
+		}
+		if i < len(t.chat.Items) {
+			out = append(out, kept(itemLines(scene{words: t.words, chat: t.chat, from: t.from}, i), width, t.noColor)...)
+		}
+	}
+	return out
+}
+
+// The screen has the conversation at the left and the panel at the right. As it
+// gets smaller, the dog of the panel goes first and then the whole panel.
+const (
+	panelFrom     = 100 // cells of the screen from which there is a panel
+	dogFrom       = 130 // and from which the panel has the dog
+	dogFromHeight = 36
+
+	leastPanel, mostPanel = 33, 48
+	// panelAround are the cells of the panel around what hangs from the leash:
+	// the gap before it, the leash, what joins it and the margin at the end.
+	panelAround = 6
+)
+
+// sides are the cells of each column of a screen.
+type sides struct {
+	main, panel int  // panel is 0 if there is none
+	dog         bool // there is room for the dog
+}
+
+func columns(width, height int) sides {
+	if width < panelFrom || height < compactBelow {
+		return sides{main: width}
+	}
+	panel := min(max(width/3, leastPanel), mostPanel)
+	return sides{main: width - panel, panel: panel, dog: width >= dogFrom && height >= dogFromHeight}
+}

@@ -1,0 +1,223 @@
+package shell
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/render"
+	"github.com/mananos/nxy.dev/v2/internal/words"
+)
+
+// quietAfter is how long a message that was taken may go without starting a
+// turn before it is given up.
+const quietAfter = 5 * time.Second
+
+// PlainConfig is what a conversation of one message, without a terminal and so
+// with nobody to ask, runs with.
+type PlainConfig struct {
+	Chat  Chat
+	Words *words.Words
+	// Out takes the reply and nothing else; Errors, the warnings and failures.
+	Out, Errors io.Writer
+	Resumed     bool          // the conversation is a saved one: its notices were told
+	Quiet       time.Duration // 0 for the usual time
+}
+
+// plainRun is the state of RunPlain.
+type plainRun struct {
+	PlainConfig
+	told []string // the notices written
+}
+
+// RunPlain sends the message, follows the turn to its end and writes the last
+// reply. Permissions are answered no and questions are cancelled. What it
+// returns as an error is already written on Errors. It does not close the
+// conversation.
+func RunPlain(ctx context.Context, c PlainConfig, message string) error {
+	p := &plainRun{PlainConfig: c}
+	err := p.run(ctx, message)
+	if err != nil {
+		p.fail(err)
+	}
+	return err
+}
+
+func (p *plainRun) run(ctx context.Context, message string) error {
+	if ctx.Err() != nil {
+		return p.stop()
+	}
+	if err := p.command(message); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	said, last := p.Chat.Snapshot()
+	before := len(said.Items)
+	if !p.Resumed {
+		for _, it := range said.Items {
+			if it.Kind == chat.KindNotice {
+				p.notice(it.Trouble, it.Text)
+			}
+		}
+	}
+	records := p.Chat.Follow(ctx, last)
+	sent := make(chan error, 1)
+	go func() { sent <- p.Chat.Send(message) }()
+
+	started := false
+	var quiet <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return p.stop()
+		case err := <-sent:
+			if err != nil {
+				return err
+			}
+			if !started {
+				quiet = time.After(cmp.Or(p.Quiet, quietAfter))
+			}
+		case <-quiet:
+			if !started {
+				return words.NewFault("shell.plain.no_reply")
+			}
+		case r, ok := <-records:
+			if !ok {
+				if ctx.Err() != nil {
+					return p.stop()
+				}
+				return words.NewFault("shell.unsaved")
+			}
+			if r.Event == nil {
+				continue
+			}
+			said.ApplyAt(*r.Event, r.At)
+			started = started || r.Event.Type == chat.TurnStarted
+			if done, err := p.take(*r.Event, said, before); done {
+				return err
+			}
+		}
+	}
+}
+
+// take acts on one event of the turn, and says if it was the last one.
+func (p *plainRun) take(e chat.Event, said chat.Chat, before int) (bool, error) {
+	switch e.Type {
+	case chat.Question:
+		p.refuse(e.ID, e.Question)
+	case chat.Notice:
+		p.notice(e.Trouble, e.Text)
+	case chat.Retry:
+		if e.Retry != nil {
+			p.tell(render.Retrying(p.Words, *e.Retry))
+		}
+	case chat.TurnEnded:
+		switch e.Result {
+		case chat.Failed:
+			return true, &chat.Problem{Trouble: e.Trouble, Err: errors.New(e.Text)}
+		case chat.Stopped:
+			return true, words.NewFault("shell.turn.stopped")
+		}
+		return true, p.reply(chat.Chat{Items: said.Items[min(before, len(said.Items)):]}.LastReply())
+	}
+	return false, nil
+}
+
+// command keeps from being sent what is a command of the shell, or one nobody
+// knows.
+func (p *plainRun) command(message string) error {
+	name, _, ok := command(message)
+	switch {
+	case !ok:
+		return nil
+	case own[name] != nil:
+		if strings.Contains(message, "\n") { // as in the box, it is a message
+			return nil
+		}
+		return words.NewFault("shell.plain.command", "command", name)
+	}
+	names, err := p.Chat.Commands()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(names, name) {
+		return words.NewFault("shell.unknown_command", "command", name)
+	}
+	return nil
+}
+
+// stop ends the turn that was cut from outside.
+func (p *plainRun) stop() error {
+	p.Chat.Stop()
+	return words.NewFault("shell.turn.stopped")
+}
+
+// refuse answers a question: there is nobody to put it to.
+func (p *plainRun) refuse(id string, q *chat.Ask) {
+	if q == nil {
+		return
+	}
+	a := chat.Answer{Cancelled: true}
+	switch {
+	case q.Kind != chat.AskPermission:
+		p.tell(p.Words.Say("shell.plain.unanswered", "question", strings.TrimSpace(q.Title+" "+q.Message)))
+	case q.Secret != "": // --no-ask asks about these too
+		no := false
+		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
+		p.tell(p.Words.Say("shell.plain.blocked_secret", "what", q.Message, "file", q.Secret))
+	default:
+		no := false
+		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
+		p.tell(p.Words.Say("shell.plain.blocked", "tool", q.Title, "what", q.Message))
+	}
+	// it fails only if the question is no longer open
+	if err := p.Chat.Answer(id, a); err != nil {
+		p.fail(err)
+	}
+}
+
+func (p *plainRun) reply(text string) error {
+	if text == "" {
+		return words.NewFault("shell.plain.no_reply")
+	}
+	// tabs are of the reply: a script may need them
+	_, err := fmt.Fprintln(p.Out, strings.TrimRight(render.CleanReply(text), "\n"))
+	return err
+}
+
+func (p *plainRun) tell(text string) {
+	fmt.Fprintf(p.Errors, "nxy shell: %s\n", render.Clean(text))
+}
+
+// failure is a text of something that went wrong, with its kind if it has one.
+func (p *plainRun) failure(t chat.Trouble, why string) string {
+	if t == "" {
+		return why
+	}
+	return render.Explain(p.Words, t, why)
+}
+
+func (p *plainRun) notice(t chat.Trouble, text string) {
+	s := p.failure(t, text)
+	p.told = append(p.told, s)
+	p.tell(s)
+}
+
+// fail writes an error, unless a notice has said it.
+func (p *plainRun) fail(err error) {
+	var problem *chat.Problem
+	trouble := chat.Trouble("")
+	if errors.As(err, &problem) {
+		trouble = problem.Trouble
+	}
+	if s := p.failure(trouble, p.Words.Error(err)); !slices.Contains(p.told, s) {
+		p.tell(s)
+	}
+}

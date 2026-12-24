@@ -40,7 +40,7 @@ func Replay(data []byte) (Replayed, error) {
 		out.Last = max(out.Last, r.N)
 		out.Records = append(out.Records, r)
 		if r.Event != nil {
-			out.Chat.Apply(*r.Event)
+			out.Chat.ApplyAt(*r.Event, r.At)
 		}
 	}
 	return out, nil

@@ -53,7 +53,8 @@ func (s *shell) nextQuestion() {
 		if s.ask == nil || s.ask.id != it.ID {
 			s.ask = &asking{id: it.ID, q: *it.Question, since: time.Now()}
 			// whoever was writing in a list does not answer with it
-			s.menu = nil
+			s.menu, s.pane = nil, nil
+			s.painter.Bottom() // and it is seen
 			if it.Question.Prefill != "" {
 				s.ask.box.Restore([]string{it.Question.Prefill})
 			}
@@ -192,14 +193,14 @@ func (s *shell) answer(reply chat.Answer) {
 	s.answered[id] = true
 	s.hint = ""
 	engine := s.Chat
-	go func() {
+	s.aside(func() {
 		if err := engine.Answer(id, reply); err != nil {
 			select {
 			case s.refused <- err:
 			case <-s.gone:
 			}
 		}
-	}()
+	})
 	s.nextQuestion()
 }
 
