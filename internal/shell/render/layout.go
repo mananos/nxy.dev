@@ -114,6 +114,9 @@ type talk struct {
 
 	opened folds
 	find   *finding // the search under way, nil if none
+	// said are the texts searched, folded, of the items that will not change: to
+	// make them again with each letter is what a long conversation would feel
+	said map[int][][]rune
 	// live is from where the items are drawn as those of a turn that goes on: it
 	// stays behind while the person reads above or marks
 	live int

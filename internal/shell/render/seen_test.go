@@ -50,6 +50,39 @@ func TestFindInACutLineOfACard(t *testing.T) {
 	mustContain(t, s.text(), "1 de 1", "aguja", "pajar")
 }
 
+func TestFindKeepsUpWithTheChat(t *testing.T) {
+	// the texts of a search are kept for the next letters: only of what is done
+	var c chat.Chat
+	p := &Painter{Words: es}
+	found := func(sought string, want string) {
+		t.Helper()
+		s := newScreen(t, 80, 30)
+		p.Invalidate()
+		view := View{Words: es, Chat: c, Width: 80, Height: 30}
+		s.write(p.Paint(view))
+		p.FindOpen()
+		p.Find(sought[:2])
+		p.Find(sought)
+		view.Find = &FindView{Text: sought}
+		s.write(p.Paint(view))
+		mustContain(t, s.text(), want)
+	}
+	apply(&c,
+		chat.Event{Type: chat.TurnStarted},
+		chat.Event{Type: chat.User, Text: "la aguja"},
+		chat.Event{Type: chat.Text, ID: "r", Delta: "una aguja"},
+	)
+	found("aguja", "2 de 2")
+	apply(&c, chat.Event{Type: chat.Text, ID: "r", Delta: " y otra aguja"})
+	found("aguja", "3 de 3")
+	apply(&c, chat.Event{Type: chat.Text, ID: "r", Text: "una aguja y otra aguja"}, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+	found("aguja", "3 de 3")
+	c = editedChat("otra charla")
+	p.Reset()
+	found("charla", "1 de 1")
+	found("aguja", "sin resultados")
+}
+
 func TestJumpToTheEnd(t *testing.T) {
 	var c chat.Chat
 	for _, turn := range [][2]string{{"primera", strings.Repeat("larga\n\n", 60)}, {"segunda", "corta"}} {

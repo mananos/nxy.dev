@@ -108,15 +108,26 @@ func searched(l line) (out []string) {
 	return []string{joined(l.spans)}
 }
 
-// within counts the matches of query in lines.
-func within(lines []line, query []rune) (n int) {
+// texts are those of lines that are searched, folded.
+func texts(lines []line) (out [][]rune) {
 	for _, l := range lines {
 		for _, s := range searched(l) {
-			n += len(starts(fold(s), query))
+			out = append(out, fold(s))
 		}
+	}
+	return out
+}
+
+// count is how many matches of query are in texts, already folded.
+func count(texts [][]rune, query []rune) (n int) {
+	for _, s := range texts {
+		n += len(starts(s, query))
 	}
 	return n
 }
+
+// within counts the matches of query in lines.
+func within(lines []line, query []rune) int { return count(texts(lines), query) }
 
 // located are the matches on the rows the lines are cut in, and how many rows
 // those are.
@@ -200,12 +211,19 @@ func (t *talk) matched() (all []matches, total int) {
 	for b := 0; b <= t.last(); b++ {
 		n, kept := f.counts[b]
 		if !kept {
-			n = within(t.whole(b), f.query)
+			said, known := t.said[b]
+			if !known {
+				said = texts(t.whole(b))
+			}
+			n = count(said, f.query)
 			if b%2 == 1 && b/2 < len(t.chat.Items) && t.settled(b/2) {
 				if f.counts == nil {
 					f.counts = map[int]int{}
 				}
-				f.counts[b] = n
+				if t.said == nil {
+					t.said = map[int][][]rune{}
+				}
+				f.counts[b], t.said[b] = n, said
 			}
 		}
 		if n > 0 {
