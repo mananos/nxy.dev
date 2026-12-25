@@ -51,9 +51,8 @@ func TestShellLang(t *testing.T) {
 			{nil, []string{"no llegó ningún mensaje"}},
 			{[]string{"--lang", "en"}, []string{"no message came in"}},
 			{[]string{"--lang=fr"}, []string{"no message came in"}},
-			{[]string{"-h"}, []string{"uso: nxy shell", "--lang es|en", "Opciones"}},
-			{[]string{"--help", "--lang", "en"}, []string{"usage: nxy shell", "--lang es|en", "Options"}},
 			{[]string{"--nope", "--lang", "en"}, []string{"--nope is not an option", "usage: nxy shell"}},
+			{[]string{"--help", "--nope", "--lang", "en"}, []string{"--nope is not an option"}},
 			{[]string{"--nope"}, []string{"--nope no es una opción"}},
 			{[]string{"--lang", "en", "--effort"}, []string{"--effort needs a value"}},
 			{[]string{"--model"}, []string{"a --model le falta el valor"}},
@@ -75,6 +74,35 @@ func TestShellLang(t *testing.T) {
 				if strings.Contains(errb, raw) {
 					t.Errorf("%q: %q", c.args, errb)
 				}
+			}
+		}
+	})
+
+	t.Run("the help is not a failure", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("NXY_HOME", home)
+		t.Chdir(t.TempDir())
+		mustWrite(t, filepath.Join(home, "config.json"), `{"shell":{"lang":"es"}}`)
+		for _, c := range []struct {
+			args []string
+			want []string
+		}{
+			{[]string{"-h"}, []string{"uso: nxy shell", "--lang es|en", "Opciones"}},
+			{[]string{"--help"}, []string{"uso: nxy shell", "--lang es|en", "Opciones"}},
+			{[]string{"--help", "--lang", "en"}, []string{"usage: nxy shell", "--lang es|en", "Options"}},
+			{[]string{"-h", "--lang=en"}, []string{"usage: nxy shell", "--lang es|en", "Options"}},
+		} {
+			code, out, errb := runCmd(t, "", append([]string{"shell"}, c.args...)...)
+			if code != 0 || errb != "" {
+				t.Errorf("%q: exit %d, stderr %q", c.args, code, errb)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("%q: %q does not say %q", c.args, out, want)
+				}
+			}
+			if strings.Contains(out, "shell.open") {
+				t.Errorf("%q: %q", c.args, out)
 			}
 		}
 	})

@@ -64,6 +64,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("NXY_HOME", home)
+	// nor the bridge the Pi of the machine may have
+	_ = os.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "agente"))
 	// no test reaches the claude of the machine: the fake goes first in PATH
 	if err := plantClaude(filepath.Join(home, "bin")); err != nil {
 		panic(err)
@@ -465,12 +467,16 @@ func fakePi() {
 				models = append(models, added)
 			}
 			if os.Getenv(fakeModeVar) != "sin proveedores" {
-				list, _ := json.Marshal([]map[string]any{
+				all := []map[string]any{
 					{"id": "anthropic", "name": "Anthropic", "ready": true, "account": true, "key": true},
 					{"id": "nuevo", "name": "Nuevo", "ready": id == "nuevo", "account": false, "key": true},
 					{"id": "claude-bridge", "name": "claude-bridge", "ready": true, "account": false, "key": true},
 					{"id": "ambiente", "name": "Ambiente", "ready": true, "account": false, "key": false},
-				})
+				}
+				if os.Getenv(fakeModeVar) == "sin puente" {
+					all = slices.DeleteFunc(all, func(p map[string]any) bool { return p["id"] == "claude-bridge" })
+				}
+				list, _ := json.Marshal(all)
 				status, _ := json.Marshal(map[string]any{
 					"type": "extension_ui_request", "id": "pv", "method": "setStatus",
 					"statusKey": "nxy:proveedores", "statusText": string(list),

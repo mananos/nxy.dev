@@ -107,7 +107,7 @@ En Linux y macOS:
 curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh | sh
 ```
 
-Qué más hace falta, la beta y cómo sacarla: [La shell instalada](docs/shell.md).
+La primera vez que la abrís, si falta Node o Pi te ofrece instalar su propia copia, sin tocar la tuya. Qué instala, la beta y cómo sacarla: [La shell instalada](docs/shell.md).
 
 **El plugin**, en Claude Code:
 

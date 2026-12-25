@@ -68,6 +68,26 @@ type Chat interface {
 	// Providers lists the providers that can be signed in to; with the id of one
 	// in refresh, the engine reads it again first.
 	Providers(refresh string) ([]chat.Provider, error)
+	// Restart launches an idle engine again, so that it takes what was installed
+	// meanwhile. It may take long.
+	Restart() error
+}
+
+// Supply is what has to be installed before a provider can be used.
+type Supply struct {
+	Items  []SupplyItem
+	Notice string // what to know before saying yes; empty says nothing
+	ByHand string // the command that does it by hand
+	// Install installs it; if it fails, or ctx is cancelled, nothing is left half
+	// done. It takes long.
+	Install func(ctx context.Context) error
+}
+
+// SupplyItem is one of the things installed.
+type SupplyItem struct {
+	Name, Version string
+	From, Folder  string // where it comes from and where it goes
+	Size          int    // MB on disk
 }
 
 // Sessions are the saved conversations of the folder of the shell.

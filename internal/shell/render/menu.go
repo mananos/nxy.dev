@@ -47,7 +47,7 @@ func menuRows(w *words.Words, m Menu, width, most int, noColor bool) (out []row,
 		cursorCol = head.width()
 	} else {
 		said := []span{{m.Title + ": " + oneLine(m.Filter), bold}}
-		if (m.Kind == MenuModel || m.Kind == MenuUpdate) && strings.HasSuffix(m.Title, "?") {
+		if (m.Kind == MenuModel || m.Kind == MenuUpdate || m.Kind == MenuSupply) && strings.HasSuffix(m.Title, "?") {
 			said = []span{{m.Title, bold}}
 			if f := oneLine(m.Filter); f != "" {
 				said = append(said, span{"  " + f, plain})

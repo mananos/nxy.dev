@@ -159,6 +159,8 @@ type Provider struct {
 	Name  string     `json:"name"`
 	Ready bool       `json:"ready"`
 	Ways  []LoginWay `json:"ways"` // the preferred one first
+	// Install says that something has to be installed before it can be used.
+	Install bool `json:"install,omitempty"`
 }
 
 // LoginWay is a way to sign in to a provider.

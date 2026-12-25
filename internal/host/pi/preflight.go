@@ -41,20 +41,44 @@ func explain(err error) error {
 // thing missing: without Pi it looks for node too.
 func notInstalled(err error) error {
 	if errors.Is(err, ErrNoPi) {
-		if _, missing := lookPath("node"); missing != nil {
-			return errors.Join(explain(err), explain(fmt.Errorf("%w: %v", ErrNoNode, missing)))
+		if node := findNode(""); node.Err != nil {
+			return errors.Join(explain(err), explain(node.Err))
 		}
 	}
 	return explain(err)
 }
 
-// Missing says what Pi lacks to be launched, Pi itself or node, and how each is
-// solved; nil when nothing does.
-func Missing() error {
-	if _, err := Locate(); err != nil {
-		return notInstalled(err)
+// Part is Node or Pi as it was found.
+type Part struct {
+	Version, Path string // of what is there, even if it is old
+	Own           bool   // the copy of nxy
+	Err           error  // why it is missing or does not serve; nil if it does
+}
+
+// Found is what Pi needs to be launched.
+type Found struct{ Node, Pi Part }
+
+// Missing says what is there of Node and Pi and what is missing or old. The
+// error says what Pi lacks to be launched and how each is solved; nil when
+// nothing does.
+func Missing() (Found, error) {
+	pi, engines := findPi()
+	found := Found{Node: findNode(engines), Pi: pi}
+	// a node that was not asked for its version is, to show it
+	if n := &found.Node; n.Err == nil && n.Version == "" {
+		n.Version, n.Err = runNode(n.Path)
 	}
-	return nil
+	switch {
+	case found.Pi.Err != nil:
+		err := explain(found.Pi.Err)
+		if errors.Is(err, ErrNoPi) && found.Node.Err != nil {
+			err = errors.Join(err, explain(found.Node.Err))
+		}
+		return found, err
+	case found.Node.Err != nil:
+		return found, explain(found.Node.Err)
+	}
+	return found, nil
 }
 
 // Preflight says whether there is a provider to talk to, once Pi is open. One

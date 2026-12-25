@@ -18,7 +18,7 @@ import (
 
 // shellPackages take every text the person reads from internal/words.
 var shellPackages = []string{"internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/app/shell", "internal/app/conversation",
-	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update"}
+	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update", "internal/kit"}
 
 // shellFiles are the files of cmd/nxy that are the shell: the rest of the
 // command is of the plugin, whose texts are its own.
@@ -31,10 +31,13 @@ const adapter = "internal/host/pi"
 // updater asks GitHub: as in the adapter, only what reads as a text counts.
 const updater = "internal/update"
 
+// installer runs Node and npm: the same.
+const installer = "internal/kit"
+
 // prose is how a text of the adapter or of its extension is told: two words in
 // a row, a capital followed by small letters, or a letter or mark of Spanish. A
 // key of the catalog counts too, to be checked.
-var prose = regexp.MustCompile(`\p{L}[,.:;!?]? +\p{L}|^\P{L}*\p{Lu}\p{Ll}|[áéíóúñÁÉÍÓÚÑ¿¡«»]|^(pi|shell|sessions?|conversation|update)\.`)
+var prose = regexp.MustCompile(`\p{L}[,.:;!?]? +\p{L}|^\P{L}*\p{Lu}\p{Ll}|[áéíóúñÁÉÍÓÚÑ¿¡«»]|^(pi|shell|sessions?|conversation|update|kit)\.`)
 
 // tsToken is a comment or a literal of TypeScript, and interpolation what a
 // template fills in.
@@ -66,7 +69,6 @@ var notTexts = map[string]string{
 	"bash":          "name of a tool",
 	"Accept":        "header of a request",
 	"User-Agent":    "header of a request",
-	"Referer":       "header of a request",
 	"Retry-After":   "header of a reply",
 	"command":       "field of the input of a tool",
 	"path":          "field of the input of a tool",
@@ -101,6 +103,7 @@ var notTexts = map[string]string{
 	`^/[\p{L}\p{N}_.:-]+$`: "pattern of a command",
 	"m":                    "end of an order to the terminal that changes the style",
 
+	"pi install npm:pi-claude-bridge@":     "command that installs a package in Pi",
 	"winget install ":                      "command that installs a program",
 	"brew install ":                        "command that installs a program",
 	"sudo apt install ":                    "command that installs a program",
@@ -114,6 +117,10 @@ var notTexts = map[string]string{
 	"NoDefaultCurrentDirectoryInExePath=1": "variable of the environment of Windows",
 	"no se puede saber qué archivo es":     "error that is never shown: nxy blocks or asks instead",
 
+	"Node":                          "name of a program",
+	"Pi":                            "name of a program",
+	"NXY_PI":                        "variable of the environment",
+	"check":                         "name of an option",
 	"lang":                          "name of an option and field of the config",
 	"continue":                      "name of an option",
 	"resume":                        "name of an option",
@@ -364,7 +371,7 @@ func TestShellTexts(t *testing.T) {
 			t.Fatalf("no files in %s: %v", pattern, err)
 		}
 		var only *regexp.Regexp
-		if pattern == adapter+"/*.go" || pattern == updater+"/*.go" {
+		if pattern == adapter+"/*.go" || pattern == updater+"/*.go" || pattern == installer+"/*.go" {
 			only = prose
 		}
 		for _, path := range files {

@@ -234,6 +234,14 @@ func (l *Live) Providers(refresh string) ([]chat.Provider, error) {
 	return l.engine.Providers(refresh)
 }
 
+// Restart launches an idle engine again in this conversation.
+func (l *Live) Restart() error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.Restart()
+}
+
 // Title is the one given by hand, or else the first message; empty if there is
 // neither.
 func (l *Live) Title() string {

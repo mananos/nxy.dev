@@ -87,7 +87,7 @@ func TestShellSetup(t *testing.T) {
 		for _, text := range []string{
 			es.Say("update.setup.done", "version", "3.0.0", "channel", "stable", "folder", shell),
 			es.Say("update.setup.path_added", "folder", folder),
-			es.Say("pi.fix.no_pi"), es.Say("pi.fix.no_node"),
+			es.Say("shell.first.setup"),
 		} {
 			if !strings.Contains(out, text) {
 				t.Errorf("does not say %q:\n%s", text, out)
@@ -141,7 +141,7 @@ func TestShellSetup(t *testing.T) {
 
 		t.Setenv("NXY_PI", cli)
 		out := ok(t)
-		if !strings.Contains(out, es.Say("pi.fix.no_node")) || strings.Contains(out, es.Say("pi.fix.no_pi")) {
+		if !strings.Contains(out, es.Say("shell.first.setup")) {
 			t.Errorf("without node:\n%s", out)
 		}
 		bin := t.TempDir()
@@ -149,11 +149,20 @@ func TestShellSetup(t *testing.T) {
 		t.Setenv("PATH", bin)
 		t.Setenv("NXY_PI", "")
 		out = ok(t)
-		if strings.Contains(out, es.Say("pi.fix.no_node")) || !strings.Contains(out, es.Say("pi.fix.no_pi")) {
+		if !strings.Contains(out, es.Say("shell.first.setup")) {
 			t.Errorf("without Pi:\n%s", out)
 		}
+		// a node that answers its version: this binary
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(bin, exeName("node"))); err != nil {
+			t.Fatal(err)
+		}
+		copyExecutable(t, self, filepath.Join(bin, exeName("node")))
 		t.Setenv("NXY_PI", cli)
-		if out = ok(t); strings.Contains(out, "npm i -g") || strings.Contains(out, "nodejs.org") {
+		if out = ok(t); strings.Contains(out, es.Say("shell.first.setup")) {
 			t.Errorf("nothing is missing:\n%s", out)
 		}
 

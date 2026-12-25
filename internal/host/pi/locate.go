@@ -40,22 +40,43 @@ func realNodeVersion(node string) (string, error) {
 // atLeast is the only form of engines.node that is checked: ">=X.Y.Z".
 var atLeast = regexp.MustCompile(`^\s*>=\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$`)
 
-// checkNode compares node with what Pi asks of it, when it can be read.
-func checkNode(node, engines string) error {
+// minNode is the node engines asks for; empty when it cannot be read.
+func minNode(engines string) string {
 	m := atLeast.FindStringSubmatch(engines)
 	if m == nil {
-		return nil
+		return ""
 	}
-	min := cmp.Or(m[1], "0") + "." + cmp.Or(m[2], "0") + "." + cmp.Or(m[3], "0")
+	return cmp.Or(m[1], "0") + "." + cmp.Or(m[2], "0") + "." + cmp.Or(m[3], "0")
+}
+
+// runNode asks node for its version.
+func runNode(node string) (string, error) {
 	out, err := nodeVersion(node)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNoNode, words.NewFault("pi.node.cannot_run").Because(err))
+		return "", fmt.Errorf("%w: %w", ErrNoNode, words.NewFault("pi.node.cannot_run").Because(err))
 	}
 	have, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(out), "v"), "-")
-	if version.Compare(have, min) < 0 {
-		return fmt.Errorf("%w: %w", ErrOldNode, words.NewFault("pi.node.version", "have", have, "min", min))
+	return have, nil
+}
+
+// haveNode compares node with what Pi asks of it, and returns its version. It is
+// not run, and the version is empty, when what Pi asks cannot be read.
+func haveNode(node, engines string) (string, error) {
+	min := minNode(engines)
+	if min == "" {
+		return "", nil
 	}
-	return nil
+	have, err := runNode(node)
+	if err == nil && version.Compare(have, min) < 0 {
+		err = fmt.Errorf("%w: %w", ErrOldNode, words.NewFault("pi.node.version", "have", have, "min", min))
+	}
+	return have, err
+}
+
+// checkNode is haveNode for who only wants to know if it serves.
+func checkNode(node, engines string) error {
+	_, err := haveNode(node, engines)
+	return err
 }
 
 // Install is a Pi ready to be launched.
@@ -63,33 +84,81 @@ type Install struct {
 	Node    string
 	CLI     string // dist/bundle/cli.js
 	Version string
+	// OwnNode and OwnPi say that it is the copy of nxy and not the person's.
+	OwnNode, OwnPi bool
+	Older          bool // than TestedVersion
 }
 
 // Argv runs Pi with node directly: the npm shims would put a shell in between.
 func (i Install) Argv() []string { return []string{i.Node, i.CLI} }
 
-// Locate finds Pi through NXY_PI (its cli.js or its pi executable) or else the
-// pi of the PATH, and checks its version and that node is there.
+// Locate finds Pi through NXY_PI (its cli.js or its pi executable); without it,
+// the pi of the PATH if it serves, or else the copy of nxy. Node is the one of
+// the PATH if it serves, or else the copy of nxy.
 func Locate() (Install, error) {
-	cli, err := findCLI(os.Getenv("NXY_PI"))
+	found, engines := findPi()
+	if found.Err != nil {
+		return Install{}, found.Err
+	}
+	node := findNode(engines)
+	if node.Err != nil {
+		return Install{}, node.Err
+	}
+	return Install{
+		Node: node.Path, CLI: found.Path, Version: found.Version,
+		OwnNode: node.Own, OwnPi: found.Own,
+		Older: version.Compare(found.Version, TestedVersion) < 0,
+	}, nil
+}
+
+// findPi is the Pi to use, with the node it asks for. What NXY_PI says is never
+// replaced. When none serves, it is the person's with why it does not.
+func findPi() (Part, string) {
+	override := os.Getenv("NXY_PI")
+	person, engines := personPi(override)
+	if person.Err == nil || override != "" {
+		return person, engines
+	}
+	if cli, v, own := ownPi(); cli != "" {
+		return Part{Version: v, Path: cli, Own: true}, own
+	}
+	return person, engines
+}
+
+// personPi is the Pi of override, or of the PATH when it is empty.
+func personPi(override string) (Part, string) {
+	cli, err := findCLI(override)
 	if err != nil {
-		return Install{}, err
+		return Part{Err: err}, ""
 	}
 	v, engines, err := packageVersion(cli)
 	if err != nil {
-		return Install{}, err
+		return Part{Err: err}, ""
 	}
+	p := Part{Version: v, Path: cli}
 	if version.Compare(v, MinVersion) < 0 {
-		return Install{}, fmt.Errorf("%w: %w", ErrOldPi, words.NewFault("pi.version", "have", v, "min", MinVersion))
+		p.Err = fmt.Errorf("%w: %w", ErrOldPi, words.NewFault("pi.version", "have", v, "min", MinVersion))
 	}
-	node, err := lookPath("node")
-	if err != nil {
-		return Install{}, fmt.Errorf("%w: %v", ErrNoNode, err)
+	return p, engines
+}
+
+// findNode is the node to run a Pi that asks for engines. When none serves, it
+// is the person's with why it does not.
+func findNode(engines string) Part {
+	var p Part
+	if node, err := lookPath("node"); err != nil {
+		p.Err = fmt.Errorf("%w: %v", ErrNoNode, err)
+	} else {
+		p.Path = node
+		p.Version, p.Err = haveNode(node, engines)
 	}
-	if err := checkNode(node, engines); err != nil {
-		return Install{}, err
+	if p.Err == nil {
+		return p
 	}
-	return Install{Node: node, CLI: cli, Version: v}, nil
+	if exe, v := ownNode(engines); exe != "" {
+		return Part{Version: v, Path: exe, Own: true}
+	}
+	return p
 }
 
 // findCLI goes from NXY_PI, or "pi" when it is empty, to Pi's cli.js.

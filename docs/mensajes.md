@@ -139,6 +139,24 @@ Más en [Instalación](instalacion.md#si-algo-no-anda).
 | `nxy: --by tiene que ser day \| week \| session \| model \| agent` | `nxy trend --by` con otro valor | Usá uno de los cinco |
 | `nada que importar: la 1.x no dejó memoria ni archivos de review o filtro para <carpeta>` | `nxy legacy import` en un repo sin datos de la 1.x | Nada |
 
+### `nxy shell`: la primera vez y `--check`
+
+Más en [La shell instalada](shell.md).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `Node: falta` · `Pi: falta` · `… : es viejo` · `… : está` | Lo que halló de Node y Pi | Si instalaría algo, lo muestra abajo |
+| `¿Instalo? [s/N]` | Espera tu respuesta; no bajó ni escribió nada | `s`, `sí`, `y` o `yes` instalan; Enter u otra cosa es no |
+| `No se instaló nada. Para hacerlo a mano:` | No contestaste que sí | Corré lo que muestra |
+| `Cancelado: no quedó nada a medias. …` | Apretaste Ctrl+C mientras instalaba | Corré otra vez el mismo comando |
+| `La descarga no se completó: <causa>` · `La suma de la descarga de Node no coincide. …` · `npm no pudo instalar el paquete: <causa>` · `Lo que se bajó no arranca: <causa>` | Falló un paso; no quedó nada a medias | Revisá la red y el disco y corré otra vez el mismo comando |
+| `No pude instalar en la carpeta de nxy: <causa>` | No se pudo escribir en `~/.nxy/shell/tools` | Revisá los permisos y el espacio en disco |
+| `Hay otra instalación en curso. …` | Otra shell está instalando | Esperá y probá de nuevo |
+| `nxy no tiene una versión de Node para este sistema (<sistema>).` | No hay un Node para bajar | Instalá Node y Pi a mano |
+| `Sin una terminal no se pregunta ni se instala: …` | Falta algo y no hay a quién preguntarle | Corré `nxy shell --check` en una terminal |
+| `Tu Pi es la <versión> y nxy se probó con la <versión>. …` · `El Pi de nxy es la <versión> …` | La shell abre igual con un Pi más viejo que el probado | Corré el comando que muestra |
+| `Proveedor: listo (<proveedores>)` · `Proveedor: falta` · `Puente de Claude: instalado` · `Está todo.` | Lo que halló `--check` | Sin proveedor: entrá con `/login` en `nxy shell` |
+
 ### `nxy update`
 
 Más en [La shell instalada](shell.md).

@@ -322,7 +322,7 @@ func TestShellLauncher(t *testing.T) {
 		if err := os.RemoveAll(filepath.Join(user, "shell")); err != nil {
 			t.Fatal(err)
 		}
-		if r := runProgram(t, user, env, "", program, "shell", "-h"); r.code != 1 || !strings.Contains(r.stderr, "nxy shell") {
+		if r := runProgram(t, user, env, "", program, "shell", "-h"); r.code != 0 || !strings.Contains(r.stdout, "nxy shell") {
 			t.Errorf("without the shell: code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
 		}
 	})

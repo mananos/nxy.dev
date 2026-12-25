@@ -151,7 +151,7 @@ func (s *Session) request(req callRequest) {
 			return
 		}
 	}
-	if s.preparing {
+	if s.preparing || s.restarting != nil {
 		s.waiting = append(s.waiting, req)
 		return
 	}

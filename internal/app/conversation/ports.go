@@ -28,6 +28,9 @@ type Engine interface {
 	// Providers lists the providers that can be signed in to; with the id of one
 	// in refresh, the engine reads it again first.
 	Providers(refresh string) ([]chat.Provider, error)
+	// Restart launches an idle engine again in the same conversation, so that it
+	// takes what was installed meanwhile; with a turn going on it refuses.
+	Restart() error
 	// Close ends the engine. It can be repeated.
 	Close() error
 }

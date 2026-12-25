@@ -568,8 +568,7 @@ func TestShellInstall(t *testing.T) {
 				if r := type_("nxy version"); r.code != 0 || strings.TrimSpace(r.stdout) != "3.0.0" {
 					t.Errorf("%s after %s: nxy version: %d %q %q", name, c.name, r.code, r.stdout, r.stderr)
 				}
-				// the help ends with 1, like any usage: what it says is what counts
-				if r := type_("nxy shell --help --lang es"); !strings.Contains(r.stdout+r.stderr, "uso: nxy shell") {
+				if r := type_("nxy shell --help --lang es"); r.code != 0 || !strings.Contains(r.stdout, "uso: nxy shell") {
 					t.Errorf("%s after %s: nxy shell: %d %q %q", name, c.name, r.code, r.stdout, r.stderr)
 				}
 				if r := type_("nxy update --lang es"); r.code != 0 || !said(r, words.New("es").Say("update.latest")) {

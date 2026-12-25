@@ -171,10 +171,7 @@ func offerUpdate(ctx context.Context, dir, asked string, stdin io.Reader, stdout
 		}
 	}
 	fmt.Fprintln(stdout, said.Say("update.question"))
-	answer, _ := bufio.NewReader(stdin).ReadString('\n') // no answer is no
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "s", "sí", "y", "yes":
-	default:
+	if !saidYes(stdin) {
 		fmt.Fprintln(stdout, said.Say("update.declined"))
 		return nil
 	}
@@ -183,6 +180,16 @@ func offerUpdate(ctx context.Context, dir, asked string, stdin io.Reader, stdout
 	}
 	fmt.Fprintln(stdout, said.Say("update.done", "version", f.target.Version))
 	return nil
+}
+
+// saidYes reads an answer: only s, sí, y or yes accept.
+func saidYes(stdin io.Reader) bool {
+	answer, _ := bufio.NewReader(stdin).ReadString('\n') // no answer is no
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "s", "sí", "y", "yes":
+		return true
+	}
+	return false
 }
 
 // updateFound is what the channel has for the installed shell.

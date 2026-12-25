@@ -32,6 +32,8 @@ func newShellWorld(t *testing.T) *shellWorld {
 	t.Helper()
 	w := &shellWorld{t: t, home: t.TempDir(), lock: installFakePi(t)}
 	t.Setenv("NXY_HOME", w.home)
+	// nor the bridge the Pi of the machine may have
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	t.Chdir(t.TempDir())
 	return w
 }

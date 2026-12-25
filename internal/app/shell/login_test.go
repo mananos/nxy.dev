@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,6 +181,8 @@ func TestShellLogin(t *testing.T) {
 
 	for lang, want := range languages {
 		t.Run(lang, func(t *testing.T) {
+			testSupply(t, lang)
+
 			t.Run("the list has the ready ones apart and goes back to the chat", func(t *testing.T) {
 				s := startSigning(t, lang, succeeds, nil)
 				s.happen(chat.Event{Type: chat.Model, Model: "puesto/usado"})
@@ -553,4 +556,239 @@ func TestShellNoProvider(t *testing.T) {
 			s.expect(c.want)
 		})
 	}
+}
+
+// supplying is a shell with a provider, Claude, that has something to be
+// installed before it can be used.
+type supplying struct {
+	*signing
+	installs  atomic.Int32
+	restarts  atomic.Int32
+	broken    atomic.Bool   // the next restart fails
+	result    chan error    // how the install under way ends
+	cancelled chan struct{} // the install was cancelled
+}
+
+// restarter counts the restarts of the engine of the test.
+type restarter struct {
+	*signer
+	restarts *atomic.Int32
+	broken   *atomic.Bool
+}
+
+func (r restarter) Restart() error {
+	r.restarts.Add(1)
+	if r.broken.CompareAndSwap(true, false) {
+		return errors.New("no-relanzo")
+	}
+	return nil
+}
+
+func startSupplying(t *testing.T, lang string, set func(*Config)) *supplying {
+	t.Helper()
+	p := &supplying{result: make(chan error), cancelled: make(chan struct{}, 1)}
+	var engine *signer
+	p.signing = startSigning(t, lang, succeeds, func(c *Config) {
+		engine = c.Chat.(*signer)
+		engine.providers = append(engine.providers, chat.Provider{ID: "claude-bridge", Name: "Claude", Install: true,
+			Ways: []chat.LoginWay{chat.LoginBrowser}})
+		c.Chat = restarter{engine, &p.restarts, &p.broken}
+		c.Supply = func(provider string) (Supply, bool) {
+			if provider != "claude-bridge" {
+				return Supply{}, false
+			}
+			return Supply{
+				Items:  []SupplyItem{{Name: "puente-falso", Version: "1.2.3", From: "registro.falso", Folder: "/carpeta/puente", Size: 360}},
+				Notice: "aviso-de-uso-propio",
+				ByHand: "pi install puente-falso",
+				Install: func(ctx context.Context) error {
+					p.installs.Add(1)
+					select {
+					case <-ctx.Done():
+						p.cancelled <- struct{}{}
+						return ctx.Err()
+					case err := <-p.result:
+						if err == nil {
+							engine.installed("claude-bridge")
+						}
+						return err
+					}
+				},
+			}, true
+		}
+		if set != nil {
+			set(c)
+		}
+	})
+	return p
+}
+
+// installed says from now on that nothing is missing of provider.
+func (s *signer) installed(provider string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.providers {
+		if s.providers[i].ID == provider {
+			s.providers[i].Install = false
+		}
+	}
+}
+
+// ends ends the install under way.
+func (p *supplying) ends(err error) {
+	p.t.Helper()
+	select {
+	case p.result <- err:
+	case <-time.After(wait):
+		p.t.Fatalf("nothing is installing:\n%s", p.screen.text())
+	}
+}
+
+func (p *supplying) counts(installs, restarts int32) {
+	p.t.Helper()
+	if i, r := p.installs.Load(), p.restarts.Load(); i != installs || r != restarts {
+		p.t.Fatalf("%d installs and %d restarts, want %d and %d:\n%s", i, r, installs, restarts, p.screen.text())
+	}
+}
+
+func testSupply(t *testing.T, lang string) {
+	type texts struct {
+		group, missing, title, yes, no, byHand, installing, busy, later, failed, install string
+	}
+	want := map[string]texts{
+		"es": {group: "Falta instalar", missing: "Sin entrar", title: "¿Instalar lo que falta para Claude?",
+			yes: "Sí, instalarlo", no: "› No", byHand: "No se instaló nada. Para hacerlo a mano:",
+			installing: "Instalando lo que falta para Claude", busy: "Ya se está instalando",
+			later: "Quedó instalado lo que falta para Claude.", failed: "No se pudo instalar lo que falta para Claude",
+			install: "falta instalar · Enter para instalar"},
+		"en": {group: "To be installed", missing: "Not signed in", title: "Install what Claude is missing?",
+			yes: "Yes, install it", no: "› No", byHand: "Nothing was installed. To do it by hand:",
+			installing: "Installing what Claude is missing", busy: "is already being installed",
+			later: "What Claude was missing is installed.", failed: "Could not install what Claude is missing",
+			install: "not installed · Enter to install"},
+	}[lang]
+	const up, down = "\x1b[A", "\x1b[B"
+	asked := func(p *supplying) {
+		p.t.Helper()
+		p.type_("/login claude-bridge\r")
+		p.expect(want.title)
+		p.expect(want.no) // Enter alone is no
+	}
+
+	t.Run("it is listed last, asked, installed and signed in to", func(t *testing.T) {
+		p := startSupplying(t, lang, nil)
+		p.happen(chat.Event{Type: chat.Model, Model: "puesto/usado"}) // no list of models after
+		p.type_("/login\r")
+		p.expect("Solo Clave")
+		p.expect(want.group)
+		p.expect("Claude")
+		if frame := p.frame(); !strings.Contains(frame, "› Puesto") {
+			t.Fatalf("not on the first:\n%s", frame)
+		}
+		p.type_(down + down + down + "\r")
+		p.expect(want.title)
+		p.expect(want.no)
+		for _, text := range []string{"puente-falso 1.2.3", "360 MB", "registro.falso", "/carpeta/puente", "aviso-de-uso-propio", want.yes} {
+			if !strings.Contains(p.frame(), text) {
+				t.Fatalf("%q is not shown:\n%s", text, p.frame())
+			}
+		}
+		p.counts(0, 0)
+		p.enteredNothing()
+		p.type_(up + "\r")
+		p.expect(want.installing)
+		p.ends(nil)
+		p.entered("claude-bridge browser")
+		p.counts(1, 1)
+		p.expect("Claude")
+		p.type_("sigue\r")
+		p.gets("sigue")
+	})
+
+	for name, key := range map[string]string{"Enter alone": "\r", "Esc": "\x1b"} {
+		t.Run(name+" says how to do it by hand", func(t *testing.T) {
+			p := startSupplying(t, lang, nil)
+			asked(p)
+			p.type_(key)
+			p.expect(want.byHand)
+			p.expect("pi install puente-falso")
+			p.counts(0, 0)
+			p.enteredNothing()
+			p.stays()
+		})
+	}
+
+	t.Run("a failure is told and it is tried again", func(t *testing.T) {
+		p := startSupplying(t, lang, nil)
+		asked(p)
+		p.type_(up + "\r")
+		p.expect(want.installing)
+		p.ends(errors.New("se-corto"))
+		p.expect(want.failed)
+		p.expect("se-corto")
+		p.enteredNothing()
+		p.counts(1, 0)
+		asked(p)
+		p.type_(up + "\r")
+		p.ends(nil)
+		p.entered("claude-bridge browser")
+		p.counts(2, 1)
+	})
+
+	t.Run("a restart that fails is tried again", func(t *testing.T) {
+		p := startSupplying(t, lang, nil)
+		p.broken.Store(true)
+		asked(p)
+		p.type_(up + "\r")
+		p.expect(want.installing)
+		p.ends(nil)
+		p.expect("no-relanzo")
+		p.enteredNothing()
+		p.type_("/login claude-bridge\r")
+		p.entered("claude-bridge browser")
+		p.counts(1, 2)
+	})
+
+	t.Run("one at a time, and with something going on it enters later", func(t *testing.T) {
+		p := startSupplying(t, lang, nil)
+		asked(p)
+		p.type_(up + "\r")
+		p.expect(want.installing)
+		p.type_("/login claude-bridge\r")
+		p.expect(want.busy)
+		p.happen(chat.Event{Type: chat.TurnStarted})
+		p.ends(nil)
+		p.expect(want.later)
+		p.enteredNothing()
+		p.counts(1, 0)
+		p.happen(chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		time.Sleep(100 * time.Millisecond)
+		p.type_("/login claude-bridge\r")
+		p.entered("claude-bridge browser")
+		p.counts(1, 1)
+	})
+
+	t.Run("leaving cancels it", func(t *testing.T) {
+		p := startSupplying(t, lang, nil)
+		asked(p)
+		p.type_(up + "\r")
+		p.expect(want.installing)
+		p.type_("/exit\r")
+		select {
+		case <-p.cancelled:
+		case <-time.After(wait):
+			t.Fatalf("not cancelled:\n%s", p.screen.text())
+		}
+	})
+
+	t.Run("/model leads to the same", func(t *testing.T) {
+		p := startSupplying(t, lang, nil)
+		p.type_("/model\r")
+		p.expect(want.install)
+		p.type_("claude")
+		time.Sleep(100 * time.Millisecond)
+		p.type_("\r")
+		p.expect(want.title)
+		p.counts(0, 0)
+	})
 }

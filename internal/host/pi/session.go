@@ -61,6 +61,8 @@ type Options struct {
 	// CheckLogin runs the controls of the providers that have their own while Pi
 	// starts, so that Preflight does not add their time to the one of Pi.
 	CheckLogin bool
+	// Install is the Pi already found; nil looks for it.
+	Install *Install
 
 	// swapped by the tests
 	argv    []string // instead of the located Pi
@@ -74,18 +76,19 @@ type Options struct {
 // Session is a conversation with a Pi process, which is launched again if it
 // dies. Its methods may be called from any goroutine.
 type Session struct {
-	sends   chan sendRequest
-	stops   chan chan chat.Pending
-	records chan incoming
-	expired chan string
-	answers chan answerRequest
-	lapsed  chan *question
-	calling chan callRequest
-	readies chan chan error
-	quit    chan struct{} // closed by Close
-	done    chan struct{} // closed once no process is left
-	events  chan chat.Event
-	closing sync.Once
+	sends    chan sendRequest
+	stops    chan chan chat.Pending
+	restarts chan chan error
+	records  chan incoming
+	expired  chan string
+	answers  chan answerRequest
+	lapsed   chan *question
+	calling  chan callRequest
+	readies  chan chan error
+	quit     chan struct{} // closed by Close
+	done     chan struct{} // closed once no process is left
+	events   chan chat.Event
+	closing  sync.Once
 
 	// Of the controls of the providers that have their own. closed ends with
 	// Close; atOpen are the ones started by Open, which alone writes it and
@@ -108,6 +111,7 @@ type Session struct {
 	asked      []*question  // the open ones; deadlines wait while there is any
 	queue      chat.Pending // the messages Pi holds
 	stopping   *stopping    // nil unless a Stop is under way
+	restarting *restarting  // nil unless a Restart is under way
 	reported   string       // session file of the last Session event
 	calls      map[string]*call
 	grants     grants          // what was allowed for the whole Session
@@ -209,11 +213,14 @@ func Open(o Options) (*Session, error) {
 		}
 	}
 	if len(o.argv) == 0 {
-		install, err := Locate()
-		if err != nil {
-			return nil, notInstalled(err)
+		if o.Install == nil {
+			install, err := Locate()
+			if err != nil {
+				return nil, notInstalled(err)
+			}
+			o.Install = &install
 		}
-		o.argv = install.Argv()
+		o.argv = o.Install.Argv()
 	}
 	if o.Words == nil {
 		o.Words = words.New("")
@@ -234,22 +241,23 @@ func Open(o Options) (*Session, error) {
 		o.extension = extensionSource
 	}
 	s := &Session{
-		grants:  grants{all: o.NoAsk, dir: o.Dir},
-		sends:   make(chan sendRequest),
-		stops:   make(chan chan chat.Pending),
-		records: make(chan incoming, 64),
-		expired: make(chan string),
-		answers: make(chan answerRequest),
-		lapsed:  make(chan *question),
-		calling: make(chan callRequest),
-		readies: make(chan chan error),
-		calls:   map[string]*call{},
-		quit:    make(chan struct{}),
-		done:    make(chan struct{}),
-		events:  make(chan chat.Event),
-		opts:    o,
-		out:     newOutbox[chat.Event](),
-		pending: map[string]*pending{},
+		grants:   grants{all: o.NoAsk, dir: o.Dir},
+		sends:    make(chan sendRequest),
+		stops:    make(chan chan chat.Pending),
+		restarts: make(chan chan error),
+		records:  make(chan incoming, 64),
+		expired:  make(chan string),
+		answers:  make(chan answerRequest),
+		lapsed:   make(chan *question),
+		calling:  make(chan callRequest),
+		readies:  make(chan chan error),
+		calls:    map[string]*call{},
+		quit:     make(chan struct{}),
+		done:     make(chan struct{}),
+		events:   make(chan chat.Event),
+		opts:     o,
+		out:      newOutbox[chat.Event](),
+		pending:  map[string]*pending{},
 	}
 	if err := s.launch(); err != nil {
 		return nil, err
@@ -318,6 +326,10 @@ func (s *Session) loop() {
 		if quit == nil && s.proc == nil {
 			return
 		}
+		var leaving <-chan time.Time
+		if s.restarting != nil {
+			leaving = s.restarting.late
+		}
 		var late <-chan time.Time
 		if s.stopping != nil {
 			late = s.stopping.late
@@ -329,6 +341,14 @@ func (s *Session) loop() {
 				continue
 			}
 			s.send(req)
+		case reply := <-s.restarts:
+			if quit == nil {
+				reply <- ErrClosed
+				continue
+			}
+			s.restart(reply)
+		case <-leaving:
+			s.proc.tree.Kill()
 		case reply := <-s.stops:
 			s.stop(reply)
 		case in := <-s.records:
@@ -353,7 +373,7 @@ func (s *Session) loop() {
 			switch {
 			case quit == nil:
 				reply <- ErrClosed
-			case s.preparing:
+			case s.preparing, s.restarting != nil:
 				s.awaiting = append(s.awaiting, reply)
 			default:
 				reply <- cmp.Or(s.failed, s.missing)
@@ -384,6 +404,9 @@ func (s *Session) launch() error {
 		return noPermissions(words.NewFault("pi.extension.unwritten").Because(err))
 	}
 	argv := append(slices.Clone(s.opts.argv), "--mode", "rpc", "--extension", extension)
+	for _, file := range ownExtensions(s.opts.Env) {
+		argv = append(argv, "--extension", file)
+	}
 	if s.opts.Session != "" {
 		argv = append(argv, "--session", s.opts.Session)
 	}
@@ -447,7 +470,7 @@ func (s *Session) send(req sendRequest) {
 			return
 		}
 	}
-	if s.preparing {
+	if s.preparing || s.restarting != nil {
 		s.held = append(s.held, req)
 		return
 	}
@@ -501,6 +524,10 @@ func (s *Session) receive(in incoming, closing bool) {
 	p := s.proc
 	switch {
 	case in.from != p: // of an earlier process
+	case s.restarting != nil: // what one that is leaving says is not told
+		if in.gone {
+			s.restarted(closing)
+		}
 	case in.gone:
 		s.gone(closing)
 	case in.dropped:

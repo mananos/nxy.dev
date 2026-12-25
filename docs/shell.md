@@ -36,15 +36,42 @@ Queda en `~/.nxy/shell`, con `~/.nxy/shell/bin` primera en tu PATH: en Windows, 
 
 ### Qué más hace falta
 
-`nxy shell` usa Pi, que corre con Node. El instalador no los instala: si faltan, lo dice.
+`nxy shell` usa Pi, que corre con Node. El instalador no los instala: los resuelve la shell la primera vez que la abrís.
+
+## La primera vez
+
+Al abrir, `nxy shell` busca Node (22.19 o más nuevo) y Pi (1.10.0 o más nuevo). Si tenés los que sirven, usa los tuyos, no muestra nada y no tarda más. Si falta alguno, o es viejo, muestra qué está, qué falta y qué instalaría (versión, de dónde, tamaño aproximado y carpeta) y pregunta `¿Instalo? [s/N]`. Antes de que contestes no baja ni escribe nada.
+
+| Qué | Versión | De dónde | Carpeta | Tamaño aproximado |
+| --- | --- | --- | --- | --- |
+| Node | 24.24.0 | <https://nodejs.org/dist>, con la suma comprobada | `~/.nxy/shell/tools/node/24.24.0` | 50 MB |
+| Pi | 1.11.0 | <https://registry.npmjs.org>, con el npm de ese Node y sin correr scripts de instalación | `~/.nxy/shell/tools/pi/1.11.0` | 150 MB |
+
+Para instalar Pi hace falta el Node de nxy, así que se baja aunque tengas uno que sirva para correrlo. Sólo `s`, `sí`, `y` o `yes` instalan; después se abre la shell y, si no hay ningún proveedor listo, la lista para elegir uno y entrar. Tu Node, tu Pi, tu PATH, tu npm global y `~/.pi` quedan como están.
+
+Si una descarga se corta, la suma no coincide, npm falla o apretás Ctrl+C, no queda nada a medias, lo que ya estaba completo se conserva y volver a abrir reintenta.
+
+Sin una terminal (con el mensaje por la entrada) no pregunta ni instala: termina con 1, dice qué falta y que corras `nxy shell --check`.
+
+Con un Pi entre 1.10.0 y 1.11.0 la shell abre y avisa las dos versiones y cómo actualizarlo.
+
+### A mano
+
+Si decís que no:
 
 - Node 22.19 o más nuevo, desde <https://nodejs.org> (en Windows: `winget install OpenJS.NodeJS.LTS`).
-- Pi: `npm i -g @earendil-works/pi-coding-agent`.
+- Pi: `npm i -g @earendil-works/pi-coding-agent@1.11.0`.
+
+### Revisar cuando quieras
+
+`nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si está todo y con 1 si falta algo. No abre la shell ni guarda ninguna charla.
 
 ## Sacarla
 
 1. Borrá la carpeta `~/.nxy/shell` (`%USERPROFILE%\.nxy\shell` en Windows).
 2. Sacala del PATH. En Windows, quitá `%USERPROFILE%\.nxy\shell\bin` de las variables de entorno de tu usuario. En Linux y macOS, borrá los renglones que terminan en `# nxy shell` de `~/.profile`, `~/.bashrc`, `~/.zshrc`, `~/.bash_profile` y `~/.bash_login`, y el archivo `~/.config/fish/conf.d/nxy-shell.fish`.
+
+Lo que instaló nxy de Node, Pi y el puente está en `~/.nxy/shell/tools`, así que se va con esa carpeta. Para sacar sólo eso, borrá `~/.nxy/shell/tools`: la próxima vez vuelve a preguntar.
 
 El plugin de Claude Code, en `~/.nxy/bin`, y tus datos en `~/.nxy` quedan como están.
 
@@ -100,6 +127,7 @@ Sólo las versiones publicadas en GitHub (`https://api.github.com`), y de ahí s
 | `~/.nxy/shell/state` | El canal, la versión en uso y la anterior |
 | `~/.nxy/shell/news.json` | Cuándo se miró por última vez si había una versión nueva, y cuál |
 | `~/.nxy/shell/bin/` | El lanzador, que no cambia al actualizar |
+| `~/.nxy/shell/tools/<programa>/<versión>/` | El Node, el Pi y el puente de Claude que instaló nxy |
 
 La copia del plugin, o una que compilaste vos, no consulta ni se actualiza: `nxy update` muestra el renglón para instalar la shell. Si la shell está instalada, `nxy update` desde la copia del plugin actualiza la shell.
 

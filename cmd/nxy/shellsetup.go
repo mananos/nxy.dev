@@ -54,8 +54,8 @@ func setupShell(f updateFlags, stdout io.Writer, said *words.Words) error {
 	} else {
 		fmt.Fprintln(stdout, said.Say("update.setup.path_added", "folder", folder))
 	}
-	if missing := pi.Missing(); missing != nil {
-		fmt.Fprintln(stdout, said.Error(missing))
+	if _, missing := pi.Missing(); missing != nil {
+		fmt.Fprintln(stdout, said.Say("shell.first.setup"))
 	}
 	// the folder of the plugin, which is only looked at
 	if v, _ := update.Newest(filepath.Dir(stableShimPath(user)), runtime.GOOS); v != "" {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,7 +63,7 @@ func LoginProgram(provider string, way chat.LoginWay) (platform.TreeSpec, error)
 		}
 		return spec, nil
 	}
-	path, err := lookPath(p.program)
+	path, err := programPath(p)
 	if err != nil {
 		missing := words.NewFault("pi.program.not_found", "program", p.program).Because(err)
 		return none, fmt.Errorf("%w: %w\n%w", ErrNoProgram, missing, words.NewFault(p.install))
@@ -95,6 +96,17 @@ func programEnv(p providerTraits, home string) []string {
 	return out
 }
 
+// programPath is the program of a provider: the copy its package brings, or else
+// the one of PATH.
+func programPath(p providerTraits) (string, error) {
+	if p.addon != nil {
+		if path := bundled(*p.addon); path != "" {
+			return path, nil
+		}
+	}
+	return lookPath(p.program)
+}
+
 // statusProgram is how the program of a provider is asked whether someone is
 // signed in; false if it has no such control or the program is not there.
 func statusProgram(provider, home string) (platform.TreeSpec, bool) {
@@ -102,7 +114,7 @@ func statusProgram(provider, home string) (platform.TreeSpec, bool) {
 	if p.status == nil {
 		return platform.TreeSpec{}, false
 	}
-	path, err := lookPath(p.program)
+	path, err := programPath(p)
 	if err != nil {
 		return platform.TreeSpec{}, false
 	}
@@ -232,6 +244,15 @@ func (s *Session) Providers(refresh string) ([]chat.Provider, error) {
 		}
 		name := cmp.Or(providers[p.ID].name, p.Name)
 		out = append(out, chat.Provider{ID: p.ID, Name: name, Ready: p.Ready, Ways: ways})
+	}
+	// Pi does not tell of those whose package is not there
+	for _, id := range slices.Sorted(maps.Keys(providers)) {
+		p := providers[id]
+		if p.addon == nil || addonModules(*p.addon) != "" ||
+			slices.ContainsFunc(out, func(told chat.Provider) bool { return told.ID == id }) {
+			continue
+		}
+		out = append(out, chat.Provider{ID: id, Name: cmp.Or(p.name, id), Ways: loginWays(id, true, true), Install: true})
 	}
 	return out, nil
 }

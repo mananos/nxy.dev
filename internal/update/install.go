@@ -4,10 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/download"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -120,35 +118,13 @@ func (s Source) sum(ctx context.Context, r Release) (string, error) {
 
 // fetch copies what is at address, whole, sending nothing of who asks.
 func (s Source) fetch(ctx context.Context, address string, into io.Writer, max int64) error {
-	u, err := url.Parse(address)
-	if err != nil {
-		return cutBy(err)
-	}
-	u.User = nil // it would be sent as a credential
 	limit := s.Timeout
 	if limit == 0 {
 		limit = downloadTimeout
 	}
-	client := &http.Client{Timeout: limit, Transport: s.Transport, CheckRedirect: safeRedirect}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
+	o := download.Options{Timeout: limit, Transport: s.Transport}
+	if err := download.Get(ctx, o, address, into, max); err != nil {
 		return cutBy(err)
-	}
-	req.Header.Set("User-Agent", agent)
-	res, err := client.Do(req)
-	if err != nil {
-		return cutBy(err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return cutBy(fmt.Errorf("HTTP %d", res.StatusCode))
-	}
-	n, err := io.Copy(into, io.LimitReader(res.Body, max+1))
-	if err != nil {
-		return cutBy(err)
-	}
-	if n > max {
-		return cutBy(fmt.Errorf("> %d", max))
 	}
 	return nil
 }

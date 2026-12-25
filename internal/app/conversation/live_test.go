@@ -33,6 +33,7 @@ func (e *fakeEngine) SetModel(string, string) error     { return nil }
 func (e *fakeEngine) Efforts() ([]string, error)        { return nil, nil }
 func (e *fakeEngine) Commands() ([]string, error)       { return nil, nil }
 func (e *fakeEngine) SetEffort(string) error            { return nil }
+func (e *fakeEngine) Restart() error                    { return nil }
 func (e *fakeEngine) Providers(refresh string) ([]chat.Provider, error) {
 	return []chat.Provider{{ID: refresh}}, nil
 }
