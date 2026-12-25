@@ -13,6 +13,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/ptytest"
+	"github.com/mananos/nxy.dev/v2/internal/screentest"
 )
 
 // helperEnv turns the test binary into the program that runs inside the
@@ -104,10 +105,14 @@ func borrower(mode string) error {
 	return nil
 }
 
-// The modes of the full screen, as the terminal must be asked for them.
+// The modes of the full screen, as the terminal must be asked for them. The keys
+// with a modifier are asked for once on the other screen, and given back before
+// leaving it: each screen has its own.
 const (
-	screenOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l"
-	screenOff = "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+	askKeys    = "\x1b[>4;2m\x1b[>1u"
+	returnKeys = "\x1b[<u\x1b[>4m"
+	screenOn   = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l" + askKeys
+	screenOff  = returnKeys + "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
 )
 
 // fullHelper keeps what the terminal is asked for, in order: the simulated
@@ -455,6 +460,34 @@ func TestTerminalFull(t *testing.T) {
 	s := start(t, "full")
 	expect(t, s, "full=ok;")
 	exits(t, s)
+}
+
+// What is asked for on lending, closing and after a panic is in TestTerminalFull.
+func TestKeysAskedAndReturned(t *testing.T) {
+	var asked strings.Builder
+	term := &Terminal{control: &asked}
+	seen := screentest.New(10, 2)
+	for _, step := range []struct {
+		on   bool
+		want string
+	}{{true, screenOn}, {false, screenOff}} {
+		asked.Reset()
+		if err := term.screen(step.on); err != nil {
+			t.Fatal(err)
+		}
+		if got := asked.String(); got != step.want {
+			t.Errorf("screen(%v) asked %q, want %q", step.on, got, step.want)
+		}
+		seen.WriteString(asked.String())
+		if seen.Err() != nil || seen.KeysAsked() != step.on {
+			t.Errorf("screen(%v): asked %v, %v", step.on, seen.KeysAsked(), seen.Err())
+		}
+	}
+	// leaving the other screen with them asked leaves them asked for ever
+	seen.WriteString(screenOn + "\x1b[?1049l")
+	if seen.Err() == nil {
+		t.Error("the screen was left without giving the keys back")
+	}
 }
 
 func TestTerminalLend(t *testing.T) {

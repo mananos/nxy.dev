@@ -283,7 +283,6 @@ func oneStep(s scene, t step) []line {
 			}
 			row.spans = append(row.spans, sp)
 		}
-		row.stripe = liveStripe
 		row.hang, row.lead = col+2, 2
 		if from := t.began(); !from.IsZero() && !s.now.IsZero() {
 			row.right = []span{{elapsed(w, s.now.Sub(from), true), plain}}
@@ -306,7 +305,7 @@ func oneStep(s scene, t step) []line {
 	}
 	add := func(l string, cut bool) {
 		if running {
-			out = append(out, line{spans: []span{{"▌ ", live}, {strings.Repeat(" ", col) + l, dim}}, hang: col + 2, lead: col + 2, cut: cut, stripe: liveStripe})
+			out = append(out, line{spans: []span{{"▌ ", live}, {strings.Repeat(" ", col) + l, dim}}, hang: col + 2, lead: col + 2, cut: cut})
 			return
 		}
 		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, lead: 2, cut: cut})

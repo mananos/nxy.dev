@@ -18,7 +18,7 @@ func (s *screen) left(t *testing.T, conversation ...string) {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shown.Alternate() || s.shown.CursorHidden() || s.shown.Mode(1002) || s.shown.Mode(1006) {
+	if s.shown.Alternate() || s.shown.CursorHidden() || s.shown.Mode(1002) || s.shown.Mode(1006) || s.shown.KeysAsked() {
 		t.Fatalf("not as it was: alternate %v, cursor hidden %v, mouse %v %v", s.shown.Alternate(),
 			s.shown.CursorHidden(), s.shown.Mode(1002), s.shown.Mode(1006))
 	}
@@ -65,7 +65,7 @@ func spoken(w *world) {
 	w.t.Helper()
 	w.happen(chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "pregunta"},
 		chat.Event{Type: chat.Text, ID: "t", Delta: "respuesta"}, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
-	w.sees("▌ pregunta", "respuesta")
+	w.sees("▌  pregunta", "respuesta")
 }
 
 // panics is an engine whose Send panics.
@@ -83,7 +83,7 @@ func TestShellFullScreen(t *testing.T) {
 			}
 			w.type_(keys)
 			w.leaves()
-			w.screen.left(t, "▌ pregunta", "respuesta")
+			w.screen.left(t, "▌  pregunta", "respuesta")
 		})
 	}
 
@@ -130,7 +130,7 @@ func TestShellFullScreen(t *testing.T) {
 		out.left(t)
 	})
 
-	t.Run("a frame sends only what changed, at most 30 a second", func(t *testing.T) {
+	t.Run("a frame sends only what changed, one each 16 ms at most", func(t *testing.T) {
 		w := start(t)
 		spoken(w)
 		w.screen.mu.Lock()
@@ -144,6 +144,15 @@ func TestShellFullScreen(t *testing.T) {
 			t.Errorf("one key writes rows %v", rows)
 		}
 		w.screen.mu.Unlock()
+		// and the next one does not wait for the time between frames
+		w.type_("y")
+		w.through()
+		if got := w.frame(); !strings.Contains(got, "> zy") {
+			t.Errorf("the key waits:\n%s", got)
+		}
+		w.screen.mu.Lock()
+		from = len(w.screen.out)
+		w.screen.mu.Unlock()
 		began := time.Now()
 		w.happen(chat.Event{Type: chat.TurnStarted})
 		for i := range 100 {
@@ -155,7 +164,7 @@ func TestShellFullScreen(t *testing.T) {
 		w.screen.mu.Lock()
 		defer w.screen.mu.Unlock()
 		sent := string(w.screen.out[from:])
-		if n, most := strings.Count(sent, "\x1b[?2026h"), int(took/(33*time.Millisecond))+3; n == 0 || n > most {
+		if n, most := strings.Count(sent, "\x1b[?2026h"), int(took/(16*time.Millisecond))+3; n == 0 || n > most {
 			t.Errorf("%d frames in %v, at most %d", n, took, most)
 		}
 		if strings.Contains(sent, "\x1b[2J") || strings.Contains(sent, "\x1b[J") {
@@ -197,7 +206,7 @@ func TestShellFullScreen(t *testing.T) {
 		if <-lent {
 			t.Fatal("lent on the full screen")
 		}
-		s.sees("▌ pregunta", "respuesta", "Entraste a Solo Clave.")
+		s.sees("▌  pregunta", "respuesta", "Entraste a Solo Clave.")
 		if !s.screen.alternate() {
 			t.Fatal("not back on the full screen")
 		}

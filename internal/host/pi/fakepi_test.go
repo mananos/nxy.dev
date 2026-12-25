@@ -295,8 +295,8 @@ func fakePi() {
 		case "get_commands":
 			commands := []map[string]string{}
 			if _, err := os.Stat(extension); err == nil && string(wrong) != "ausente" {
-				commands = append(commands, map[string]string{"name": "nxy-permisos", "source": "extension"},
-					map[string]string{"name": "nxy-proveedores", "source": "extension"})
+				commands = append(commands, map[string]string{"name": "nxy-permissions", "source": "extension", "description": "pide permiso"},
+					map[string]string{"name": "nxy-providers", "source": "extension"})
 			}
 			respond(c.ID, map[string]any{"commands": commands})
 			continue
@@ -457,7 +457,7 @@ func fakePi() {
 				`{"type":"extension_ui_request","id":"n2","method":"setStatus","statusKey":"k","statusText":"no se ve"}`,
 				`{"type":"extension_ui_request","id":"n3","method":"notify","message":"listo"}`,
 				settled)
-		case text == "/nxy-proveedores", strings.HasPrefix(text, "/nxy-proveedores "):
+		case text == "/nxy-providers", strings.HasPrefix(text, "/nxy-providers "):
 			// as the extension: with an id that provider is read again, and its
 			// models are there from then on
 			_, id, _ := strings.Cut(text, " ")
@@ -479,7 +479,7 @@ func fakePi() {
 				list, _ := json.Marshal(all)
 				status, _ := json.Marshal(map[string]any{
 					"type": "extension_ui_request", "id": "pv", "method": "setStatus",
-					"statusKey": "nxy:proveedores", "statusText": string(list),
+					"statusKey": "nxy:providers", "statusText": string(list),
 				})
 				say(string(status))
 			}

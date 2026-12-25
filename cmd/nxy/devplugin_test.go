@@ -12,6 +12,32 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/version"
 )
 
+const pluginHookLine = `. "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd"; exit $LASTEXITCODE`
+
+type hooksFile struct {
+	Hooks map[string][]struct {
+		Matcher string `json:"matcher"`
+		Hooks   []struct {
+			Command       string `json:"command"`
+			Timeout       int    `json:"timeout"`
+			StatusMessage string `json:"statusMessage"`
+		} `json:"hooks"`
+	} `json:"hooks"`
+}
+
+func loadHooks(t *testing.T, path string) (hooksFile, string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h hooksFile
+	if err := json.Unmarshal(b, &h); err != nil {
+		t.Fatal(err)
+	}
+	return h, string(b)
+}
+
 func pluginDir(t *testing.T) string {
 	t.Helper()
 	return repoRoot(t)

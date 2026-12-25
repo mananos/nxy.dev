@@ -3,11 +3,13 @@ package shell
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 type answered struct {
@@ -57,6 +59,144 @@ func (w *world) noAnswer() {
 
 func yes(v bool) *bool { return &v }
 
+// lacks expects the screen as it is not to say any of these.
+func (w *world) lacks(not ...string) {
+	w.t.Helper()
+	for _, n := range not {
+		if got := w.screen.text(); strings.Contains(got, n) {
+			w.t.Fatalf("%q is on screen:\n%s", n, got)
+		}
+	}
+}
+
+func TestAskNothingMarked(t *testing.T) {
+	w := start(t)
+	w.happen(chat.Event{Type: chat.TurnStarted}, permission("1", "bash", "rm -r x"))
+	w.sees("Te pide permiso", "Correr un comando", "rm -r x", "1  Sí, esta vez",
+		"2  Sí, siempre este comando en esta charla", "3  No   si querés, escribí qué preferís que haga", "o ↑↓ y Enter")
+	w.lacks("› ", " de 1", "Tab ")
+	w.type_("\r")
+	w.type_("\r")
+	w.noAnswer()
+	w.nothingSent()
+	w.type_("1\r")
+	w.answers("1", chat.Answer{Confirmed: yes(true)})
+}
+
+func TestAskNoWithReason(t *testing.T) {
+	w := start(t)
+	w.happen(chat.Event{Type: chat.TurnStarted}, permission("1", "bash", "curl x"))
+	w.sees("curl x")
+	w.type_("3")
+	w.sees("› 3  No   si querés")
+	w.noAnswer()
+	w.type_("no toques eso 1")
+	w.sees("› 3  No   no toques eso 1")
+	w.lacks("Motivo")
+	w.type_("\r")
+	w.answers("1", chat.Answer{Confirmed: yes(false), Value: "no toques eso 1"})
+
+	w.happen(permission("2", "bash", "curl y"))
+	w.sees("curl y")
+	w.type_("3\r") // the reason is not needed
+	w.answers("2", chat.Answer{Confirmed: yes(false)})
+
+	w.happen(permission("3", "bash", "curl z"))
+	w.sees("curl z")
+	w.type_("3\x7f\r") // erased, nothing is chosen
+	w.noAnswer()
+	w.type_("\x1b[Ax\x1b[A\r") // the arrows leave the no
+	w.answers("3", chat.Answer{Confirmed: yes(true), Always: true})
+	w.nothingSent()
+}
+
+func TestAskNext(t *testing.T) {
+	w := start(t)
+	w.happen(chat.Event{Type: chat.TurnStarted}, permission("a", "bash", "primero"), permission("b", "bash", "segundo"))
+	w.sees("Te pide permiso  1 de 2", "primero", "Tab ver el siguiente")
+	w.type_("\t")
+	w.sees("2 de 2", "$ segundo")
+	w.noAnswer()
+	w.type_("\t")
+	w.sees("1 de 2", "$ primero")
+	w.type_("3porque\t")
+	w.sees("2 de 2")
+	w.lacks("› ")
+	w.type_("\t")
+	w.sees("1 de 2")
+	w.type_("3")
+	w.sees("› 3  No   porque") // what was written of the reason is still there
+	w.type_("\t1\r")
+	w.answers("b", chat.Answer{Confirmed: yes(true)})
+	w.until("the first one alone", func(s string) bool {
+		return strings.Contains(s, "$ primero") && !strings.Contains(s, " de ") && !strings.Contains(s, "Tab ")
+	})
+	w.type_("1\r")
+	w.answers("a", chat.Answer{Confirmed: yes(true)})
+	w.nothingSent()
+}
+
+func TestAskAnotherArrives(t *testing.T) {
+	w := start(t)
+	w.happen(chat.Event{Type: chat.TurnStarted}, permission("a", "bash", "primero"))
+	w.sees("primero")
+	w.type_("borrador")
+	w.sees("borrador")
+	w.type_("\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f3porque")
+	w.sees("› 3  No   porque")
+	w.happen(permission("b", "bash", "segundo"))
+	w.sees("1 de 2", "› 3  No   porque")
+	w.type_("\r")
+	w.answers("a", chat.Answer{Confirmed: yes(false), Value: "porque"})
+	w.nothingSent()
+}
+
+func TestAskCtrlCKeepsTheDraft(t *testing.T) {
+	w := start(t)
+	hint := words.New("es").Say("shell.leave_hint")
+	without := func(texts ...string) { // on what is seen now
+		w.t.Helper()
+		w.until("without "+strings.Join(texts, " + "), func(s string) bool {
+			return !slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(s, t) })
+		})
+	}
+	w.type_("borrador")
+	w.sees("borrador")
+
+	// the reason of a no covers the box: empty, Ctrl+C only says how to leave
+	w.happen(chat.Event{Type: chat.TurnStarted}, permission("1", "bash", "curl x"))
+	w.sees("curl x")
+	w.type_("3")
+	w.sees("› 3  No   si querés")
+	without("borrador")
+	w.type_("\x03")
+	w.sees(hint)
+	w.type_("porque")
+	w.sees("› 3  No   porque")
+	without(hint)
+	w.type_("\x03") // only the reason goes
+	w.sees("› 3  No   si querés")
+	without(hint, "porque")
+	w.type_("\r")
+	w.answers("1", chat.Answer{Confirmed: yes(false)})
+	w.sees("borrador")
+
+	// the same with a question that is answered by writing
+	w.happen(question("i", chat.Ask{Kind: chat.AskInput, Title: "Nombre"}))
+	w.sees("Nombre")
+	without("borrador")
+	w.type_("\x03")
+	w.sees(hint)
+	w.type_("juan")
+	w.sees("juan")
+	w.type_("\x03")
+	without("juan", hint)
+	w.type_("\r")
+	w.answers("i", chat.Answer{})
+	w.sees("borrador")
+	w.nothingSent()
+}
+
 func TestShellAsk(t *testing.T) {
 	t.Run("the four kinds", func(t *testing.T) {
 		w := start(t)
@@ -98,7 +238,7 @@ func TestShellAsk(t *testing.T) {
 		w := start(t)
 		w.happen(chat.Event{Type: chat.TurnStarted}, permission("1", "bash", "rm -r x"))
 		w.expect("rm -r x")
-		w.expect("sólo este comando")
+		w.expect("siempre este comando")
 		w.type_("\r")
 		w.noAnswer()
 		w.type_("1\r")
@@ -111,8 +251,8 @@ func TestShellAsk(t *testing.T) {
 
 		w.happen(permission("3", "bash", "curl x"))
 		w.expect("curl x")
-		w.type_("3\r")
-		w.expect("Motivo")
+		w.type_("3")
+		w.expect("› 3  No")
 		w.noAnswer()
 		w.type_("no toques eso\r")
 		w.answers("3", chat.Answer{Confirmed: yes(false), Value: "no toques eso"})
@@ -126,11 +266,11 @@ func TestShellAsk(t *testing.T) {
 			fmt.Fprintf(&command, "paso %02d\n", i)
 		}
 		w.happen(chat.Event{Type: chat.TurnStarted}, permission("l", "bash", command.String()))
-		w.sees("te espera", "paso 00", "1. sí")
+		w.sees("Te pide permiso", "paso 00", "1  Sí")
 		w.type_(pageDown)
-		w.until("a page down", func(s string) bool { return !strings.Contains(s, "paso 00") && strings.Contains(s, "1. sí") })
+		w.until("a page down", func(s string) bool { return !strings.Contains(s, "paso 00") && strings.Contains(s, "1  Sí") })
 		w.type_(strings.Repeat(pageDown, 20))
-		w.sees("paso 79", "1. sí")
+		w.sees("paso 79", "1  Sí")
 		w.type_(wheelUp)
 		w.until("the wheel goes up", func(s string) bool { return !strings.Contains(s, "paso 79") })
 		w.noAnswer()
@@ -153,8 +293,8 @@ func TestShellAsk(t *testing.T) {
 		w.type_("1\r")
 		w.answers("1", chat.Answer{Confirmed: yes(true)})
 		w.happen(secret("2"))
-		w.type_("2\r")
-		w.expect("Motivo")
+		w.type_("2")
+		w.expect("› 2  No")
 		w.noAnswer()
 		w.type_("\r")
 		w.answers("2", chat.Answer{Confirmed: yes(false)})
@@ -168,7 +308,7 @@ func TestShellAsk(t *testing.T) {
 		w.expect("primero")
 		w.type_("1\r")
 		w.answers("a", chat.Answer{Confirmed: yes(true)})
-		w.type_("3\r\r")
+		w.type_("3\r")
 		w.answers("b", chat.Answer{Confirmed: yes(false)})
 		w.type_("\r")
 		w.gets("borrador")
@@ -178,7 +318,7 @@ func TestShellAsk(t *testing.T) {
 	t.Run("one that lapses", func(t *testing.T) {
 		w := start(t)
 		w.happen(permission("v", "bash", "tarde"))
-		w.expect("sólo este comando")
+		w.expect("siempre este comando")
 		w.type_("1")
 		w.happen(chat.Event{Type: chat.Answered, ID: "v", Answer: &chat.Answer{Cancelled: true}})
 		w.expect("cancelada")

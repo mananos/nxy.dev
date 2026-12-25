@@ -1,9 +1,9 @@
-package main
+// Package shim tests the shim of the plugin, bin/nxy.cmd, running it in the
+// shells of the system.
+package shim
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,14 +20,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/programtest"
 	"github.com/mananos/nxy.dev/v2/internal/version"
 )
 
 const (
-	hookLine       = `. "%s"; exit $LASTEXITCODE`
-	pluginHookLine = `. "${CLAUDE_PLUGIN_ROOT}/bin/nxy.cmd"; exit $LASTEXITCODE`
-	hookJSON       = `{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"s1","cwd":"."}`
+	hookLine = `. "%s"; exit $LASTEXITCODE`
+	hookJSON = programtest.HookJSON
 )
+
+type (
+	shellSpec = programtest.Shell
+	result    = programtest.Result
+)
+
+var (
+	repoRoot   = programtest.RepoRoot
+	exeName    = programtest.ExeName
+	goBuild    = programtest.GoBuild
+	shells     = programtest.Shells
+	copyFile   = programtest.CopyFile
+	releaseDir = programtest.ReleaseDir
+	fileURL    = programtest.FileURL
+)
+
+func TestMain(m *testing.M) { programtest.Main(m) }
 
 // fakeSrc stands in for the nxy binary: it records its args and stdin in $NXY_MARK
 // and exits with $NXY_FAKE_EXIT (default 0). It proves what the shim ran and that stdin got through.
@@ -50,106 +67,21 @@ func main() {
 }
 `
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filepath.Clean(filepath.Join(wd, "..", ".."))
-}
-
-func exeName(base string) string {
-	if runtime.GOOS == "windows" {
-		return base + ".exe"
-	}
-	return base
-}
-
-// goCacheEnv holds the real Go caches, computed before any test changes HOME,
-// so builds under a temp HOME do not download read-only modules into it.
-var goCacheEnv []string
-
-func init() {
-	b, err := exec.Command("go", "env", "GOMODCACHE", "GOCACHE", "GOPATH").Output()
-	if err != nil {
-		return
-	}
-	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
-	for i, k := range []string{"GOMODCACHE", "GOCACHE", "GOPATH"} {
-		if i < len(lines) && strings.TrimSpace(lines[i]) != "" {
-			goCacheEnv = append(goCacheEnv, k+"="+strings.TrimSpace(lines[i]))
-		}
-	}
-}
-
 // isDash reports whether sh is dash, whose `.` takes no arguments.
 func isDash(sh shellSpec) bool {
-	if sh.name == "dash" {
+	if sh.Name == "dash" {
 		return true
 	}
-	if sh.ps || len(sh.argv) == 0 || runtime.GOOS == "windows" {
+	if sh.PS || len(sh.Argv) == 0 || runtime.GOOS == "windows" {
 		return false
 	}
-	p, err := filepath.EvalSymlinks(sh.argv[0])
+	p, err := filepath.EvalSymlinks(sh.Argv[0])
 	return err == nil && strings.HasPrefix(filepath.Base(p), "dash")
-}
-
-func goBuild(t *testing.T, dir, out string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("go", append([]string{"build", "-o", out}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), goCacheEnv...)
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, b)
-	}
 }
 
 func buildFake(t *testing.T) string {
 	t.Helper()
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "fake.go"), []byte(fakeSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), exeName("fake"))
-	goBuild(t, src, out, "fake.go")
-	return out
-}
-
-type shellSpec struct {
-	name string
-	argv []string // program + flags, the hook line is appended
-	ps   bool
-}
-
-func shells(t *testing.T) []shellSpec {
-	t.Helper()
-	var out []shellSpec
-	for _, n := range []string{"sh", "dash", "bash"} {
-		p, err := exec.LookPath(n)
-		if err != nil {
-			continue
-		}
-		// On Windows System32\bash.exe is the WSL launcher, not Git Bash.
-		if runtime.GOOS == "windows" && strings.Contains(strings.ToLower(p), "system32") {
-			continue
-		}
-		out = append(out, shellSpec{name: n, argv: []string{p, "-c"}})
-	}
-	if runtime.GOOS == "windows" {
-		if p, err := exec.LookPath("powershell"); err == nil {
-			out = append(out, shellSpec{name: "powershell", argv: []string{p, "-NoProfile", "-NonInteractive", "-Command"}, ps: true})
-		}
-	}
-	if len(out) == 0 {
-		t.Skip("no shell found")
-	}
-	return out
-}
-
-type result struct {
-	code           int
-	stdout, stderr string
+	return programtest.BuildSource(t, fakeSrc)
 }
 
 // postJSON is a realistic PostToolUse payload; tool_input carries a later "hook_event_name":"Stop"
@@ -171,11 +103,11 @@ func runShimIn(t *testing.T, sh shellSpec, env map[string]string, stdin string) 
 func runShimLine(t *testing.T, sh shellSpec, env map[string]string, stdin, format string) result {
 	t.Helper()
 	shim := filepath.Join(repoRoot(t), "bin", "nxy.cmd")
-	if !sh.ps {
+	if !sh.PS {
 		shim = filepath.ToSlash(shim)
 	}
 	line := strings.Replace(format, "%s", shim, 1)
-	cmd := exec.Command(sh.argv[0], append(append([]string{}, sh.argv[1:]...), line)...)
+	cmd := exec.Command(sh.Argv[0], append(append([]string{}, sh.Argv[1:]...), line)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "NXY_") {
 			cmd.Env = append(cmd.Env, kv)
@@ -188,35 +120,21 @@ func runShimLine(t *testing.T, sh shellSpec, env map[string]string, stdin, forma
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	err := cmd.Run()
-	r := result{stdout: so.String(), stderr: se.String()}
+	r := result{Stdout: so.String(), Stderr: se.String()}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		r.code = ee.ExitCode()
+		r.Code = ee.ExitCode()
 	} else if err != nil {
-		t.Fatalf("%s: %v", sh.name, err)
+		t.Fatalf("%s: %v", sh.Name, err)
 	}
 	return r
 }
 
 func home(sh shellSpec, dir string) string {
-	if sh.ps {
+	if sh.PS {
 		return filepath.FromSlash(dir)
 	}
 	return filepath.ToSlash(dir)
-}
-
-func copyFile(t *testing.T, from, to string) {
-	t.Helper()
-	b, err := os.ReadFile(from)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(to, b, 0o755); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func assertMark(t *testing.T, mark string) {
@@ -234,14 +152,14 @@ func assertMark(t *testing.T, mark string) {
 // assertWarned checks the visible failure: exit 0 and a valid systemMessage JSON on stdout.
 func assertWarned(t *testing.T, r result, want string) {
 	t.Helper()
-	if r.code != 0 {
-		t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 	}
 	var m struct {
 		SystemMessage string `json:"systemMessage"`
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(r.stdout)), &m); err != nil {
-		t.Fatalf("stdout is not valid JSON: %v (%q)", err, r.stdout)
+	if err := json.Unmarshal([]byte(strings.TrimSpace(r.Stdout)), &m); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v (%q)", err, r.Stdout)
 	}
 	if !strings.HasPrefix(m.SystemMessage, "nxy: ") || !strings.Contains(m.SystemMessage, want) {
 		t.Fatalf("systemMessage %q lacks %q", m.SystemMessage, want)
@@ -257,11 +175,11 @@ func assertTold(t *testing.T, r result, event, reason string) {
 			Context string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(r.stdout)), &m); err != nil {
-		t.Fatalf("stdout is not valid JSON: %v (%q)", err, r.stdout)
+	if err := json.Unmarshal([]byte(strings.TrimSpace(r.Stdout)), &m); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v (%q)", err, r.Stdout)
 	}
 	if m.HSO.Event != event {
-		t.Fatalf("hookEventName=%q want %q (stdout %q)", m.HSO.Event, event, r.stdout)
+		t.Fatalf("hookEventName=%q want %q (stdout %q)", m.HSO.Event, event, r.Stdout)
 	}
 	if !strings.Contains(m.HSO.Context, "nxy no está corriendo") || !strings.Contains(m.HSO.Context, reason) {
 		t.Fatalf("additionalContext %q lacks the notice or %q", m.HSO.Context, reason)
@@ -271,16 +189,16 @@ func assertTold(t *testing.T, r result, event, reason string) {
 // assertAntivirus checks the Windows-only quarantine hint in the systemMessage.
 func assertAntivirus(t *testing.T, r result) {
 	t.Helper()
-	has := strings.Contains(r.stdout, "antivirus")
+	has := strings.Contains(r.Stdout, "antivirus")
 	if has != (runtime.GOOS == "windows") {
-		t.Fatalf("antivirus hint present=%v on %s: %q", has, runtime.GOOS, r.stdout)
+		t.Fatalf("antivirus hint present=%v on %s: %q", has, runtime.GOOS, r.Stdout)
 	}
 }
 
 func assertNotTold(t *testing.T, r result) {
 	t.Helper()
-	if strings.Contains(r.stdout, "hookSpecificOutput") {
-		t.Fatalf("model text on an event that must get systemMessage only: %q", r.stdout)
+	if strings.Contains(r.Stdout, "hookSpecificOutput") {
+		t.Fatalf("model text on an event that must get systemMessage only: %q", r.Stdout)
 	}
 }
 
@@ -309,7 +227,7 @@ func checkEvents(t *testing.T, sh shellSpec, env map[string]string, reason strin
 
 func TestShimMissingBinaryTellsModel(t *testing.T) {
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			env := map[string]string{"NXY_HOME": home(sh, h), "NXY_BIN": home(sh, filepath.Join(h, "missing"))}
 			r := runShimIn(t, sh, env, postJSON)
@@ -332,7 +250,7 @@ func TestShimMissingBinaryTellsModel(t *testing.T) {
 
 func TestShimUnrunnableBinaryTellsModel(t *testing.T) {
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			bad := filepath.Join(h, exeName("bad"))
 			if err := os.WriteFile(bad, []byte("this is not an executable\n"), 0o755); err != nil {
@@ -365,12 +283,12 @@ func TestShimUnrunnableBinaryTellsModel(t *testing.T) {
 
 func TestShimMissingBinaryWarns(t *testing.T) {
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_BIN": home(sh, filepath.Join(h, "missing"))})
 			assertWarned(t, r, "binary not found")
-			if !strings.Contains(r.stderr, "nxy:") {
-				t.Fatalf("stderr line missing: %q", r.stderr)
+			if !strings.Contains(r.Stderr, "nxy:") {
+				t.Fatalf("stderr line missing: %q", r.Stderr)
 			}
 		})
 	}
@@ -378,7 +296,7 @@ func TestShimMissingBinaryWarns(t *testing.T) {
 
 func TestShimUnrunnableBinaryWarns(t *testing.T) {
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			bad := filepath.Join(h, exeName("bad"))
 			if err := os.WriteFile(bad, []byte("this is not an executable\n"), 0o755); err != nil {
@@ -393,13 +311,13 @@ func TestShimUnrunnableBinaryWarns(t *testing.T) {
 func TestShimInstalledBinary(t *testing.T) {
 	fake := buildFake(t)
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			mark := filepath.Join(t.TempDir(), "mark")
 			copyFile(t, fake, filepath.Join(h, "bin", version.Version, exeName("nxy")))
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_MARK": mark})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			assertMark(t, mark)
 		})
@@ -411,7 +329,7 @@ func TestShimInstalledBinary(t *testing.T) {
 func TestShimCommandArgs(t *testing.T) {
 	fake := buildFake(t)
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			if isDash(sh) {
 				// dash's `.` takes no arguments: slash commands run in bash/zsh/PowerShell, and the
 				// statusline line on Linux runs the shim as a script (TestShimAsScript covers dash).
@@ -422,8 +340,8 @@ func TestShimCommandArgs(t *testing.T) {
 			copyFile(t, fake, filepath.Join(h, "bin", version.Version, exeName("nxy")))
 			env := map[string]string{"NXY_HOME": home(sh, h), "NXY_MARK": mark, "NXY_FAKE_EXIT": "3"}
 			r := runShimLine(t, sh, env, "payload", `. "%s" locate "where is x"; exit $LASTEXITCODE`)
-			if r.code != 3 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 3 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			b, err := os.ReadFile(mark)
 			if err != nil {
@@ -434,8 +352,8 @@ func TestShimCommandArgs(t *testing.T) {
 			}
 			r = runShimLine(t, sh, map[string]string{"NXY_HOME": home(sh, t.TempDir()), "NXY_RELEASE_URL": "file:///nonexistent"},
 				"", `. "%s" stats; exit $LASTEXITCODE`)
-			if r.code != 1 || strings.Contains(r.stdout, "systemMessage") || !strings.Contains(r.stderr, "nxy: ") {
-				t.Fatalf("missing binary: code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 1 || strings.Contains(r.Stdout, "systemMessage") || !strings.Contains(r.Stderr, "nxy: ") {
+				t.Fatalf("missing binary: code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 		})
 	}
@@ -448,14 +366,14 @@ func TestShimAsScript(t *testing.T) {
 	}
 	fake := buildFake(t)
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			mark := filepath.Join(t.TempDir(), "mark")
 			copyFile(t, fake, filepath.Join(h, "bin", version.Version, exeName("nxy")))
-			line := sh.argv[0] + ` "%s" statusline`
+			line := sh.Argv[0] + ` "%s" statusline`
 			r := runShimLine(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_MARK": mark}, "{}", line)
-			if r.code != 0 {
-				t.Fatalf("code=%d stderr=%q", r.code, r.stderr)
+			if r.Code != 0 {
+				t.Fatalf("code=%d stderr=%q", r.Code, r.Stderr)
 			}
 			if b, _ := os.ReadFile(mark); string(b) != "statusline\n{}" {
 				t.Fatalf("mark = %q", b)
@@ -471,16 +389,16 @@ func TestShimBangInPath(t *testing.T) {
 	}
 	fake := buildFake(t)
 	for _, sh := range shells(t) {
-		if !sh.ps {
+		if !sh.PS {
 			continue
 		}
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := filepath.Join(t.TempDir(), "hi!there")
 			mark := filepath.Join(t.TempDir(), "mark")
 			copyFile(t, fake, filepath.Join(h, "bin", version.Version, exeName("nxy")))
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_MARK": mark})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			assertMark(t, mark)
 		})
@@ -490,12 +408,12 @@ func TestShimBangInPath(t *testing.T) {
 func TestShimExitCode(t *testing.T) {
 	fake := buildFake(t)
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			copyFile(t, fake, filepath.Join(h, "bin", version.Version, exeName("nxy")))
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_FAKE_EXIT": "2"})
-			if r.code != 2 {
-				t.Fatalf("code=%d want 2 stderr=%q", r.code, r.stderr)
+			if r.Code != 2 {
+				t.Fatalf("code=%d want 2 stderr=%q", r.Code, r.Stderr)
 			}
 		})
 	}
@@ -505,12 +423,12 @@ func TestShimRealBinary(t *testing.T) {
 	real := filepath.Join(t.TempDir(), exeName("nxy"))
 	goBuild(t, repoRoot(t), real, "./cmd/nxy")
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			copyFile(t, real, filepath.Join(h, "bin", version.Version, exeName("nxy")))
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h)})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 		})
 	}
@@ -519,7 +437,7 @@ func TestShimRealBinary(t *testing.T) {
 func TestShimNXYBinWins(t *testing.T) {
 	fake := buildFake(t)
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			h := t.TempDir()
 			// A binary in bin/<version>/ that the override must beat.
 			copyFile(t, fake, filepath.Join(h, "bin", version.Version, exeName("nxy")))
@@ -529,8 +447,8 @@ func TestShimNXYBinWins(t *testing.T) {
 			r := runShim(t, sh, map[string]string{
 				"NXY_HOME": home(sh, h), "NXY_BIN": home(sh, override), "NXY_MARK": mark,
 			})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			assertMark(t, mark)
 			// With NXY_BIN pointing nowhere, the versioned binary must NOT be used.
@@ -539,45 +457,11 @@ func TestShimNXYBinWins(t *testing.T) {
 			if _, err := os.Stat(mark + "2"); err == nil {
 				t.Fatal("versioned binary ran although NXY_BIN was set")
 			}
-			if !strings.Contains(r.stderr, "nxy:") {
-				t.Fatalf("expected one nxy: line on stderr, got %q", r.stderr)
+			if !strings.Contains(r.Stderr, "nxy:") {
+				t.Fatalf("expected one nxy: line on stderr, got %q", r.Stderr)
 			}
 		})
 	}
-}
-
-func releaseDir(t *testing.T, fake string, corrupt bool) (dir, asset string) {
-	t.Helper()
-	dir = t.TempDir()
-	goarch := runtime.GOARCH
-	asset = "nxy_" + version.Version + "_" + runtime.GOOS + "_" + goarch
-	if runtime.GOOS == "windows" {
-		asset += ".exe"
-	}
-	b, err := os.ReadFile(fake)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, asset), b, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(b)
-	hexsum := hex.EncodeToString(sum[:])
-	if corrupt {
-		hexsum = strings.Repeat("0", 64)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "checksums.txt"), []byte(hexsum+"  "+asset+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return dir, asset
-}
-
-func fileURL(dir string) string {
-	d := filepath.ToSlash(dir)
-	if !strings.HasPrefix(d, "/") {
-		d = "/" + d
-	}
-	return "file://" + d
 }
 
 func TestShimDownload(t *testing.T) {
@@ -586,16 +470,16 @@ func TestShimDownload(t *testing.T) {
 		t.Skip("no curl")
 	}
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			rel, _ := releaseDir(t, fake, false)
 			h := t.TempDir()
 			mark := filepath.Join(t.TempDir(), "mark")
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel), "NXY_MARK": mark})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			if _, err := os.Stat(filepath.Join(h, "bin", version.Version, exeName("nxy"))); err != nil {
-				t.Fatalf("not installed: %v (stderr %q)", err, r.stderr)
+				t.Fatalf("not installed: %v (stderr %q)", err, r.Stderr)
 			}
 			assertMark(t, mark)
 			left, _ := filepath.Glob(filepath.Join(h, "bin", version.Version, "*"))
@@ -612,14 +496,14 @@ func TestShimBadChecksum(t *testing.T) {
 		t.Skip("no curl")
 	}
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			rel, _ := releaseDir(t, fake, true)
 			h := t.TempDir()
 			mark := filepath.Join(t.TempDir(), "mark")
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel), "NXY_MARK": mark})
 			assertWarned(t, r, "checksum")
-			if !strings.Contains(r.stderr, "checksum") {
-				t.Fatalf("stderr does not name the checksum: %q", r.stderr)
+			if !strings.Contains(r.Stderr, "checksum") {
+				t.Fatalf("stderr does not name the checksum: %q", r.Stderr)
 			}
 			if _, err := os.Stat(filepath.Join(h, "bin", version.Version, exeName("nxy"))); err == nil {
 				t.Fatal("binary installed despite a bad checksum")
@@ -637,7 +521,7 @@ func TestShimConcurrentDownload(t *testing.T) {
 		t.Skip("no curl")
 	}
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			rel, asset := releaseDir(t, fake, false)
 			var hits int32
 			start := time.Now()
@@ -673,13 +557,13 @@ func TestShimConcurrentDownload(t *testing.T) {
 			wg.Wait()
 			for i, r := range res {
 				// The runs that lose the race skip with a visible warning; the winner is silent.
-				if r.stdout != "" {
+				if r.Stdout != "" {
 					assertWarned(t, r, "in another hook")
-					if strings.Contains(r.stdout, "until this is fixed") {
-						t.Fatalf("transient lock reported as broken: %q", r.stdout)
+					if strings.Contains(r.Stdout, "until this is fixed") {
+						t.Fatalf("transient lock reported as broken: %q", r.Stdout)
 					}
-				} else if r.code != 0 {
-					t.Fatalf("hook %d: code=%d stderr=%q", i, r.code, r.stderr)
+				} else if r.Code != 0 {
+					t.Fatalf("hook %d: code=%d stderr=%q", i, r.Code, r.Stderr)
 				}
 			}
 			if got := atomic.LoadInt32(&hits); got != 1 {
@@ -692,7 +576,7 @@ func TestShimConcurrentDownload(t *testing.T) {
 				logMu.Unlock()
 				b.WriteString("runs:\n")
 				for i, r := range res {
-					fmt.Fprintf(&b, "  run %d: %d..%dms code=%d stdout=%q stderr=%q\n", i, t0[i], t1[i], r.code, r.stdout, r.stderr)
+					fmt.Fprintf(&b, "  run %d: %d..%dms code=%d stdout=%q stderr=%q\n", i, t0[i], t1[i], r.Code, r.Stdout, r.Stderr)
 				}
 				dir := filepath.Join(h, "bin", version.Version)
 				b.WriteString("bin dir " + dir + ":\n")
@@ -726,7 +610,7 @@ func TestShimStaleCleanup(t *testing.T) {
 		t.Skip("no curl")
 	}
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			rel, _ := releaseDir(t, fake, false)
 			h := t.TempDir()
 			dir := filepath.Join(h, "bin", version.Version)
@@ -752,12 +636,12 @@ func TestShimStaleCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel)})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			left, _ := filepath.Glob(filepath.Join(dir, "*"))
 			if len(left) != 1 || filepath.Base(left[0]) != exeName("nxy") {
-				t.Fatalf("stale files not cleaned, left: %v (stderr %q)", left, r.stderr)
+				t.Fatalf("stale files not cleaned, left: %v (stderr %q)", left, r.Stderr)
 			}
 		})
 	}
@@ -803,7 +687,7 @@ func TestShimPrunesOldVersions(t *testing.T) {
 	}
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			rel, _ := releaseDir(t, fake, false)
 			h := t.TempDir()
 			setup(t, h)
@@ -811,8 +695,8 @@ func TestShimPrunesOldVersions(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel)})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			for _, v := range lower {
 				if exists(filepath.Join(h, "bin", v)) {
@@ -842,8 +726,8 @@ func TestShimPrunesOldVersions(t *testing.T) {
 				t.Fatal(err)
 			}
 			r = runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h2), "NXY_RELEASE_URL": fileURL(rel)})
-			if r.code != 0 || r.stdout != "" {
-				t.Fatalf("no-download: code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 || r.Stdout != "" {
+				t.Fatalf("no-download: code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
 			for _, v := range lower {
 				if !exists(filepath.Join(h2, "bin", v)) {
@@ -863,7 +747,7 @@ func TestShimFreshLockSkips(t *testing.T) {
 		t.Skip("no curl")
 	}
 	for _, sh := range shells(t) {
-		t.Run(sh.name, func(t *testing.T) {
+		t.Run(sh.Name, func(t *testing.T) {
 			rel, _ := releaseDir(t, fake, false)
 			h := t.TempDir()
 			dir := filepath.Join(h, "bin", version.Version)
@@ -877,8 +761,8 @@ func TestShimFreshLockSkips(t *testing.T) {
 			mark := filepath.Join(t.TempDir(), "mark")
 			r := runShim(t, sh, map[string]string{"NXY_HOME": home(sh, h), "NXY_RELEASE_URL": fileURL(rel), "NXY_MARK": mark})
 			assertWarned(t, r, "in another hook")
-			if !strings.Contains(r.stderr, "nxy:") {
-				t.Fatalf("stderr line missing: %q", r.stderr)
+			if !strings.Contains(r.Stderr, "nxy:") {
+				t.Fatalf("stderr line missing: %q", r.Stderr)
 			}
 			if _, err := os.Stat(filepath.Join(dir, exeName("nxy"))); err == nil {
 				t.Fatal("downloaded despite a fresh lock")
@@ -931,7 +815,7 @@ func TestShimLockAge(t *testing.T) {
 			age  time.Duration
 			kept bool
 		}{{"90s kept", 90 * time.Second, true}, {"3min removed", 3 * time.Minute, false}} {
-			t.Run(sh.name+"/"+tc.name, func(t *testing.T) {
+			t.Run(sh.Name+"/"+tc.name, func(t *testing.T) {
 				rel, _ := releaseDir(t, fake, false)
 				h := t.TempDir()
 				dir := filepath.Join(h, "bin", version.Version)
@@ -957,7 +841,7 @@ func TestShimLockAge(t *testing.T) {
 						t.Fatal("the lock was removed")
 					}
 				} else if err != nil {
-					t.Fatalf("lock older than 2 minutes not cleared: %q %q", r.stdout, r.stderr)
+					t.Fatalf("lock older than 2 minutes not cleared: %q %q", r.Stdout, r.Stderr)
 				}
 			})
 		}
@@ -979,28 +863,4 @@ func TestShimVersion(t *testing.T) {
 			t.Fatalf("shim pins %q, version.Version is %q", got, version.Version)
 		}
 	}
-}
-
-type hooksFile struct {
-	Hooks map[string][]struct {
-		Matcher string `json:"matcher"`
-		Hooks   []struct {
-			Command       string `json:"command"`
-			Timeout       int    `json:"timeout"`
-			StatusMessage string `json:"statusMessage"`
-		} `json:"hooks"`
-	} `json:"hooks"`
-}
-
-func loadHooks(t *testing.T, path string) (hooksFile, string) {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var h hooksFile
-	if err := json.Unmarshal(b, &h); err != nil {
-		t.Fatal(err)
-	}
-	return h, string(b)
 }

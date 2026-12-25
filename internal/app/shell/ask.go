@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,12 +20,12 @@ type asking struct {
 	id       string
 	q        chat.Ask
 	since    time.Time
-	selected int    // from 1; 0 for none
-	typed    string // the number typed to choose it
-	message  bool   // a message is being written instead of an answer
-	draft    string // what the box of messages held before it
-	reason   bool
-	box      input.Box // of what is written as the answer
+	selected int       // from 1; 0 for none
+	typed    string    // the number typed to choose it
+	message  bool      // a message is being written instead of an answer
+	draft    string    // what the box of messages held before it
+	no       int       // the place of the no of a permission; 0 for another question
+	box      input.Box // of what is written as the answer or the reason
 }
 
 // wrote follows the box of messages while the question is open: once it changes
@@ -40,33 +41,86 @@ func (a *asking) wrote(before, now string) {
 
 // writing reports whether the answer is typed rather than chosen.
 func (a *asking) writing() bool {
-	return a.reason || a.q.Kind == chat.AskInput || a.q.Kind == chat.AskEditor
+	return a.q.Kind == chat.AskInput || a.q.Kind == chat.AskEditor
 }
 
-// nextQuestion makes current the first question that is open and not answered,
-// one at a time and in order. One that lapsed or was cancelled leaves here.
-func (s *shell) nextQuestion() {
-	for _, it := range s.chat.Items {
-		if it.Kind != chat.KindQuestion || !it.Open || it.Question == nil || s.answered[it.ID] || s.stopping {
-			continue
+// why reports whether the no of a permission is chosen: what is typed then is its
+// reason.
+func (a *asking) why() bool { return a.no > 0 && a.selected == a.no }
+
+// openQuestions are the questions that are open and not answered, in order.
+func (s *shell) openQuestions() []chat.Item {
+	var out []chat.Item
+	for _, i := range s.questions.Of(s.chat) {
+		if it := s.chat.Items[i]; it.Question != nil && !s.answered[it.ID] && !s.stopping {
+			out = append(out, it)
 		}
-		if s.ask == nil || s.ask.id != it.ID {
-			s.ask = &asking{id: it.ID, q: *it.Question, since: time.Now()}
-			// whoever was writing in a list does not answer with it
-			s.menu, s.pane = nil, nil
-			s.painter.Bottom() // and it is seen
-			if it.Question.Prefill != "" {
-				s.ask.box.Restore([]string{it.Question.Prefill})
-			}
-		}
-		return
 	}
-	s.ask = nil
+	return out
 }
 
-// reasked forgets what was done with a question that is asked again.
+// place is where the current question is among the open ones, or -1.
+func (s *shell) place(open []chat.Item) int {
+	return slices.IndexFunc(open, func(it chat.Item) bool { return s.ask != nil && it.ID == s.ask.id })
+}
+
+// nextQuestion keeps the current question while it is open, and else makes
+// current the first that is, one at a time. One that lapsed or was cancelled
+// leaves here.
+func (s *shell) nextQuestion() {
+	open := s.openQuestions()
+	switch {
+	case len(open) == 0:
+		s.ask = nil
+	case s.place(open) < 0:
+		s.current(open[0], time.Now())
+	}
+}
+
+// current makes a question the one that takes the keys, with nothing chosen.
+func (s *shell) current(it chat.Item, since time.Time) {
+	s.ask = &asking{id: it.ID, q: *it.Question, since: since}
+	if it.Question.Kind == chat.AskPermission {
+		s.ask.no = len(render.Choices(s.Words, *it.Question))
+	}
+	// whoever was writing in a list does not answer with it
+	s.menu, s.pane = nil, nil
+	s.painter.Bottom() // and it is seen
+	if box, ok := s.kept[it.ID]; ok {
+		s.ask.box = box
+	} else if it.Question.Prefill != "" {
+		s.ask.box.Restore([]string{it.Question.Prefill})
+	}
+}
+
+// keep holds what was written for a question that is left without an answer.
+func (s *shell) keep() {
+	if s.kept == nil {
+		s.kept = map[string]input.Box{}
+	}
+	s.kept[s.ask.id] = s.ask.box
+}
+
+// pass goes to the next open question without answering the current one. It
+// reports false if there is no other. Whoever asks for it sees it: it is not
+// guarded.
+func (s *shell) pass() bool {
+	open := s.openQuestions()
+	if len(open) < 2 {
+		return false
+	}
+	a := s.ask
+	s.keep()
+	s.current(open[(s.place(open)+1)%len(open)], time.Time{})
+	s.ask.message, s.ask.draft = a.message, a.draft
+	return true
+}
+
+// reasked forgets what was done with a question that is asked again. Another one
+// that is current stays as it is.
 func (s *shell) reasked(id string) {
 	delete(s.answered, id)
+	delete(s.kept, id)
 	if s.ask != nil && s.ask.id == id {
 		s.ask = nil
 	}
@@ -83,12 +137,19 @@ func (s *shell) answerKey(k input.Key) bool {
 		// what was being typed goes on in the box, and sends nothing
 		return k.Kind == input.Enter
 	}
+	if k.Kind == input.Tab && s.pass() {
+		return true
+	}
 	if a.writing() {
 		s.writeKey(k)
 		return true
 	}
 	if a.message {
 		return false
+	}
+	if a.why() {
+		s.reasonKey(k)
+		return true
 	}
 	n := len(render.Choices(s.Words, a.q))
 	switch k.Kind {
@@ -153,13 +214,28 @@ func (s *shell) choose() {
 		s.answer(chat.Answer{Value: choices[a.selected-1]})
 	case chat.AskConfirm:
 		s.answer(chat.Answer{Confirmed: &first})
-	case chat.AskPermission: // the last is no; a yes for the chat may not be there
-		if a.selected == len(choices) {
-			a.reason = true
-			return
-		}
+	case chat.AskPermission: // the no is answered with its reason, in reasonKey
 		yes := true
 		s.answer(chat.Answer{Confirmed: &yes, Always: !first})
+	}
+}
+
+// reasonKey gives a key to the no of a permission: the arrows leave it, erasing
+// where nothing is written unchooses it, and the rest writes the reason.
+func (s *shell) reasonKey(k input.Key) {
+	a := s.ask
+	switch k.Kind {
+	case input.Up:
+		a.selected, a.typed = max(a.selected-1, 1), ""
+	case input.Down: // it is the last one
+	case input.Backspace, input.WordBackspace, input.KillToStart:
+		if a.box.Text() == "" {
+			a.selected, a.typed = 0, ""
+			return
+		}
+		s.writeKey(k)
+	default:
+		s.writeKey(k)
 	}
 }
 
@@ -175,9 +251,9 @@ func (s *shell) writeKey(k input.Key) {
 		}
 		text = before
 	}
-	if a.reason {
+	if a.why() {
 		no := false
-		s.answer(chat.Answer{Confirmed: &no, Value: text})
+		s.answer(chat.Answer{Confirmed: &no, Value: strings.TrimSpace(text)})
 		return
 	}
 	s.answer(chat.Answer{Value: text})
@@ -191,7 +267,8 @@ func (s *shell) answer(reply chat.Answer) {
 		s.answered = map[string]bool{}
 	}
 	s.answered[id] = true
-	s.hint = ""
+	delete(s.kept, id)
+	s.unhint()
 	engine := s.Chat
 	s.aside(func() {
 		if err := engine.Answer(id, reply); err != nil {
@@ -210,8 +287,11 @@ func (s *shell) askView() *render.AskView {
 	if a == nil {
 		return nil
 	}
+	typed, cursor := a.box.Shown()
+	open := s.openQuestions()
 	return &render.AskView{
-		ID: a.id, Selected: a.selected, Reason: a.reason, Message: a.message && !a.writing(),
-		Text: a.box.Text(), Cursor: a.box.Cursor(),
+		ID: a.id, Selected: a.selected, Message: a.message && !a.writing(),
+		Number: s.place(open) + 1, Total: len(open),
+		Text: typed, Cursor: cursor,
 	}
 }

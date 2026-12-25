@@ -23,6 +23,9 @@ type Cell struct {
 type buffer struct {
 	rows     [][]Cell
 	row, col int // col is the width after the last cell of a row is written
+	// the keys with a modifier asked for on this screen, in the two ways
+	kitty     int  // how many times its protocol was pushed
+	otherKeys bool // modifyOtherKeys of xterm
 }
 
 // Screen is a terminal with its main screen, which keeps what scrolls off, and
@@ -107,6 +110,12 @@ func (s *Screen) Mode(n int) bool { return s.modes[n] }
 
 // CursorHidden reports whether the cursor is not shown.
 func (s *Screen) CursorHidden() bool { return !s.modes[25] }
+
+// KeysAsked reports whether the keys with a modifier are still asked for, on
+// either screen.
+func (s *Screen) KeysAsked() bool { return s.main.keys() || s.other.keys() }
+
+func (b *buffer) keys() bool { return b.kitty > 0 || b.otherKeys }
 
 // Cursor is where the cursor is.
 func (s *Screen) Cursor() (row, col int) {
@@ -300,6 +309,9 @@ func (s *Screen) escape(out string) int {
 		return 0
 	}
 	arg, final := out[2:j], out[j]
+	if s.keyboard(arg, final) {
+		return j + 1
+	}
 	private := strings.HasPrefix(arg, "?")
 	var args []int
 	for _, a := range strings.Split(strings.TrimPrefix(arg, "?"), ";") {
@@ -327,6 +339,28 @@ func (s *Screen) escape(out string) int {
 	return j + 1
 }
 
+// keyboard obeys the orders that ask for the keys with a modifier and give them
+// back.
+func (s *Screen) keyboard(arg string, final byte) bool {
+	b := s.active()
+	switch arg + string(final) {
+	case ">4;2m":
+		b.otherKeys = true
+	case ">4m":
+		b.otherKeys = false
+	case ">1u":
+		b.kitty++
+	case "<u":
+		if b.kitty == 0 && !s.Console {
+			s.fail("keys given back that were not asked for")
+		}
+		b.kitty = max(b.kitty-1, 0)
+	default:
+		return false
+	}
+	return true
+}
+
 func (s *Screen) setMode(n int, on bool) {
 	switch n {
 	case 7, 25, 1000, 1002, 1003, 1004, 1006, 2004, 2026:
@@ -336,6 +370,9 @@ func (s *Screen) setMode(n int, on bool) {
 			for range s.height {
 				s.other.rows = append(s.other.rows, s.blank(s.width, canvas.Style{}))
 			}
+		}
+		if !on && s.alternate && s.other.keys() && !s.Console {
+			s.fail("the other screen is left with its keys asked for")
 		}
 		s.alternate = on
 	default:

@@ -68,7 +68,7 @@ export default function (pi: ExtensionAPI) {
 	// Asked by nxy for /login: the providers and how each one is signed in to,
 	// never a credential. With an id that provider is read again first, to take
 	// what was saved outside this process.
-	pi.registerCommand("nxy-proveedores", {
+	pi.registerCommand("nxy-providers", {
 		handler: async (args, ctx) => {
 			const registry = ctx.modelRegistry;
 			const id = args.trim();
@@ -97,12 +97,12 @@ export default function (pi: ExtensionAPI) {
 				];
 			});
 			// The key is reserved: nxy takes it as the list of providers.
-			ctx.ui.setStatus("nxy:proveedores", JSON.stringify(list));
+			ctx.ui.setStatus("nxy:providers", JSON.stringify(list));
 		},
 	});
 
 	// Pi lists it in get_commands: that is how nxy knows this file loaded.
-	pi.registerCommand("nxy-permisos", {
+	pi.registerCommand("nxy-permissions", {
 		description: say("asks"),
 		handler: async (_args, ctx) => {
 			ctx.ui.notify(say("asks"), "info");

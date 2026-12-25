@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,16 +18,13 @@ import (
 
 const wait = 10 * time.Second
 
-// placed are the orders that start a row of the screen; sequences, the rest.
-var (
-	placed    = regexp.MustCompile("\x1b\\[[0-9]+;1H")
-	sequences = regexp.MustCompile("\x1b\\[[0-9;?]*[@-~]")
-)
+// sequences are the orders for a terminal.
+var sequences = regexp.MustCompile("\x1b\\[[0-9;?]*[@-~]")
 
 // The orders of the full screen, as the terminal writes them.
 const (
-	fullOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l"
-	fullOff = "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+	fullOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l\x1b[>4;2m\x1b[>1u"
+	fullOff = "\x1b[<u\x1b[>4m\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
 )
 
 // screen is a terminal that keeps what is seen on it, and all that was written.
@@ -34,6 +32,7 @@ type screen struct {
 	input      chan []byte
 	mu         sync.Mutex
 	out        []byte
+	log        strings.Builder // what was seen on it, all along
 	seen       int
 	shown      *screentest.Screen
 	cols, rows int   // 100 by 30 if not set
@@ -88,14 +87,38 @@ func (s *screen) write(p []byte) {
 		s.shown = screentest.New(s.size())
 	}
 	s.out = append(s.out, p...)
+	// a frame sends only the cells that changed: what is logged of it is each of
+	// its rows that did, whole
+	if !strings.Contains(string(p), "\x1b[?2026h") {
+		_, _ = s.shown.Write(p)
+		s.log.WriteString(sequences.ReplaceAllString(string(p), ""))
+		return
+	}
+	cells := func() (out [][]screentest.Cell) {
+		cols, rows := s.shown.Size()
+		for y := range rows {
+			var r []screentest.Cell
+			for x := range cols {
+				r = append(r, s.shown.Cell(y, x))
+			}
+			out = append(out, r)
+		}
+		return out
+	}
+	before := cells()
 	_, _ = s.shown.Write(p)
+	for y, r := range cells() {
+		if !slices.Equal(r, before[y]) {
+			s.log.WriteString("\n" + s.shown.Row(y))
+		}
+	}
 }
 
 // text is all that was written, without the orders.
 func (s *screen) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return sequences.ReplaceAllString(placed.ReplaceAllString(string(s.out), "\n"), "")
+	return s.log.String()
 }
 
 // visible is what the screen shows now.
@@ -132,14 +155,14 @@ func (e *engine) Stop() chat.Pending {
 	return <-e.stopped
 }
 
-func (e *engine) Models() ([]chat.ModelInfo, error) { return nil, nil }
-func (e *engine) SetModel(string, string) error     { return nil }
-func (e *engine) Efforts() ([]string, error)        { return nil, nil }
-func (e *engine) SetEffort(string) error            { return nil }
-func (e *engine) Commands() ([]string, error)       { return nil, nil }
-func (e *engine) Rename(string) error               { return nil }
-func (e *engine) Title() string                     { return "" }
-func (e *engine) Restart() error                    { return nil }
+func (e *engine) Models() ([]chat.ModelInfo, error)     { return nil, nil }
+func (e *engine) SetModel(string, string) error         { return nil }
+func (e *engine) Efforts() ([]string, error)            { return nil, nil }
+func (e *engine) SetEffort(string) error                { return nil }
+func (e *engine) Commands() ([]chat.CommandInfo, error) { return nil, nil }
+func (e *engine) Rename(string) error                   { return nil }
+func (e *engine) Title() string                         { return "" }
+func (e *engine) Restart() error                        { return nil }
 
 func (e *engine) Providers(string) ([]chat.Provider, error) {
 	return nil, nil
@@ -403,7 +426,7 @@ func TestShell(t *testing.T) {
 		w.gets("otra")
 		w.accept(errors.New("no pude guardar la charla: disco lleno"))
 		w.expect("disco lleno")
-		w.type_("\x03\x03")
+		w.type_("\x03\x03\x03") // the message is back in the box: the first erases it
 		w.leaves()
 	})
 
@@ -413,6 +436,7 @@ func TestShell(t *testing.T) {
 		w.expect("Ctrl+C otra vez")
 		w.stays()
 		w.type_("a")
+		w.type_("\x03") // erases what is written
 		w.type_("\x03")
 		w.stays()
 		w.type_("\x03")
@@ -429,4 +453,14 @@ func TestShell(t *testing.T) {
 		w.type_("\x03")
 		w.leaves()
 	})
+}
+
+// tall makes the screen one the whole of the help is seen on.
+func (w *world) tall() {
+	w.screen.mu.Lock()
+	defer w.screen.mu.Unlock()
+	w.screen.cols, w.screen.rows = 100, 40
+	if w.screen.shown != nil {
+		w.screen.shown.Resize(100, 40)
+	}
 }

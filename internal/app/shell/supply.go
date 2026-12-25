@@ -40,13 +40,13 @@ func (s *shell) supply(p chat.Provider) {
 	}
 	switch {
 	case s.installing != "":
-		s.hint = s.Words.Say("shell.supply.busy", "provider", s.installing)
+		s.say(s.Words.Say("shell.supply.busy", "provider", s.installing))
 		return
 	case s.busy():
-		s.hint = s.Words.Say("shell.login.busy")
+		s.say(s.Words.Say("shell.login.busy"))
 		return
 	case !known:
-		s.hint = s.Words.Say("shell.login.none")
+		s.say(s.Words.Say("shell.login.none"))
 		return
 	}
 	lines := []string{s.Words.Say("shell.supply.intro", "provider", name)}
@@ -69,7 +69,7 @@ func (s *shell) supply(p chat.Provider) {
 	decline := func(s *shell) {
 		closePage(s)
 		if s.noProvider {
-			s.hint = s.Words.Say("shell.login.offer_closed")
+			s.say(s.Words.Say("shell.login.offer_closed"))
 		}
 		s.note("note", s.Words.Say("shell.supply.declined", "command", missing.ByHand))
 	}
@@ -89,7 +89,7 @@ func (s *shell) supply(p chat.Provider) {
 // cancels it.
 func (s *shell) install(p chat.Provider, missing Supply) {
 	s.installing = cmp.Or(p.Name, p.ID)
-	s.hint = s.Words.Say("shell.supply.installing", "provider", s.installing)
+	s.unhint() // what is under way is seen
 	ctx := s.ctx
 	s.supplying.Add(1)
 	s.aside(func() {
@@ -105,9 +105,6 @@ func (s *shell) install(p chat.Provider, missing Supply) {
 // installEnded takes how an install ended: with nothing else going on it goes on
 // to sign in.
 func (s *shell) installEnded(t supplied) {
-	if s.hint == s.Words.Say("shell.supply.installing", "provider", s.installing) {
-		s.hint = ""
-	}
 	name := s.installing
 	s.installing = ""
 	if t.err != nil {
@@ -125,7 +122,7 @@ func (s *shell) installEnded(t supplied) {
 // load has the engine take what was installed, and goes on to sign in.
 func (s *shell) load(id, name string) {
 	engine, reload := s.Chat, s.reload()
-	s.hint = s.Words.Say("shell.login.checking")
+	s.underWay(s.Words.Say("shell.login.checking"))
 	s.changing++
 	s.apart(func() change {
 		var providers []chat.Provider
@@ -134,7 +131,7 @@ func (s *shell) load(id, name string) {
 			providers, err = engine.Providers(id)
 		}
 		return change{then: func(s *shell) {
-			s.hint = ""
+			s.unhint()
 			i := slices.IndexFunc(providers, func(p chat.Provider) bool { return p.ID == id && !p.Install })
 			if err == nil && i < 0 {
 				err = words.NewFault("shell.supply.unlisted")

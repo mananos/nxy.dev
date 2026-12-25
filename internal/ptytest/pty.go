@@ -28,9 +28,12 @@ func clean(b []byte) string {
 
 // screen keeps what the program wrote.
 type screen struct {
-	mu   sync.Mutex
-	raw  []byte
-	seen int // end of the last text expected, in the clean output
+	mu  sync.Mutex
+	raw []byte
+	// log is what Expect looks in: the output, but for the full screen, where only
+	// the cells that change are written, the whole of each row written
+	log  []byte
+	seen int // end of the last text expected, in the clean log
 
 	shown *screentest.Screen // what is seen of it
 	half  []byte             // the start of a character cut in two writes
@@ -48,6 +51,7 @@ func (s *screen) Write(p []byte) (int, error) {
 // is held.
 func (s *screen) show(p []byte) {
 	if s.shown == nil {
+		s.log = append(s.log, p...)
 		return
 	}
 	text := append(s.half, p...)
@@ -60,7 +64,15 @@ func (s *screen) show(p []byte) {
 			break
 		}
 	}
+	s.shown.Touched()
 	_, _ = s.shown.Write(text[:end])
+	if s.shown.Alternate() {
+		for _, y := range s.shown.Touched() {
+			s.log = append(s.log, s.shown.Row(y)+"\n"...)
+		}
+	} else {
+		s.log = append(s.log, text[:end]...)
+	}
 	s.half = append([]byte(nil), text[end:]...)
 }
 
@@ -118,7 +130,7 @@ func (s *screen) Raw() string {
 func (s *screen) found(text string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all := clean(s.raw)
+	all := clean(s.log)
 	from := min(s.seen, len(all))
 	i := strings.Index(all[from:], text)
 	if i < 0 {

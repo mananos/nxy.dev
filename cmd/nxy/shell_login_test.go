@@ -14,11 +14,11 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
-// openBridge is open with the model of the bridge, which the line below names.
+// openBridge is open with the model of the bridge, which is named.
 func (w *shellWorld) openBridge() {
 	w.t.Helper()
 	w.start()
-	w.expect("claude-bridge")
+	w.expect("Uno")
 }
 
 // idle waits for the turn to be over: the box says again the keys of when
@@ -27,7 +27,7 @@ func (w *shellWorld) idle() {
 	w.t.Helper()
 	time.Sleep(500 * time.Millisecond) // the rest of the screen of the answer
 	for end := time.Now().Add(shellWait); ; time.Sleep(10 * time.Millisecond) {
-		got := w.s.Output()
+		got := w.s.Shown()
 		if strings.LastIndex(got, "Enter envía") > strings.LastIndex(got, "Esc frena") {
 			return
 		}
@@ -345,6 +345,7 @@ func TestShellNoProvider(t *testing.T) {
 		w := newShellWorld(t)
 		t.Setenv(fakeNoModelsVar, "1")
 		w.start()
+		w.resize(150, 44) // what is next is seen in one row
 		w.expect("No hay ningún proveedor listo")
 		w.choose(title, "\x1b")
 		w.expect(next)

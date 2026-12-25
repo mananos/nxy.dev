@@ -35,12 +35,12 @@ func (w *world) until(what string, ok func(seen string) bool) string {
 }
 
 func top(seen string) string {
-	first, _, _ := strings.Cut(seen, "\n")
-	return first
+	first, _, _ := strings.Cut(strings.TrimLeft(seen, "\n "), "\n") // under the margin
+	return strings.TrimRight(first, " │┃")                          // without the position bar
 }
 
 // below is what goes from the box down.
-func below(seen string) string { return seen[max(strings.LastIndex(seen, "\n>"), 0):] }
+func below(seen string) string { return seen[max(strings.LastIndex(seen, "╭─"), 0):] }
 
 // long is a conversation that does not fit on the screen, with a turn going on.
 func long(w *world) {
@@ -116,7 +116,7 @@ func TestShellScroll(t *testing.T) {
 		w.screen.cols, w.screen.rows = 90, 20
 		w.screen.shown.Resize(90, 20)
 		w.screen.mu.Unlock()
-		w.until("the same first row", func(s string) bool { return top(s) == top(up) && strings.Contains(s, "\n>") })
+		w.until("the same first row", func(s string) bool { return top(s) == top(up) && strings.Contains(s, "│>") })
 	})
 }
 
@@ -128,7 +128,7 @@ func (probe) Rows(width, height int) [][]canvas.Cell {
 }
 
 func TestShellPane(t *testing.T) {
-	own["prueba"] = func(s *shell, _ string) { s.pane = probe{} }
+	own["prueba"] = ownCommand{run: func(s *shell, _ string) { s.pane = probe{} }}
 	t.Cleanup(func() { delete(own, "prueba") })
 
 	for command, shown := range map[string]string{"/help": "Ayuda", "/prueba": "vista de prueba"} {

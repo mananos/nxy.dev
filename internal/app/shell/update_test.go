@@ -150,7 +150,7 @@ func TestUpdateCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("esc closes both, and does not stop the turn",func(t *testing.T) {
+	t.Run("esc closes both, and does not stop the turn", func(t *testing.T) {
 		w, u := open(t, offer)
 		w.happen(chat.Event{Type: chat.TurnStarted})
 		w.type_("/update\r")

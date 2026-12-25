@@ -33,7 +33,7 @@ func (s *shell) scrollKey(k input.Key) bool {
 		s.move(0, 1, page)
 	case input.End:
 		typed := s.box.Text()
-		if s.ask != nil && s.ask.writing() {
+		if s.ask != nil && (s.ask.writing() || s.ask.why()) {
 			typed = s.ask.box.Text()
 		}
 		if typed != "" || s.paneView() != nil || !s.painter.Scrolled() {

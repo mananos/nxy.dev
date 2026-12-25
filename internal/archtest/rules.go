@@ -30,7 +30,7 @@ func (v Violation) String() string {
 
 // Rules as data: paths are relative to the module.
 var (
-	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/sessionlog", "internal/chat", "internal/session", "internal/shell/input", "internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/brand", "internal/words")
+	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/sessionlog", "internal/chat", "internal/session", "internal/shell/input", "internal/shell/match", "internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/brand", "internal/words")
 	// agnostic packages: pure and also free of any host package.
 	agnostic = set("internal/memory")
 	adapters = set("internal/store/sqlite", "internal/store/sessions", "internal/host/claudecode", "internal/host/claudecode/transcript", "internal/host/pi", "internal/runner", "internal/terminal", "internal/tools", "internal/update", "internal/kit")
@@ -82,6 +82,7 @@ func Check(pkgs []Pkg) []Violation {
 		if !ok {
 			continue
 		}
+		out = append(out, checkTestOnly(p, r)...)
 		switch {
 		case pure[r]:
 			out = append(out, checkPure(p)...)
@@ -92,6 +93,23 @@ func Check(pkgs []Pkg) []Violation {
 			out = append(out, checkApp(p)...)
 		case adapters[r] || support[r]:
 			out = append(out, checkAdapter(p, r)...)
+		}
+	}
+	return out
+}
+
+// testOnly holds the helpers of the tests: only test files may import it, and
+// Imports leaves those out.
+const testOnly = "internal/programtest"
+
+func checkTestOnly(p Pkg, self string) []Violation {
+	if self == testOnly || strings.HasPrefix(self, testOnly+"/") {
+		return nil
+	}
+	var out []Violation
+	for _, d := range p.Imports {
+		if dr, in := rel(d); in && (dr == testOnly || strings.HasPrefix(dr, testOnly+"/")) {
+			out = append(out, Violation{p.ImportPath, d, "only tests may import programtest"})
 		}
 	}
 	return out

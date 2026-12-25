@@ -46,10 +46,11 @@ func (s *shell) resumed(missing bool, asked string) {
 	s.painter.From(recentFrom(s.chat))
 	if missing {
 		model := cmp.Or(asked, s.chat.Model)
-		s.hint = s.Words.Say("shell.model_gone_unnamed")
+		why := s.Words.Say("shell.model_gone_unnamed")
 		if model != "" {
-			s.hint = s.Words.Say("shell.model_gone", "model", model)
+			why = s.Words.Say("shell.model_gone", "model", model)
 		}
+		s.warn(why)
 		// the engine may say it too, and why: then that is enough, with the list
 		s.echo = echo{hint: s.hint, said: model, named: true}
 		s.models("")

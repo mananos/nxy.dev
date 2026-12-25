@@ -218,7 +218,7 @@ func (l *Live) SetEffort(level string) error {
 }
 
 // Commands names the commands the engine takes in a message.
-func (l *Live) Commands() ([]string, error) {
+func (l *Live) Commands() ([]chat.CommandInfo, error) {
 	if err := l.err(); err != nil {
 		return nil, err
 	}

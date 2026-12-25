@@ -3,7 +3,9 @@ package render
 import (
 	"math"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
@@ -42,11 +44,11 @@ func (p *Page) Rows(width, height int) [][]canvas.Cell {
 		m.Entries = append(m.Entries, MenuEntry{Text: l})
 		total += len(wrap(text(oneLine(l), plain), width, p.NoColor))
 	}
-	rows, _ := menuRows(p.Words, m, width, height, p.NoColor)
+	rows, _ := menuRows(p.Words, m, width, height, false, p.NoColor)
 	// going on past the end is not to be undone row by row
 	if p.top = min(p.top, max(total-(len(rows)-1), 0)); p.top > 0 {
 		m.Selected = p.top
-		rows, _ = menuRows(p.Words, m, width, height, p.NoColor)
+		rows, _ = menuRows(p.Words, m, width, height, false, p.NoColor)
 	}
 	var out [][]canvas.Cell
 	for _, r := range rows {
@@ -85,6 +87,20 @@ type talk struct {
 	ends  []turnEnd  // of the turns that did not finish well, in order
 	ended *chat.Turn // the last of those taken
 	cut   map[int]cutItem
+	// streams are the texts that may still grow, by item
+	streams map[int]*stream
+	// asks follows the questions that are open, and open are those, by item
+	asks chat.OpenQuestions
+	open []int
+	// sizes are the rows of the first counted blocks, on sized cells and with
+	// shownFrom items not shown; those from fresh on may have changed
+	sizes                            heights
+	sized, shownFrom, counted, fresh int
+	// guessed are the rows reckoned for those not cut
+	guessed map[int]guess
+	// coming: the last item of chat is a message on its way, which the
+	// conversation does not have yet
+	coming bool
 
 	// up is the first row shown, nil while the end is followed; seen is up to
 	// where the person has had the conversation in front.
@@ -112,13 +128,18 @@ type cutItem struct {
 	rows  []row
 }
 
+// guess are the rows reckoned for an item, on width cells, when its text was of
+// size bytes.
+type guess struct{ width, size, rows int }
+
 // note takes notice of the conversation as it is now: how a turn ended stays
 // after the next one starts.
 func (t *talk) note(c chat.Chat) {
 	if len(c.Items) < t.from {
 		*t = talk{words: t.words, noColor: t.noColor}
 	}
-	t.chat = c
+	t.chat, t.coming = c, false
+	t.open = t.asks.Of(c)
 	if c.Turn.Running {
 		t.ended = nil
 		return
@@ -132,6 +153,18 @@ func (t *talk) note(c chat.Chat) {
 	}
 }
 
+// expect adds to what is drawn of c, already noted, a message on its way, given
+// at at, and returns it with it: as the last block, in a turn that runs. What is
+// drawn of it is not kept, as another item takes its place.
+func (t *talk) expect(c chat.Chat, message string, at time.Time) chat.Chat {
+	if !c.Turn.Running {
+		c.Turn = chat.Turn{Running: true, Start: len(c.Items), Began: at}
+	}
+	c.Items = append(slices.Clip(c.Items), chat.Item{Kind: chat.KindUser, Text: message, Began: at})
+	t.chat, t.coming = c, true
+	return c
+}
+
 // earlier is what is said of the items that are not shown.
 func (t *talk) earlier() line {
 	return text(t.words.Say("shell.earlier", "n", t.from), dim)
@@ -142,12 +175,20 @@ func (t *talk) item(i, width int) []row {
 	if kept, ok := t.cut[i]; ok && kept.width == width {
 		return kept.rows
 	}
+	settled := t.settled(i)
+	if !settled && t.chat.Items[i].Kind == chat.KindText {
+		return t.streaming(i, width)
+	}
 	out := wrapAll(margined(itemLines(scene{t.words, t.chat, t.current, t.from, t.now}, i)), width, t.noColor)
-	if t.settled(i) {
+	if settled {
 		if t.cut == nil {
 			t.cut = map[int]cutItem{}
 		}
 		t.cut[i] = cutItem{width, out}
+		delete(t.streams, i)
+		if width == t.sized && 2*i+1 < t.counted {
+			t.sizes.set(2*i+1, len(out))
+		}
 	}
 	return out
 }
@@ -157,6 +198,9 @@ func (t *talk) item(i, width int) []row {
 func (t *talk) settled(i int) bool {
 	it := t.chat.Items[i]
 	switch {
+	// with a message on its way, neither it nor what it seems to close is settled
+	case t.coming && (it.Open || i == len(t.chat.Items)-1):
+		return false
 	case !final(t.chat, i):
 		return false
 	case it.Kind == chat.KindQuestion:
@@ -189,6 +233,9 @@ func (t *talk) block(b, width int) []row {
 	case b < 2*t.from:
 		return wrapAll(margined([]line{t.earlier()}), width, t.noColor)
 	case b%2 == 1:
+		if i >= len(t.chat.Items) { // it was a message on its way, gone since
+			return nil
+		}
 		return t.item(i, width)
 	}
 	var out []row
@@ -243,6 +290,104 @@ func (t *talk) after(p place, width, most int) int {
 		n += rows
 	}
 	return min(n, most)
+}
+
+// around are the rows of the conversation over and under those of the last Rows.
+// What has been cut counts as it is, and the rest is reckoned: all of it is not
+// cut to know how long it is.
+func (t *talk) around(width int) (above, below int) {
+	k := slices.IndexFunc(t.shown, func(p place) bool { return p.block >= 0 })
+	if k < 0 {
+		return 0, 0
+	}
+	top, bottom := t.shown[k], t.shown[len(t.shown)-1]
+	t.count(width)
+	above = top.row + t.sizes.before(top.block) - t.sizes.before(t.first())
+	if t.up != nil { // else the end is in view
+		below = max(len(t.block(bottom.block, width))-bottom.row-1, 0)
+		below += t.sizes.before(t.last()+1) - t.sizes.before(bottom.block+1)
+	}
+	return above, below
+}
+
+// count brings sizes up to date: only the blocks that are new or may have
+// changed since the last time are measured.
+func (t *talk) count(width int) {
+	if width != t.sized || t.from != t.shownFrom {
+		t.sizes, t.sized, t.shownFrom, t.counted, t.fresh = heights{}, width, t.from, 0, 0
+	}
+	n := t.last() + 1
+	for b := min(t.fresh, t.counted); b < n; b++ {
+		t.sizes.set(b, t.tall(b, width))
+	}
+	for b := n; b < t.counted; b++ { // of a message on its way, gone since
+		t.sizes.set(b, 0)
+	}
+	// how the turn ends goes after all, and what is of the turn may change
+	t.counted, t.fresh = n, n-1
+	if t.chat.Turn.Running {
+		t.fresh = min(2*t.chat.Turn.Start, t.fresh)
+	}
+}
+
+// tall are the rows of block b: those it was cut in, or about as many as it
+// would be.
+func (t *talk) tall(b, width int) int {
+	i := b / 2
+	switch {
+	case b < 2*t.from:
+		return 1
+	case b%2 == 0:
+		n := 0
+		e, _ := slices.BinarySearchFunc(t.ends, i, func(end turnEnd, i int) int { return end.at - i })
+		for ; e < len(t.ends) && (t.ends[e].at == i || i == len(t.chat.Items)); e++ {
+			n += len(t.ends[e].lines)
+		}
+		return n
+	case i >= len(t.chat.Items):
+		return 0
+	}
+	if kept, ok := t.cut[i]; ok && kept.width == width {
+		return len(kept.rows)
+	}
+	if s, ok := t.streams[i]; ok && s.width == width {
+		return s.tall
+	}
+	it := t.chat.Items[i]
+	if g, ok := t.guessed[i]; ok && g.width == width && g.size == len(it.Text) {
+		return g.rows
+	}
+	n := reckoned(it, width-talkMargin)
+	if i > 0 && n > 0 {
+		n++ // the room before it
+	}
+	if t.guessed == nil {
+		t.guessed = map[int]guess{}
+	}
+	t.guessed[i] = guess{width, len(it.Text), n}
+	return n
+}
+
+// reckoned are about the rows of an item on width cells, told by its text alone.
+func reckoned(it chat.Item, width int) int {
+	switch it.Kind {
+	case chat.KindThinking: // it is seen only while it goes on
+		return 0
+	case chat.KindTool, chat.KindQuestion, chat.KindCompacted:
+		return 1
+	}
+	text := strings.Trim(it.Text, "\n")
+	if text == "" {
+		return 0
+	}
+	n, width := 0, max(width, 1)
+	for l := range strings.SplitSeq(text, "\n") {
+		n += max((utf8.RuneCountInString(l)+width-1)/width, 1)
+	}
+	if it.Kind == chat.KindUser {
+		n += 2 // the rows over and under what was said
+	}
+	return n
 }
 
 // scroll moves what is shown n rows down, or up if negative, on a screen where
@@ -372,29 +517,65 @@ func (t *talk) left(width int) []row {
 	return out
 }
 
-// The screen has the conversation at the left and the panel at the right. As it
-// gets smaller, the dog of the panel goes first and then the whole panel.
+// The screen has a margin around it, and in it a column with the conversation
+// and, beside, the panel. As it gets smaller, the dog of the panel goes first and
+// then the whole panel.
 const (
-	panelFrom     = 100 // cells of the screen from which there is a panel
+	panelFrom     = 120 // cells of the screen from which there is a panel
 	dogFrom       = 130 // and from which the panel has the dog
 	dogFromHeight = 36
 
-	leastPanel, mostPanel = 33, 48
-	// panelAround are the cells of the panel around what hangs from the leash:
-	// the gap before it, the leash, what joins it and the margin at the end.
-	panelAround = 6
+	mostPanel = 48
+	// panelGap are the cells between the column and the leash, and panelAround
+	// those of the panel that are not what hangs from it: the gap, the leash, what
+	// joins it and a space.
+	panelGap    = 4
+	panelAround = panelGap + 3
+
+	// readingWidth is the most cells a line of the conversation takes.
+	readingWidth = 100
+
+	wideMargin, narrowMargin = 3, 2
+	marginFrom               = 40 // cells from which there is a margin at the sides
+	marginFromHeight         = 16 // and rows from which there is a margin at all
 )
+
+// margins are the cells left empty at each side of a screen, and the rows over
+// and under it.
+func margins(width, height int) (side, top int) {
+	switch {
+	case height < marginFromHeight:
+		return 0, 0
+	case width >= panelFrom:
+		return wideMargin, 1
+	case width >= marginFrom:
+		return narrowMargin, 1
+	}
+	return 0, 1
+}
 
 // sides are the cells of each column of a screen.
 type sides struct {
-	main, panel int  // panel is 0 if there is none
-	dog         bool // there is room for the dog
+	left  int  // before the column
+	main  int  // of the conversation and the box
+	panel int  // 0 if there is none
+	dog   bool // there is room for the dog
+}
+
+// alone is the column of a screen, of which panel cells are
+// left for what is beside. What is over the width to read is left as margin.
+func alone(width, height, panel int) sides {
+	side, _ := margins(width, height)
+	usable := width - 2*side
+	main := min(usable-panel, readingWidth)
+	return sides{left: side + (usable-panel-main)/2, main: main, panel: panel}
 }
 
 func columns(width, height int) sides {
 	if width < panelFrom || height < compactBelow {
-		return sides{main: width}
+		return alone(width, height, 0)
 	}
-	panel := min(max(width/3, leastPanel), mostPanel)
-	return sides{main: width - panel, panel: panel, dog: width >= dogFrom && height >= dogFromHeight}
+	out := alone(width, height, min(width/3, mostPanel))
+	out.dog = width >= dogFrom && height >= dogFromHeight
+	return out
 }

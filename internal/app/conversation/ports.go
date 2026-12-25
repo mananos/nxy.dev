@@ -24,7 +24,7 @@ type Engine interface {
 	// SetEffort changes the thinking level.
 	SetEffort(level string) error
 	// Commands names the commands the engine takes in a message.
-	Commands() ([]string, error)
+	Commands() ([]chat.CommandInfo, error)
 	// Providers lists the providers that can be signed in to; with the id of one
 	// in refresh, the engine reads it again first.
 	Providers(refresh string) ([]chat.Provider, error)

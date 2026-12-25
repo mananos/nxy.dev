@@ -15,9 +15,13 @@ var (
 // markdown draws headings, lists, code and emphasis of a clean text. It reads a
 // line at a time, so a line does not change what was drawn of those before it,
 // and what is still half written is shown as it is.
-func markdown(s string) []line {
+func markdown(s string) []line { return markdownFrom(s, new(string)) }
+
+// markdownFrom is markdown of what follows other lines: open is the fence of the
+// block of code they left open, and is left as these lines leave it.
+func markdownFrom(s string, open *string) []line {
 	var out []line
-	fenced := "" // the fence of the block of code that is open
+	fenced := *open
 	for _, l := range strings.Split(s, "\n") {
 		if m := fence.FindStringSubmatch(l); m != nil && (fenced == "" || fenced == m[1]) {
 			if fenced == "" {
@@ -44,6 +48,7 @@ func markdown(s string) []line {
 			out = append(out, line{spans: inline(l)})
 		}
 	}
+	*open = fenced
 	return out
 }
 

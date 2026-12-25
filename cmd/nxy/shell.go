@@ -196,7 +196,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	config := shell.Config{Words: said, Warning: launchWarning(said), NoAsk: f.noAsk, Sessions: held, Project: filepath.Base(root), Branch: func() string {
 		branch, _ := platform.GitBranch(dir)
 		return branch
-	}}
+	}, Files: func(ctx context.Context) []string { return shellFiles(ctx, dir) }}
 	if install.Older {
 		config.Warning = strings.TrimPrefix(config.Warning+"\n"+olderPi(said, install.Version, install.OwnPi), "\n")
 	}
@@ -205,6 +205,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		return err
 	}
 	config.Trial = trialVersion()
+	config.NoAnimation = !shellAnimation(dir)
 	config.Install = installLine(runtime.GOOS)
 	if at, ok := installedShell(); ok && plain == nil {
 		config.Updates = shellUpdates{dir: at, news: newsAllowed(defaults, ofRepo), words: said}
@@ -282,6 +283,13 @@ func showShell(out *os.File, config shell.Config) (err error) {
 	return shell.Run(ctx, config)
 }
 
+// shellAnimation reports whether shell.animation of the config, of the user or
+// of the repo of dir, lets things move on the screen.
+func shellAnimation(dir string) bool {
+	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
+	return section["animation"] != false
+}
+
 // shellColors is how much color the terminal of system is given, by what the
 // environment says of it.
 func shellColors(getenv func(string) string, system string) canvas.Level {
@@ -351,6 +359,8 @@ func (s *shellSessions) resume(id, model, effort string) (lack lacking, err erro
 }
 
 func (s *shellSessions) List() ([]session.Entry, error) { return s.store.List(s.dir) }
+
+func (s *shellSessions) Sent(n int) ([]string, error) { return s.store.Sent(s.dir, n) }
 
 // Switch resumes a session and then closes the one that was going on.
 func (s *shellSessions) Switch(id string) (shell.Opened, error) {

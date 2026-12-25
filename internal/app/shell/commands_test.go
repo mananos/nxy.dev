@@ -28,9 +28,17 @@ type catalog struct {
 	commands  []string
 }
 
-func (c *catalog) Models() ([]chat.ModelInfo, error) { return c.models, nil }
-func (c *catalog) Efforts() ([]string, error)        { return <-c.levels, nil }
-func (c *catalog) Commands() ([]string, error)       { return c.commands, nil }
+func (c *catalog) Models() ([]chat.ModelInfo, error)     { return c.models, nil }
+func (c *catalog) Efforts() ([]string, error)            { return <-c.levels, nil }
+func (c *catalog) Commands() ([]chat.CommandInfo, error) { return described(c.commands), nil }
+
+// described are commands of the engine with what each does.
+func described(names []string) (out []chat.CommandInfo) {
+	for _, name := range names {
+		out = append(out, chat.CommandInfo{Name: name, About: "de " + name})
+	}
+	return out
+}
 
 func (c *catalog) Providers(string) ([]chat.Provider, error) { return c.providers, nil }
 
@@ -56,7 +64,7 @@ func startCatalog(t *testing.T, rows int, set ...func(*Config, *catalog)) (*worl
 	t.Helper()
 	w := &world{
 		t:      t,
-		screen: &screen{input: make(chan []byte)},
+		screen: &screen{input: make(chan []byte), cols: 100, rows: rows},
 		engine: &engine{
 			records: make(chan session.Record),
 			sent:    make(chan string, 10),
@@ -161,6 +169,7 @@ func TestShellLanguages(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			t.Run("the help, with the same commands", func(t *testing.T) {
 				w := begin(t, newEngine(), Config{}, lang)
+				w.tall()
 				w.type_("/help\r")
 				w.expect("--resume")
 				shown := w.screen.text()
@@ -181,7 +190,7 @@ func TestShellLanguages(t *testing.T) {
 				w := begin(t, c.engine, Config{Chat: c}, lang)
 				w.type_("/inventado\r")
 				w.expect(want.unknown)
-				w.type_("\x15/rename\r")
+				w.type_("\x15/rename\r\r") // the first only completes it
 				w.expect(want.usage)
 				w.type_("/rename Lo del login\r")
 				w.expect(want.renamed)

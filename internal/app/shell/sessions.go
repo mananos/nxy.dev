@@ -3,18 +3,24 @@ package shell
 import (
 	"context"
 
+	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 )
 
 // sessions lists the saved conversations, to go on with another.
 func (s *shell) sessions(arg string) {
-	store, current := s.Sessions, s.ID
-	if store == nil {
-		s.hint = s.Words.Say("shell.sessions.none")
+	if s.Sessions == nil {
+		s.say(s.Words.Say("shell.sessions.none"))
 		return
 	}
-	said := s.Words
-	s.open(render.MenuSessions, said.Say("shell.menu.session"), "", func() ([]option, error) {
+	s.open(render.MenuSessions, s.Words.Say("shell.menu.session"), "", s.sessionOptions(), nil)
+	s.menu.filter = arg
+}
+
+// sessionOptions reads the options of sessions, which there have to be.
+func (s *shell) sessionOptions() func() ([]option, error) {
+	store, current, said := s.Sessions, s.ID, s.Words
+	return func() ([]option, error) {
 		entries, err := store.List()
 		var out []option
 		for _, e := range entries {
@@ -33,8 +39,7 @@ func (s *shell) sessions(arg string) {
 			})
 		}
 		return out, err
-	}, nil)
-	s.menu.filter = arg
+	}
 }
 
 // switchTo goes on with another saved conversation, unless this one has
@@ -44,14 +49,15 @@ func (s *shell) switchTo(id string) {
 	case id == s.ID:
 		return
 	case s.chat.Turn.Running || s.sending != nil || len(s.waiting) > 0 || s.stopping || s.changing > 0 || s.ask != nil:
-		s.hint = s.Words.Say("shell.sessions.busy")
+		s.say(s.Words.Say("shell.sessions.busy"))
 		return
 	}
+	s.expectNo() // it is of the conversation that is left
 	// the one going on is closed by the switch: that is not a failure to save it
 	s.unfollow()
 	s.records, s.switching = nil, true
 	s.changing++
-	s.hint = s.Words.Say("shell.opening")
+	s.underWay(s.Words.Say("shell.opening"))
 	store := s.Sessions
 	s.apart(func() change {
 		opened, err := store.Switch(id)
@@ -64,22 +70,25 @@ func (s *shell) switchTo(id string) {
 
 // entered takes what came of a switch.
 func (s *shell) entered(c change) {
-	s.switching, s.hint = false, ""
+	s.switching = false
+	s.unhint()
 	if c.err != nil {
-		s.hint = s.failure(c.err)
+		s.warn(s.failure(c.err))
 		s.follow(s.last) // what came meanwhile is not lost
 		s.restore()
 		return
 	}
 	o := c.opened
 	s.painter.Reset()
+	s.pace, s.questions = pace{}, chat.OpenQuestions{}
 	s.Chat, s.ID = o.Chat, o.ID
+	s.list.engine, s.list.args, s.list.of = nil, nil, s.list.of+1
 	s.rejected, s.unusable = "", o.Missing
 	s.chat, s.last = o.Chat.Snapshot()
 	s.heading = o.Chat.Title()
 	s.painter.Note(s.chat)
 	s.follow(s.last)
-	s.ask, s.answered, s.menu = nil, nil, nil
+	s.ask, s.answered, s.kept, s.menu = nil, nil, nil, nil
 	s.noProvider, s.pick = false, false
 	if o.NoProvider { // the list to sign in goes before the one of the models
 		s.restore() // what was written meanwhile has no provider to go to
@@ -89,7 +98,7 @@ func (s *shell) entered(c change) {
 		s.resumed(o.Missing, o.Asked)
 	}
 	if o.Warning != nil {
-		s.hint = s.failure(o.Warning)
+		s.warn(s.failure(o.Warning))
 	}
 }
 
@@ -102,7 +111,7 @@ func (s *shell) follow(from int) {
 // title names the conversation.
 func (s *shell) title(arg string) {
 	if arg == "" {
-		s.hint = s.Words.Say("shell.rename.usage")
+		s.say(s.Words.Say("shell.rename.usage"))
 		return
 	}
 	engine, done := s.Chat, s.Words.Say("shell.rename.done", "title", arg)

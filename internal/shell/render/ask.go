@@ -17,8 +17,9 @@ import (
 type AskView struct {
 	ID       string // of the question
 	Selected int    // option chosen and not sent yet, from 1; 0 for none
-	Reason   bool   // the reason of a no is being written
 	Message  bool   // a message is being written, which does not answer
+	Number   int    // place of the question among the open ones, from 1
+	Total    int    // open questions
 	Text     string // what is being written as the answer or the reason
 	Cursor   int    // byte of Text the cursor is before
 }
@@ -32,12 +33,12 @@ func Choices(w *words.Words, q chat.Ask) []string {
 	case chat.AskConfirm:
 		return []string{w.Say("shell.ask.yes"), w.Say("shell.ask.no")}
 	case chat.AskPermission:
-		no := w.Say("shell.ask.no_why")
+		no := w.Say("shell.ask.deny")
 		switch {
 		case q.Covers != chat.CoversOnce:
-			return []string{w.Say("shell.ask.yes"), forTheChat(w, q), no}
+			return []string{w.Say("shell.ask.this_time"), forTheChat(w, q), no}
 		case q.Secret != "":
-			return []string{w.Say("shell.ask.yes"), no}
+			return []string{w.Say("shell.ask.this_time"), no}
 		}
 		return []string{forTheChat(w, q), no}
 	}
@@ -66,26 +67,108 @@ func forTheChat(w *words.Words, q chat.Ask) string {
 
 // asked is the open question of the view.
 func asked(v View) *chat.Ask {
-	if v.Ask == nil {
-		return nil
-	}
-	for _, it := range v.Chat.Items {
-		if it.Kind == chat.KindQuestion && it.Open && it.ID == v.Ask.ID {
-			return it.Question
-		}
+	if i := askedAt(v); i >= 0 {
+		return v.Chat.Items[i].Question
 	}
 	return nil
+}
+
+// askedAt is the item of the open question of the view, or -1.
+func askedAt(v View) int {
+	if v.Ask == nil {
+		return -1
+	}
+	is := func(it chat.Item) bool { return it.Kind == chat.KindQuestion && it.Open && it.ID == v.Ask.ID }
+	if !v.known {
+		return slices.IndexFunc(v.Chat.Items, is)
+	}
+	for _, i := range v.open {
+		if is(v.Chat.Items[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 // writing reports whether the box holds the answer instead of the message.
 func writing(v View) bool {
 	q := asked(v)
-	return q != nil && (v.Ask.Reason || q.Kind == chat.AskInput || q.Kind == chat.AskEditor)
+	return q != nil && (q.Kind == chat.AskInput || q.Kind == chat.AskEditor)
+}
+
+// why reports whether the no of a permission is chosen, and so its row takes the
+// reason.
+func why(v View) bool {
+	q := asked(v)
+	return q != nil && q.Kind == chat.AskPermission && v.Ask.Selected == len(Choices(v.Words, *q))
+}
+
+// counted says which of the open questions is the current one, if there are more.
+func counted(v View) string {
+	if v.Ask.Total < 2 {
+		return ""
+	}
+	return v.Words.Say("shell.ask.count", "number", v.Ask.Number, "total", v.Ask.Total)
+}
+
+// askKeys are the keys of a permission, as keyRow takes them.
+func askKeys(v View) string {
+	digits := "1 2"
+	if len(Choices(v.Words, *asked(v))) > 2 {
+		digits = "1 2 3"
+	}
+	out := v.Words.Say("shell.ask.keys", "numbers", digits)
+	if why(v) {
+		out = v.Words.Say("shell.ask.keys_why")
+	}
+	if v.Ask.Total > 1 {
+		out += " · " + v.Words.Say("shell.ask.keys.next")
+	}
+	return out + " · " + v.Words.Say("shell.ask.keys.stop")
+}
+
+// reasonMark is what goes before the reason, on the row of the no.
+func reasonMark(v View) []span {
+	n := v.Ask.Selected
+	return []span{{"› ", live}, {fmt.Sprintf("%d  ", n), dim}, {v.Words.Say("shell.ask.deny"), bold}, {"   ", plain}}
+}
+
+// reasonRows are those of the no once chosen, with the reason being written in
+// them, or what may be written, and where the cursor is in them.
+func reasonRows(v View, width int, noColor bool) (out []row, at, col int) {
+	mark := reasonMark(v)
+	lead := 0
+	for _, s := range mark {
+		lead += Width(s.text)
+	}
+	if v.Ask.Text == "" {
+		hint := line{spans: append(mark, span{v.Words.Say("shell.ask.why"), dim}), hang: lead}
+		return wrap(hint, width, noColor), 0, min(lead, width-1)
+	}
+	head := wrap(line{spans: mark, cut: true}, width, noColor)[0]
+	// without room beside the mark, the reason goes under it
+	beside := width-lead >= 8
+	if !beside {
+		lead = 5
+	}
+	rows, at, col := boxRows(v.Ask.Text, v.Ask.Cursor, max(width-lead, 1), noColor)
+	for i, r := range rows {
+		if beside && i == 0 {
+			out = append(out, append(slices.Clip(head), r[1:]...))
+			continue
+		}
+		out = append(out, indented(r[1:], lead))
+	}
+	if !beside {
+		return append([]row{head}, out...), at + 1, col - 2 + lead
+	}
+	return out, at, col - 2 + lead
 }
 
 // askParts say how to answer the open question, under what it asks: the options
 // with what is to be known before choosing, which of them is chosen, -1 for
-// none, and how to do it, nil for nothing.
+// none, and how to do it, nil for nothing or for a permission, whose keys go
+// apart.
 func askParts(v View) (out []line, chosen int, how *line) {
 	chosen = -1
 	q := asked(v)
@@ -97,8 +180,6 @@ func askParts(v View) (out []line, chosen int, how *line) {
 		return nil, -1, &l
 	}
 	switch {
-	case v.Ask.Reason:
-		return told("shell.ask.reason")
 	case q.Kind == chat.AskInput:
 		return told("shell.ask.input")
 	case q.Kind == chat.AskEditor:
@@ -126,12 +207,23 @@ func askParts(v View) (out []line, chosen int, how *line) {
 			if i+1 == n {
 				lead, st, chosen = span{"› ", live}, bold, len(out)
 			}
-			out = append(out, line{spans: []span{lead, {fmt.Sprintf("%d. %s", i+1, c), st}}, hang: 5})
+			if q.Kind != chat.AskPermission {
+				out = append(out, line{spans: []span{lead, {fmt.Sprintf("%d. %s", i+1, c), st}}, hang: 5})
+				continue
+			}
+			spans := []span{lead, {fmt.Sprintf("%d  ", i+1), dim}, {c, st}}
+			if i == len(choices)-1 {
+				spans = append(spans, span{"   " + v.Words.Say("shell.ask.why"), dim})
+			}
+			out = append(out, line{spans: spans, hang: 5})
 		}
 	}
 	said := line{spans: []span{{v.Words.Say("shell.ask.how"), dim}}, cut: true}
-	if v.Ask.Message {
+	switch {
+	case v.Ask.Message:
 		said = text(v.Words.Say("shell.ask.queued"), attention)
+	case q.Kind == chat.AskPermission:
+		return out, chosen, nil
 	}
 	return out, chosen, &said
 }

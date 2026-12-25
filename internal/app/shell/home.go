@@ -1,8 +1,7 @@
 package shell
 
 import (
-	"strconv"
-
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 )
 
@@ -40,35 +39,40 @@ func (s *shell) readRecent() {
 	})
 }
 
-// marked is the number of the conversation that Enter would go on with: at the
-// start, the one whose number is all there is in the box. v is what is seen.
+// marked is the number of the conversation that Enter would go on with: the one
+// chosen with the arrows, while the start has the screen and nothing is written.
+// v is what is seen.
 func (s *shell) marked(v render.View) int {
-	if v.Menu != nil || v.Ask != nil || v.Pane != nil || !render.Start(v.Chat) {
+	if v.Text != "" || !render.AtHome(v) {
 		return 0
 	}
-	return s.numbered(v.Text)
+	return min(s.chosen, len(s.recent))
 }
 
-// numbered is the number of an offered conversation that text is, or 0.
-func (s *shell) numbered(text string) int {
-	n, err := strconv.Atoi(text)
-	if err != nil || n < 1 || n > len(s.recent) || strconv.Itoa(n) != text {
-		return 0
-	}
-	return n
-}
-
-// goOn opens the conversation that text numbers, if it is the start, and reports
-// whether it took the text.
-func (s *shell) goOn(text string) bool {
-	n := s.numbered(text)
-	if n == 0 || !render.Start(s.view().Chat) {
+// homeKey gives a key to the conversations offered at the start: with the box
+// empty, down goes into them, up and down choose one and Enter goes on with it.
+// It reports false for a key that goes on to the box, which leaves them.
+func (s *shell) homeKey(k input.Key) bool {
+	if len(s.recent) == 0 {
 		return false
 	}
-	changing := s.changing
-	s.switchTo(s.recent[n-1].id)
-	if s.changing == changing { // it is busy: the number stays to try again
-		s.box.Restore([]string{text})
+	v := s.view()
+	n := v.Marked
+	switch {
+	case k.Kind == input.Down && v.Text == "" && render.AtHome(v):
+		s.chosen = min(n+1, len(s.recent))
+	case k.Kind == input.Up && n > 0:
+		s.chosen = n - 1
+	case k.Kind == input.Enter && n > 0:
+		changing := s.changing
+		s.unhint()
+		s.switchTo(s.recent[n-1].id)
+		if s.changing != changing { // if it is busy, it stays to try again
+			s.chosen = 0
+		}
+	default:
+		s.chosen = 0
+		return false
 	}
 	return true
 }

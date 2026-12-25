@@ -78,18 +78,23 @@ func itemLines(s scene, i int) []line {
 	var out []line
 	switch it.Kind {
 	case chat.KindUser:
+		// a block of its own, with a row over and under what was said
+		air := line{spans: []span{{"▌", mine}}, lead: 1, stripe: canvas.Me, air: true}
 		for _, l := range lines(it.Text) {
-			out = append(out, line{spans: []span{{"▌ ", live}, {l, bold}}, hang: 2, lead: 2, stripe: userStripe})
+			out = append(out, line{spans: []span{{"▌  ", mine}, {l, bold}}, hang: 3, lead: 3, stripe: canvas.Me})
 		}
-		if len(out) > 0 && !it.Began.IsZero() {
-			out[0].right = []span{{it.Began.Local().Format("15:04"), dim}}
+		if len(out) > 0 {
+			if !it.Began.IsZero() {
+				out[0].right = []span{{it.Began.Local().Format("15:04"), dim}, {"  ", plain}}
+			}
+			out = append(append([]line{air}, out...), air)
 		}
 	case chat.KindText:
 		if s := strings.Trim(Clean(it.Text), "\n"); s != "" {
 			out = markdown(s)
 		}
 	case chat.KindThinking: // only while it goes on
-		if l := lines(it.Text); !final(c, i) && len(l) > 0 {
+		if l := lastLines(it.Text); !final(c, i) && len(l) > 0 {
 			out = []line{{spans: []span{{w.Say("shell.thinking", "text", l[len(l)-1]), dim}}, cut: true}}
 		}
 	case chat.KindTool:
@@ -124,12 +129,6 @@ func itemLines(s scene, i int) []line {
 	return append([]line{{}}, out...)
 }
 
-// What is behind the message of the person and behind what runs.
-var (
-	userStripe = canvas.RGB(0x2c230a)
-	liveStripe = canvas.RGB(0x241d09)
-)
-
 // looked reports whether item i is a step that only looked at something and
 // ended well: those in a row go with no room between them.
 func looked(c chat.Chat, i int) bool {
@@ -148,6 +147,16 @@ func follows(c chat.Chat, i, from int) bool {
 		}
 	}
 	return false
+}
+
+// lastLines are the lines of the end of a text, of which only the last one is
+// needed: the rest of a long one is not gone through.
+func lastLines(s string) []string {
+	end := strings.TrimRight(s, "\r\n")
+	if l := lines(end[strings.LastIndexAny(end, "\r\n")+1:]); len(l) > 0 {
+		return l
+	}
+	return lines(s)
 }
 
 // lines are those of a text of someone else, without the empty ones at the ends.

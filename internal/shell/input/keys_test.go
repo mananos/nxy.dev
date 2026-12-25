@@ -132,3 +132,39 @@ func TestKeys(t *testing.T) {
 		t.Fatalf("closed paste: got %+v", got)
 	}
 }
+
+// The keys with a modifier, as a terminal that was asked for them sends them:
+// CSI code;modifier u, or CSI 27;modifier;code ~ of xterm.
+func TestShiftEnter(t *testing.T) {
+	cases := []struct {
+		name, in string
+		want     []Key
+	}{
+		{"shift+enter", "\x1b[13;2u\x1b[27;2;13~", k(NewLine, NewLine)},
+		{"alt and ctrl+enter", "\x1b[13;3u\x1b[13;5u\x1b[27;5;13~", k(NewLine, NewLine, NewLine)},
+		{"enter alone sends", "\r\x1b[13u\x1b[13;129u", k(Enter, Enter, Enter)},
+		{"keypad enter", "\x1b[57414u\x1b[57414;2u", k(Enter, NewLine)},
+		{"escape", "\x1b[27u\x1b[27;1:1u", k(Esc, Esc)},
+		{"ctrl letters", "\x1b[99;5u\x1b[27;5;99~\x1b[100;5u\x1b[117;5u\x1b[106;5u", k(CtrlC, CtrlC, CtrlD, KillToStart, NewLine)},
+		{"ctrl with caps and num lock", "\x1b[99;197u", k(CtrlC)},
+		{"ctrl+shift letter", "\x1b[27;6;67~\x1b[122;6u", k(CtrlC, Undo)},
+		{"ctrl+_", "\x1b[95;5u\x1b[45;6u\x1b[27;6;95~", k(Undo, Undo, Undo)},
+		{"backspace", "\x1b[127;2u\x1b[127;5u\x1b[127;3u\x1b[27;5;8~", k(Backspace, WordBackspace, WordBackspace, WordBackspace)},
+		{"tab", "\x1b[9u\x1b[9;2u\x1b[27;2;9~", k(Tab)},
+		{"alt letters", "\x1b[98;3u\x1b[102;3u\x1b[100;3u\x1b[27;3;98~", k(WordLeft, WordRight, WordDelete, WordLeft)},
+		{"shift alone writes", "\x1b[27;2;65~\x1b[97;2u\x1b[32;2u\x1b[27;2;63~", r("AA ?")},
+		{"other modifiers do nothing", "\x1b[99;9u\x1b[97;7u\x1b[57441;2u\x1b[u", nil},
+		{"a paste does not change", "\x1b[200~a\rb\x1b[201~\r", append(paste("a\nb"), k(Enter)...)},
+	}
+	for _, c := range cases {
+		in := []byte(c.in)
+		if got := decode(in); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+		for i := 1; i < len(in); i++ {
+			if got := decode(in[:i], in[i:]); !slices.Equal(got, c.want) {
+				t.Errorf("%s cut at %d: got %+v, want %+v", c.name, i, got, c.want)
+			}
+		}
+	}
+}

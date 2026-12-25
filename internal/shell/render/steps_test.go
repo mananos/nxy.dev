@@ -33,14 +33,16 @@ func TestSteps(t *testing.T) {
 	draw := func(w *words.Words, c chat.Chat, now time.Time) string {
 		s := newScreen(t, width, 100)
 		s.write((&Painter{Words: w}).Paint(View{Words: w, Chat: c, Width: width, Height: 100, Now: now}))
-		out, _, _ := strings.Cut(s.text(), "\n\n nxy")
+		out, _, _ := strings.Cut(s.text(), "\n\n╭─ nxy")
 		return unmargined(strings.Trim(out, "\n"))
 	}
 	// sides is a row with right at its end.
 	sides := func(left, right string) string {
-		room := width - 2 // without the margin, which a row with its bar does not have
+		// the column has the margin of the screen, and then that of the
+		// conversation, which a row with its bar does not have
+		room := width - 6
 		if strings.HasPrefix(left, "▌") {
-			room = width
+			room = width - 4
 		}
 		return left + strings.Repeat(" ", room-Width(left)-Width(right)) + right
 	}
@@ -230,12 +232,12 @@ func TestSteps(t *testing.T) {
 		c.ApplyAt(chat.Event{Type: chat.Text, ID: "1.0", Text: "bueno"}, after(time.Second))
 		c.ApplyAt(chat.Event{Type: chat.TurnEnded, Result: chat.Done}, after(12*time.Second))
 		exactly(t, draw(es, c, time.Time{}),
-			sides("▌ hola", "10:42"), "▌ chau", "", "bueno", "", "12 s "+strings.Repeat("─", width-7))
+			"▌", "▌  hola"+strings.Repeat(" ", width-18)+"10:42", "▌  chau", "▌", "", "bueno", "", "12 s "+strings.Repeat("─", width-11))
 		// without times, neither is made up
 		c = chat.Chat{}
 		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.User, Text: "hola"},
 			chat.Event{Type: chat.TurnEnded, Result: chat.Done})
-		exactly(t, draw(es, c, time.Time{}), "▌ hola")
+		exactly(t, draw(es, c, time.Time{}), "▌", "▌  hola", "▌")
 	})
 
 	t.Run("saved chats read the same", func(t *testing.T) {

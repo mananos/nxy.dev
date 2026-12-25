@@ -103,14 +103,14 @@ func (s *Session) SetEffort(level string) error {
 	return err
 }
 
-// Commands names the commands Pi takes in a message: those of extensions,
+// Commands lists the commands Pi takes in a message: those of extensions,
 // prompts and skills, without the ones of nxy.
-func (s *Session) Commands() ([]string, error) {
+func (s *Session) Commands() ([]chat.CommandInfo, error) {
 	r, err := s.call(command{Type: "get_commands"})
-	var out []string
+	var out []chat.CommandInfo
 	for _, c := range r.Data.Commands {
 		if c.Name != permissionsCommand && c.Name != providersCommand {
-			out = append(out, c.Name)
+			out = append(out, chat.CommandInfo{Name: c.Name, About: c.Description})
 		}
 	}
 	return out, err

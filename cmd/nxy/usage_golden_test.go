@@ -20,6 +20,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
 	"github.com/mananos/nxy.dev/v2/internal/jscompat"
+	"github.com/mananos/nxy.dev/v2/internal/programtest"
 	"github.com/mananos/nxy.dev/v2/internal/sessionlog"
 )
 
@@ -139,6 +140,7 @@ func TestMain(m *testing.M) {
 	if stubDir != "" {
 		os.RemoveAll(stubDir)
 	}
+	programtest.Clean()
 	os.Exit(code)
 }
 

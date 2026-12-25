@@ -22,14 +22,22 @@ var wayKeys = map[chat.LoginWay]string{
 func (s *shell) login(arg string) {
 	switch {
 	case s.Login == nil:
-		s.hint = s.Words.Say("shell.login.none")
+		s.say(s.Words.Say("shell.login.none"))
 		return
 	case s.busy():
-		s.hint = s.Words.Say("shell.login.busy")
+		s.say(s.Words.Say("shell.login.busy"))
 		return
 	}
+	s.open(render.MenuLogin, s.Words.Say("shell.menu.login"), arg, s.loginOptions(), func(p *picker) string {
+		p.filter = arg
+		return ""
+	})
+}
+
+// loginOptions reads the options of login.
+func (s *shell) loginOptions() func() ([]option, error) {
 	said, engine, reload := s.Words, s.Chat, s.reload()
-	s.open(render.MenuLogin, said.Say("shell.menu.login"), arg, func() ([]option, error) {
+	return func() ([]option, error) {
 		if err := reload(); err != nil {
 			return nil, err
 		}
@@ -65,10 +73,7 @@ func (s *shell) login(arg string) {
 			})
 		}
 		return out, err
-	}, func(p *picker) string {
-		p.filter = arg
-		return ""
-	})
+	}
 }
 
 // offerLogin opens the list to sign in, because there is no provider ready.
@@ -76,7 +81,7 @@ func (s *shell) login(arg string) {
 // provider of asked, the model asked for, or without one on that of the chat.
 func (s *shell) offerLogin(pick bool, asked string) {
 	s.noProvider, s.pick = true, pick
-	s.hint = s.Words.Say("shell.login.offer")
+	s.underWay(s.Words.Say("shell.login.offer"))
 	s.login("")
 	if s.menu != nil {
 		// read when it is used: the model of the chat may arrive later
@@ -114,11 +119,12 @@ func (s *shell) busy() bool {
 // enter lends the terminal to the program of p, and then sees how it went.
 func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 	if s.busy() { // something may have started since it was asked for
-		s.hint = s.Words.Say("shell.login.busy")
+		s.say(s.Words.Say("shell.login.busy"))
 		return
 	}
 	name := cmp.Or(p.Name, p.ID)
-	s.hint, s.menu = "", nil
+	s.unhint()
+	s.menu = nil
 	// the program has the normal screen of the terminal
 	notice := s.before + s.Words.Say("shell.login.lending", "provider", name) + "\r\n"
 	var (
@@ -164,14 +170,14 @@ func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 }
 
 func (s *shell) loginFailed(id, name string, why any) {
-	s.hint = s.Words.Say("shell.login.failed", "provider", name, "why", why, "id", id)
+	s.warn(s.Words.Say("shell.login.failed", "provider", name, "why", why, "id", id))
 }
 
 // check has the engine read the provider again, and says how signing in went.
 // Messages wait for it, so that they go with what there is now.
 func (s *shell) check(id, name string, ended Entered) {
 	engine := s.Chat
-	s.hint = s.Words.Say("shell.login.checking")
+	s.underWay(s.Words.Say("shell.login.checking"))
 	s.changing++
 	s.apart(func() change {
 		providers, err := engine.Providers(id)
@@ -185,15 +191,15 @@ func (s *shell) check(id, name string, ended Entered) {
 			switch {
 			// a Ctrl+C after the credential was saved does not undo the login
 			case ended.Interrupted && (ended.Code != 0 || err == nil && !ready):
-				s.hint = s.Words.Say("shell.login.cancelled", "provider", name, "id", id)
+				s.say(s.Words.Say("shell.login.cancelled", "provider", name, "id", id))
 			case ended.Code != 0: // a Ctrl+C read in raw mode ends like a failure
-				s.hint = s.Words.Say("shell.login.incomplete", "provider", name, "code", ended.Code, "id", id)
+				s.warn(s.Words.Say("shell.login.incomplete", "provider", name, "code", ended.Code, "id", id))
 			case err != nil: // the program ended well: the credential may be saved
-				s.hint = s.Words.Say("shell.login.unchecked", "provider", name, "why", err)
+				s.warn(s.Words.Say("shell.login.unchecked", "provider", name, "why", err))
 			case !ready:
-				s.hint = s.Words.Say("shell.login.still_out", "provider", name, "id", id)
+				s.warn(s.Words.Say("shell.login.still_out", "provider", name, "id", id))
 			default:
-				s.hint = s.Words.Say("shell.login.done", "provider", name)
+				s.say(s.Words.Say("shell.login.done", "provider", name))
 				s.signedIn(id, models, unlisted)
 			}
 		}}

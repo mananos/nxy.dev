@@ -58,8 +58,8 @@ type Chat interface {
 	Efforts() ([]string, error)
 	// SetEffort changes the thinking level.
 	SetEffort(level string) error
-	// Commands names the commands the engine takes in a message, without the /.
-	Commands() ([]string, error)
+	// Commands lists the commands the engine takes in a message, without the /.
+	Commands() ([]chat.CommandInfo, error)
 	// Rename gives the conversation a title.
 	Rename(title string) error
 	// Title is the one given by hand, or else the first message; empty if there
@@ -94,6 +94,9 @@ type SupplyItem struct {
 type Sessions interface {
 	// List gives them, the last active first.
 	List() ([]session.Entry, error)
+	// Sent gives the last n different messages of the person in them, the oldest
+	// first. It may take long.
+	Sent(n int) ([]string, error)
 	// Switch goes on with a saved one and closes the one going on. If it cannot,
 	// that one stays as it was. It may take long.
 	Switch(id string) (Opened, error)
