@@ -23,20 +23,44 @@ const (
 	live      // what is running
 	good      // what was searched for
 	mine      // the bar of what the person said
+	// the parts of a block of code, and the name of its language
+	codeText
+	codeKeyword
+	codeName
+	codeString
+	codeNumber
+	codeComment
+	codeAdded
+	codeRemoved
+	codeLang
+	// headings of the first and second level, and the text of a link
+	headingTop
+	headingSecond
+	linkText
+	tableHead // the header of a table
+	styleCount
 )
 
 // themes are how each style looks, with and without color: with the numbered
 // colors, which follow the theme of the terminal.
 var (
-	colored = [...]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
+	colored = [styleCount]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
 		code: {Fg: canvas.Gold}, attention: {Fg: canvas.Index(3)},
 		live: {Bold: true, Fg: canvas.Yellow}, good: {Fg: canvas.Good},
-		mine: {Fg: canvas.Gold}}
-	colorless = [...]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
-		code: {}, attention: {Bold: true}, live: {Bold: true}, good: {}, mine: {Bold: true}}
+		mine: {Fg: canvas.Gold}, codeText: {Fg: canvas.Text}, codeKeyword: {Fg: canvas.Keyword},
+		codeName: {Fg: canvas.Name}, codeString: {Fg: canvas.Literal}, codeNumber: {Fg: canvas.Number},
+		codeComment: {Fg: canvas.Faint}, codeAdded: {Fg: canvas.Good}, codeRemoved: {Fg: canvas.Bad},
+		codeLang: {Fg: canvas.Faint}, headingTop: {Bold: true, Fg: canvas.Gold},
+		headingSecond: {Bold: true, Fg: canvas.Gold}, linkText: {Fg: canvas.Name},
+		tableHead: {Fg: canvas.Secondary}}
+	// the parts of code are left as the terminal writes
+	colorless = [styleCount]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
+		code: {}, attention: {Bold: true}, live: {Bold: true}, good: {}, mine: {Bold: true}, codeLang: {Dim: true},
+		headingTop: {Bold: true}, headingSecond: {Bold: true, Reverse: true},
+		tableHead: {Bold: true}}
 )
 
-func theme(noColor bool) *[9]canvas.Style {
+func theme(noColor bool) *[styleCount]canvas.Style {
 	if noColor {
 		return &colorless
 	}
@@ -62,10 +86,22 @@ type line struct {
 	// stripe is the color behind the rows, up to their end; the zero one is none
 	stripe canvas.Color
 	// air is a row that only gives room or draws a line: it is not text
-	air  bool
-	tail int // cells at the end of a card that are not text
-	// card draws the line by itself, in one row, in place of all the rest
-	card func(width int, noColor bool) row
+	air bool
+	// aside is not copied either, but stays in the terminal
+	aside bool
+	inset int // cells at the start with nothing behind: the margin
+	tail  int // cells at the end of a card that are not text
+	// said is the text of a card, by which it is found
+	said string
+	// card draws the line by itself, in the rows it takes, in place of all the
+	// rest
+	card func(width int, noColor bool) []row
+	// retry is the advice to try a failed turn again with a key: it is drawn only
+	// while the key does
+	retry bool
+	// table takes the rows its width asks for, in place of the spans after the
+	// indent
+	table *table
 }
 
 func text(s string, st style) line { return line{spans: []span{{s, st}}} }
@@ -98,9 +134,12 @@ type piece struct {
 
 // pieces are the rows of wrap, told apart from what goes around the text.
 func pieces(l line, width int, noColor bool) []piece {
-	rows, gaps := wrapGaps(l, width, noColor)
+	// the rows are told apart without what is behind, which fills them up
+	bare := l
+	bare.stripe = 0
+	rows, gaps := wrapGaps(bare, width, noColor)
 	n := math.MaxInt // cells of the text, without what follows it
-	if l.card == nil {
+	if l.card == nil && l.table == nil {
 		n = 0
 		for _, sp := range l.spans {
 			n += len(canvas.Cells(sp.text, canvas.Style{}))
@@ -123,16 +162,33 @@ func pieces(l line, width int, noColor bool) []piece {
 		at += len(gap)
 		from := min(max(indent, l.lead-at+indent), len(r))
 		to := len(r)
-		if l.card != nil {
+		if l.card != nil { // every row of it has what goes around its text
+			from = min(l.lead, len(r))
 			to = max(to-l.tail, from)
 		}
 		if n != math.MaxInt {
 			to = max(min(to, n-at+indent), from)
 		}
-		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0, air: l.air}
+		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0 && l.table == nil, air: l.air || l.aside}
 		at += len(r) - indent
 	}
+	if l.stripe != 0 && !noColor {
+		for i, r := range backed(rows, l, max(width, 2)) {
+			out[i].cells = r
+		}
+	}
 	return out
+}
+
+// backed puts behind the rows of a line its stripe, from its inset on.
+func backed(rows []row, l line, width int) []row {
+	rows = striped(rows, l.stripe, width)
+	for _, r := range rows {
+		for i := range min(l.inset, len(r)) {
+			r[i].Style.Bg = 0
+		}
+	}
+	return rows
 }
 
 // wrap cuts a logical line in rows of at most width cells, between words when it
@@ -159,26 +215,40 @@ func striped(rows []row, behind canvas.Color, width int) []row {
 	return rows
 }
 
+// cellsOf are the cells of spans with the styles of a theme.
+func cellsOf(spans []span, styles *[styleCount]canvas.Style) (out []canvas.Cell) {
+	for _, sp := range spans {
+		out = append(out, canvas.Cells(sp.text, styles[sp.style])...)
+	}
+	return out
+}
+
 // wrapGaps is wrap, with what canvas.WrapGaps leaves out.
 func wrapGaps(l line, width int, noColor bool) ([]row, []string) {
 	width = max(width, 2)
 	if l.stripe != 0 && !noColor {
-		from := l.stripe
-		l.stripe = 0
-		rows, gaps := wrapGaps(l, width, noColor)
-		return striped(rows, from, width), gaps
+		bare := l
+		bare.stripe = 0
+		rows, gaps := wrapGaps(bare, width, noColor)
+		return backed(rows, l, width), gaps
 	}
 	if l.card != nil {
-		return []row{l.card(width, noColor)}, nil
+		return l.card(width, noColor), nil
 	}
 	styles := theme(noColor)
-	cellsOf := func(spans []span) (out []canvas.Cell) {
-		for _, sp := range spans {
-			out = append(out, canvas.Cells(sp.text, styles[sp.style])...)
+	if l.table != nil {
+		indent := l.hang
+		if indent > width/2 {
+			indent = 0
 		}
-		return out
+		rows := l.table.draw(width-indent, noColor)
+		margin := canvas.Cells(strings.Repeat(" ", indent), canvas.Style{})
+		for i, r := range rows {
+			rows[i] = append(slices.Clone(margin), r...)
+		}
+		return rows, nil
 	}
-	cells := cellsOf(l.spans)
+	cells := cellsOf(l.spans, styles)
 	if l.fill {
 		n := max(width-row(cells).width(), 0)
 		rule := canvas.Cells(strings.Repeat("─", n), styles[dim])
@@ -190,7 +260,7 @@ func wrapGaps(l line, width int, noColor bool) ([]row, []string) {
 		cells = append(cells, rule...)
 	}
 	if len(l.right) > 0 {
-		end := cellsOf(l.right)
+		end := cellsOf(l.right, styles)
 		if gap := width - row(cells).width() - row(end).width(); gap >= 2 {
 			cells = append(cells, canvas.Cells(strings.Repeat(" ", gap), canvas.Style{})...)
 			return []row{append(cells, end...)}, nil

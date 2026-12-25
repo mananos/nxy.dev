@@ -159,6 +159,27 @@ func TestPanel(t *testing.T) {
 	// nothing of someone else gives the terminal an order
 	s, _ = drawn(t, View{Chat: chat.Chat{Items: underway, Model: "a\x1b[2J/b\x1b]0;x\a", Effort: "\x1b[31m"}, Title: "\x1b[2Jt\nu"})
 	mustContain(t, s.text(), "├─ t u")
+
+	// with what the engine says, how much is left until it sums up
+	limited := func(used int) chat.Chat {
+		c := talked(used)
+		c.Context.Limit = ptr(183616)
+		return c
+	}
+	for said, v := range map[string]View{
+		"faltan 148k para resumir": {Chat: limited(36000), Title: "t"},
+		"148k left until summary":  {Words: words.New("en"), Chat: limited(36000), Title: "t"},
+		"faltan 0 para resumir":    {Chat: limited(190000), Title: "t"},
+		// under 100k with a decimal, as each language writes it
+		"faltan 83,6k para resumir": {Chat: limited(100000), Title: "t"},
+		"83.6k left until summary":  {Words: words.New("en"), Chat: limited(100000), Title: "t"},
+	} {
+		s, _ = drawn(t, v)
+		mustContain(t, s.text(), said)
+		if strings.Contains(s.text(), "de contexto") || strings.Contains(s.text(), "context left") {
+			t.Errorf("both are said:\n%s", s.text())
+		}
+	}
 }
 
 func TestHeader(t *testing.T) {
@@ -202,6 +223,38 @@ func TestHeader(t *testing.T) {
 
 	s, _ = drawn(t, View{Words: words.New("en"), Project: "shop", Branch: "a\x1b[2Jb", Chat: chat.Chat{Items: underway}})
 	mustContain(t, s.Row(1), "shop", "ab")
+
+	// without the panel: the percentage, the spend and what is left, as far as
+	// they fit and in that order; the spend takes no row of its own
+	limited := talked(36000)
+	limited.Context.Limit = ptr(183616)
+	for _, c := range []struct {
+		chat  chat.Chat
+		width int
+		said  []string
+		not   []string
+	}{
+		{limited, 80, []string{"grande  medium   18%   gasto $0.50   faltan 148k para resumir"}, []string{"de contexto"}},
+		{talked(36000), 80, []string{"18%   gasto $0.50   quedan 164k de contexto"}, []string{"resumir"}},
+		{limited, 60, []string{"18%   gasto $0.50"}, []string{"resumir"}},
+		{limited, 38, []string{"grande  medium   18%"}, []string{"gasto", "resumir"}},
+	} {
+		s, _ = drawn(t, View{Project: "tienda", Chat: c.chat, Width: c.width, Height: 24})
+		mustContain(t, s.Row(1), append([]string{"tienda"}, c.said...)...)
+		for _, not := range c.not {
+			if strings.Contains(s.text(), not) {
+				t.Errorf("%d: %q is there:\n%s", c.width, not, s.text())
+			}
+		}
+		if n := strings.Count(s.text(), "gasto"); n > 1 {
+			t.Errorf("%d: the spend %d times:\n%s", c.width, n, s.text())
+		}
+	}
+	// a header with no place for who answers leaves the spend under the box
+	s, _ = drawn(t, View{Project: "tienda", NoAsk: true, Trial: "3.1.0-beta.1", Chat: limited, Width: 36, Height: 24})
+	if got := s.text(); strings.Contains(got, "grande") || strings.Count(got, "gasto $0.50") != 1 {
+		t.Errorf("the spend is lost:\n%s", got)
+	}
 }
 
 func TestLeash(t *testing.T) {

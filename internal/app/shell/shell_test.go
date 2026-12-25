@@ -35,8 +35,11 @@ type screen struct {
 	log        strings.Builder // what was seen on it, all along
 	seen       int
 	shown      *screentest.Screen
-	cols, rows int   // 100 by 30 if not set
-	broken     error // of every Write from now on
+	cols, rows int      // 100 by 30 if not set
+	broken     error    // of every Write from now on
+	titles     []string // given to Title
+	chimes     int      // calls of Chime
+	order      []string // the titles and the lends, as they came
 }
 
 func (s *screen) Input() <-chan []byte { return s.input }
@@ -56,6 +59,9 @@ func (s *screen) Size() (int, int, error) {
 }
 
 func (s *screen) Lend(run func()) error {
+	s.mu.Lock()
+	s.order = append(s.order, "lend")
+	s.mu.Unlock()
 	run()
 	return nil
 }
@@ -134,7 +140,8 @@ func (s *screen) visible() string {
 // engine is a conversation whose answers the test decides.
 type engine struct {
 	records chan session.Record
-	sent    chan string   // every message given to Send
+	sent    chan string // every message given to Send
+	offered []chat.CommandInfo
 	results chan error    // what each Send returns, once the test says so
 	stops   chan struct{} // one per Stop call
 	stopped chan chat.Pending
@@ -150,6 +157,8 @@ func (e *engine) Send(text string) error {
 	return <-e.results
 }
 
+func (e *engine) SendLater(text string) error { return e.Send(later + text) }
+
 func (e *engine) Stop() chat.Pending {
 	e.stops <- struct{}{}
 	return <-e.stopped
@@ -159,7 +168,7 @@ func (e *engine) Models() ([]chat.ModelInfo, error)     { return nil, nil }
 func (e *engine) SetModel(string, string) error         { return nil }
 func (e *engine) Efforts() ([]string, error)            { return nil, nil }
 func (e *engine) SetEffort(string) error                { return nil }
-func (e *engine) Commands() ([]chat.CommandInfo, error) { return nil, nil }
+func (e *engine) Commands() ([]chat.CommandInfo, error) { return e.offered, nil }
 func (e *engine) Rename(string) error                   { return nil }
 func (e *engine) Title() string                         { return "" }
 func (e *engine) Restart() error                        { return nil }
@@ -324,14 +333,14 @@ func TestShell(t *testing.T) {
 		w.type_("uno\r")
 		w.gets("uno")
 		w.type_("dos\r")
-		w.expect("en cola: dos")
+		w.expect("va ahora: dos")
 		w.nothingSent()
 		w.accept(nil)
 		w.gets("dos")
 		w.accept(nil)
 		w.happen(chat.Event{Type: chat.TurnStarted},
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: []string{"tres"}}})
-		w.expect("en cola: tres")
+		w.expect("va ahora: tres")
 	})
 
 	t.Run("esc stops and gives the queue back to the box", func(t *testing.T) {
@@ -341,7 +350,7 @@ func TestShell(t *testing.T) {
 		w.type_("enviando\r")
 		w.gets("enviando")
 		w.type_("esperando\r")
-		w.expect("en cola: esperando")
+		w.expect("va ahora: esperando")
 		w.type_("\x1b")
 		w.asked()
 		w.accept(errors.New("se frenó antes"))

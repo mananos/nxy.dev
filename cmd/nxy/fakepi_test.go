@@ -284,8 +284,11 @@ func copyExecutable(t *testing.T, from, to string) {
 func installedPiSession() string { return os.Getenv("NXY_PI") + ".jsonl" }
 
 // fakeShellPi speaks the RPC of Pi. "largo" starts a turn that goes on until it
-// is stopped, "colgado" stops reading, "pregunta" asks to choose a color,
-// "limite" is rejected by a usage limit, and any other message is echoed.
+// is stopped or "termina" comes into it, "colgado" stops reading, "pregunta" asks
+// to choose a color, "limite" is rejected by a usage limit, "falla" is a turn
+// that fails the first time, "lee" answers with what it thought, a command of a
+// long output and a block of code, compact sums up, and any other message is
+// echoed.
 func fakeShellPi() {
 	// two live at once while the shell changes of conversation
 	lock, err := platform.TryLock(os.Getenv(fakePiLockVar))
@@ -311,8 +314,9 @@ func fakeShellPi() {
 	respond := func(id string, data any) {
 		say(map[string]any{"type": "response", "id": id, "success": true, "data": data})
 	}
-	queue := func(steering []string) {
-		say(map[string]any{"type": "queue_update", "steering": steering, "followUp": []string{}})
+	queued, later := []string{}, []string{} // of the turn that goes on and for after it
+	queue := func() {
+		say(map[string]any{"type": "queue_update", "steering": queued, "followUp": later})
 	}
 	user := func(text string) {
 		say(map[string]any{"type": "message_start", "message": map[string]any{"role": "user", "content": text}})
@@ -344,16 +348,32 @@ func fakeShellPi() {
 	}
 	added := false // the model of "nuevo"
 	level := "off"
-	queued := []string{}
 	running := false
-	asked := 0
+	asked, failed := 0, false
+	// deliver gives what was queued, one at a time, the follow-ups at the end
+	deliver := func() {
+		running = false
+		for _, list := range []*[]string{&queued, &later} {
+			for len(*list) > 0 {
+				text := (*list)[0]
+				*list = (*list)[1:]
+				queue()
+				user(text)
+				answer("eco:" + text)
+			}
+		}
+		say(map[string]any{"type": "agent_settled", "aborted": false})
+	}
+	update := func(kind string, index int, delta string) {
+		say(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": kind, "contentIndex": index, "delta": delta}})
+	}
 	if os.Getenv(fakeMissingVar) != "" { // as the extension says it
 		say(map[string]any{"type": "extension_ui_request", "id": "p1", "method": "setStatus",
 			"statusKey": "nxy:faltan", "statusText": `["rg","fd"]`})
 	}
 	in := json.NewDecoder(os.Stdin)
 	for {
-		var c struct{ ID, Type, Message, Value, ModelID, Level string }
+		var c struct{ ID, Type, Message, Value, ModelID, Level, StreamingBehavior string }
 		if in.Decode(&c) != nil {
 			return
 		}
@@ -376,16 +396,7 @@ func fakeShellPi() {
 			say(map[string]any{"type": "tool_execution_end", "toolCallId": "t", "toolName": "bash",
 				"result": map[string]any{"content": "salida"}, "isError": !verdict.Allow})
 			answer(fmt.Sprintf("fin%d:%s", asked, said))
-			// what was queued meanwhile is delivered now, one at a time
-			running = false
-			for len(queued) > 0 {
-				text := queued[0]
-				queued = queued[1:]
-				queue(queued)
-				user(text)
-				answer("eco:" + text)
-			}
-			say(map[string]any{"type": "agent_settled", "aborted": false})
+			deliver() // what was queued meanwhile
 		case "get_commands":
 			respond(c.ID, map[string]any{"commands": []any{map[string]string{"name": "nxy-permissions", "source": "extension"}}})
 		case "get_state":
@@ -411,10 +422,14 @@ func fakeShellPi() {
 			}
 			respond(c.ID, nil)
 		case "clear_queue":
-			left := queued
-			queued = []string{}
-			queue(queued)
-			respond(c.ID, map[string]any{"steering": left, "followUp": []string{}})
+			left, after := queued, later
+			queued, later = []string{}, []string{}
+			queue()
+			respond(c.ID, map[string]any{"steering": left, "followUp": after})
+		case "compact":
+			say(map[string]any{"type": "compaction_start", "reason": "manual"})
+			say(map[string]any{"type": "compaction_end", "reason": "manual", "aborted": false, "result": map[string]any{"summary": "resumen de lo hablado"}})
+			respond(c.ID, map[string]any{"summary": "resumen de lo hablado"})
 		case "abort":
 			running = false
 			say(map[string]any{"type": "agent_settled", "aborted": true})
@@ -444,8 +459,15 @@ func fakeShellPi() {
 			switch {
 			case running:
 				respond(c.ID, map[string]any{"disposition": "queued"})
-				queued = append(queued, c.Message)
-				queue(queued)
+				if c.StreamingBehavior == "followUp" {
+					later = append(later, c.Message)
+				} else {
+					queued = append(queued, c.Message)
+				}
+				queue()
+				if c.Message == "termina" {
+					deliver()
+				}
 			// an expired session, until signed in again
 			case c.Message == "expirada" && !fakeSaved("key-falso"):
 				say(map[string]any{"type": "response", "id": c.ID, "success": false, "error": "401 OAuth token has expired"})
@@ -480,6 +502,29 @@ func fakeShellPi() {
 				if c.Message == "largo" {
 					answer("trabajando")
 					running = true
+					continue
+				}
+				if c.Message == "falla" && !failed {
+					failed = true
+					say(map[string]any{"type": "message_start", "message": map[string]any{"role": "assistant", "content": []any{}, "stopReason": "pending"}})
+					say(map[string]any{"type": "message_end", "message": map[string]any{"role": "assistant", "content": []any{},
+						"stopReason": "error", "errorMessage": "fallo falso"}})
+					say(map[string]any{"type": "agent_settled", "aborted": false})
+					continue
+				}
+				if c.Message == "lee" {
+					say(map[string]any{"type": "message_start", "message": map[string]any{"role": "assistant", "content": []any{}, "stopReason": "pending"}})
+					update("thinking_delta", 0, "razono en secreto")
+					say(map[string]any{"type": "tool_execution_start", "toolCallId": "filas", "toolName": "bash",
+						"args": map[string]string{"command": "cuenta"}})
+					var rows []string
+					for i := range 10 {
+						rows = append(rows, fmt.Sprintf("fila%02d", i+1))
+					}
+					say(map[string]any{"type": "tool_execution_end", "toolCallId": "filas", "toolName": "bash",
+						"result": map[string]any{"content": strings.Join(rows, "\n")}, "isError": false})
+					answer("```go\nfunc codigo() {}\n```")
+					say(map[string]any{"type": "agent_settled", "aborted": false})
 					continue
 				}
 				answer("eco:" + strings.ReplaceAll(c.Message, "\n", "|"))

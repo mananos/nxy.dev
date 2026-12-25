@@ -161,11 +161,17 @@ func (l *Live) err() error {
 
 // Send gives the engine a message. It fails once the conversation could not be
 // saved.
-func (l *Live) Send(text string) error {
+func (l *Live) Send(text string) error { return l.give(l.engine.Send, text) }
+
+// SendLater is Send for a message that waits for the running turn to end.
+func (l *Live) SendLater(text string) error { return l.give(l.engine.SendLater, text) }
+
+// give is a send, with the conversation saved before and after it.
+func (l *Live) give(send func(string) error, text string) error {
 	if err := l.err(); err != nil {
 		return err
 	}
-	err := l.engine.Send(text)
+	err := send(text)
 	if failed := l.err(); failed != nil {
 		return failed
 	}
@@ -240,6 +246,14 @@ func (l *Live) Restart() error {
 		return err
 	}
 	return l.engine.Restart()
+}
+
+// Compact sums up the conversation.
+func (l *Live) Compact(notes string) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.Compact(notes)
 }
 
 // Title is the one given by hand, or else the first message; empty if there is

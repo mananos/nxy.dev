@@ -113,7 +113,7 @@ func (s *shell) ways(p chat.Provider) {
 // leave unattended.
 func (s *shell) busy() bool {
 	return s.chat.Turn.Running || s.chat.Compacting || s.sending != nil || len(s.waiting) > 0 ||
-		s.stopping || s.changing > 0 || s.ask != nil
+		s.stopping || s.summing != nil || s.changing > 0 || s.ask != nil
 }
 
 // enter lends the terminal to the program of p, and then sees how it went.
@@ -144,6 +144,7 @@ func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 	}
 	// what was half read before lending does not go on after it
 	s.keys, s.leaving = input.Decoder{}, nil
+	s.alerts.title = "" // lending gave the title of before back: it is written again
 	if ran {
 		// the program may have left the cursor in the middle of a line
 		s.before = "\r\n"

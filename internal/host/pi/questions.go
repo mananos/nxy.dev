@@ -81,6 +81,8 @@ func (s *Session) extensionUI(line []byte) {
 		s.missingPrograms(r.StatusText)
 	case r.Method == "setStatus" && r.StatusKey == providersStatus:
 		s.listed = r.StatusText // goes with the response of the command
+	case r.Method == "setStatus" && r.StatusKey == compactionStatus:
+		s.summing(r.StatusText)
 	case kind == chat.AskInput && r.Title == permissionsTitle:
 		s.permission(r)
 	case kind == chat.AskInput && r.Title == searchTitle:

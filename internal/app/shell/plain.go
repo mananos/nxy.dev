@@ -196,12 +196,31 @@ func (p *plainRun) tell(text string) {
 	fmt.Fprintf(p.Errors, "nxy shell: %s\n", render.Clean(text))
 }
 
+// plainTodos say what to do about a failure where there is no shell: no key and
+// no command of it can be used.
+var plainTodos = map[chat.Trouble]string{
+	chat.TroubleLimit:   "shell.plain.todo.limit",
+	chat.TroubleLogin:   "shell.plain.todo.login",
+	chat.TroubleServer:  "shell.plain.todo.server",
+	chat.TroubleCut:     "shell.plain.todo.cut",
+	chat.TroubleTooLong: "shell.plain.todo.too_long",
+}
+
 // failure is a text of something that went wrong, with its kind if it has one.
 func (p *plainRun) failure(t chat.Trouble, why string) string {
 	if t == "" {
 		return why
 	}
-	return render.Explain(p.Words, t, why)
+	out := render.TroubleWords(p.Words, t) + ": " + why
+	key, ok := plainTodos[t]
+	if !ok {
+		// one of no known kind that takes more than a line brings its own instructions
+		if strings.Contains(strings.TrimSpace(why), "\n") {
+			return out
+		}
+		key = "shell.plain.todo.other"
+	}
+	return out + "\n" + p.Words.Say(key)
 }
 
 func (p *plainRun) notice(t chat.Trouble, text string) {

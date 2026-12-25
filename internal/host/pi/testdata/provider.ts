@@ -1,8 +1,11 @@
 // Only for the tests: a provider without an account that calls no model. A
 // message "<tool> <json>" asks for that tool, and the result of a tool, or the
 // reason it was blocked, is said back; "carpeta" says the folder of Claude that
-// is set, and "herramientas" the names of the tools declared to the model. It is
-// registered also under the name of the bridge.
+// is set, and "herramientas" the names of the tools declared to the model. A
+// request to sum up the conversation gets a summary, or, asked to take care of
+// "frenado", no answer until it is aborted. It says it spent a token each four
+// letters of what it was given. It is registered also under the name of the
+// bridge.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -20,7 +23,7 @@ function declared(messages: any[]): string {
 	return [...names].sort().join(",");
 }
 
-function stream(model: any, context: any) {
+function stream(model: any, context: any, options?: any) {
 	const events = createAssistantMessageEventStream();
 	const output: any = {
 		role: "assistant",
@@ -42,9 +45,26 @@ function stream(model: any, context: any) {
 	queueMicrotask(() => {
 		const last = context.messages.filter((m: any) => m.role !== "system").at(-1);
 		events.push({ type: "start", partial: output });
+		output.usage.input = Math.ceil(JSON.stringify(context.messages).length / 4);
+		output.usage.output = 10;
+		output.usage.totalTokens = output.usage.input + output.usage.output;
 		let reply = "";
 		if (last.role !== "toolResult") {
 			const asked = textOf(last.content);
+			// Pi sends the whole of it, or the start of a turn that it cuts in two
+			if (asked.startsWith("<conversation>") || asked.startsWith("# Conversation")) {
+				reply = "RESUMEN de la charla";
+				if (asked.includes("Additional focus: frenado")) {
+					const abort = () => {
+						output.stopReason = "aborted";
+						events.push({ type: "error", reason: "aborted", error: output });
+						events.end();
+					};
+					if (options?.signal?.aborted) abort();
+					else options?.signal?.addEventListener("abort", abort, { once: true });
+					return;
+				}
+			}
 			if (asked === "carpeta") reply = `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`;
 			if (asked === "herramientas") reply = `herramientas: ${declared(context.messages)}.`;
 		}

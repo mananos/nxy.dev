@@ -81,11 +81,14 @@ func waiting(v View) bool {
 // not said apart.
 func doing(v View) []span {
 	c := v.Chat
-	if !c.Turn.Running || c.Retry != nil || c.Compacting || waiting(v) {
+	if !c.Turn.Running && !c.Compacting || c.Retry != nil || waiting(v) {
 		return nil
 	}
 	said, from := v.Words.Say("shell.status.working"), c.Turn.Began
-	for i := len(c.Items) - 1; i >= c.Turn.Start && i >= 0; i-- {
+	if c.Compacting {
+		said, from = v.Words.Say("shell.status.compacting"), v.SummingSince
+	}
+	for i := len(c.Items) - 1; !c.Compacting && i >= c.Turn.Start && i >= 0; i-- {
 		if c.Items[i].Kind != chat.KindTool {
 			continue
 		}
@@ -112,10 +115,14 @@ func idle(v View) []span {
 	if c.Turn.Running || c.Retry != nil || c.Compacting || waiting(v) {
 		return nil
 	}
-	if c.Turn.Result != chat.Done || c.Turn.Ended.IsZero() {
+	key := "shell.box.done"
+	switch {
+	case c.Turn.Result == chat.Failed:
+		key = "shell.box.failed"
+	case c.Turn.Result != chat.Done || c.Turn.Ended.IsZero():
 		return []span{{v.Words.Say("shell.box.ready"), plain}}
 	}
-	out := []span{{v.Words.Say("shell.box.done"), plain}}
+	out := []span{{v.Words.Say(key), plain}}
 	if ago := agoWords(v.Words, v.Now, c.Turn.Ended); ago != "" {
 		out = append(out, span{"  " + ago, dim})
 	}
@@ -214,9 +221,15 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 	if Start(v.Chat) {
 		hint = "shell.box.hint.start"
 	}
-	if v.Chat.Turn.Running {
+	if _, ok := Retryable(v.Chat); ok && !v.NoRetry {
+		keys = v.Words.Say("shell.box.keys_failed")
+	}
+	switch {
+	case v.Chat.Turn.Running:
 		keys = v.Words.Say("shell.box.keys_busy")
 		hint = "shell.box.hint.busy"
+	case v.Chat.Compacting: // what is written waits for it
+		keys = v.Words.Say("shell.box.keys_summing")
 	}
 	if v.home {
 		keys = homeKeys(v)
@@ -238,7 +251,7 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 		said = idle(v)
 	}
 	st := edge(false, noColor)
-	title := titleOf(v.Words.Say(plates[MenuPlain]), v.Chat.Turn.Running, false, said, noColor)
+	title := titleOf(v.Words.Say(plates[MenuPlain]), v.Chat.Turn.Running || v.Chat.Compacting, false, said, noColor)
 	if v.home {
 		title, took = homeTitle(v, noColor)
 	}
@@ -436,4 +449,46 @@ func commandLines(w *words.Words, asked []line, q chat.Ask) []line {
 		out[i+1] = line{spans: []span{sign, {l, bold}}, hang: 2}
 	}
 	return out
+}
+
+// findBox is the box of the search, in at most room rows if it can: what is
+// written, on the row of the cursor, how many were found and the keys for it.
+func findBox(v View, room int, noColor bool) (out []row, cursorRow, cursorCol int) {
+	framed := v.Height >= compactBelow
+	pad := 0
+	if v.home {
+		v.Width, pad = homeColumn(v.Width)
+	}
+	f := *v.Find
+	input, at, col := boxRows(f.Text, f.Cursor, textWidth(v.Width, framed), noColor || !framed)
+	input, _ = window(input, at, 1)
+	var said []span
+	switch {
+	case f.Text == "":
+	case f.Total == 0:
+		said = []span{{v.Words.Say("shell.find.none"), attention}}
+	default:
+		said = []span{{v.Words.Say("shell.find.at", "number", f.Number, "total", f.Total), plain}}
+	}
+	name := v.Words.Say("shell.box.find")
+	if !framed {
+		if len(said) > 0 && room > 1 {
+			top := wrap(line{spans: said, cut: true}, v.Width, noColor)[0]
+			return append([]row{top}, input...), 1, col
+		}
+		return input, 0, col
+	}
+	st := edge(false, noColor)
+	out = []row{frameTop(titleOf(name, true, false, said, noColor), nil, v.Width, st),
+		sided(input[0], v.Width, st), frameBottom(v.Width, st)}
+	if len(out) < room {
+		keys := keyRow(v.Words.Say("shell.find.keys"), max(v.Width-talkMargin, 1), noColor)
+		out = append(out, indented(keys, talkMargin))
+	}
+	if pad > 0 {
+		for i := range out {
+			out[i] = indented(out[i], pad)
+		}
+	}
+	return out, 1, col + 1 + pad
 }

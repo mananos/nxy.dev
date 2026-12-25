@@ -17,7 +17,8 @@ func (s *shell) paneView() render.Pane {
 	return s.pane
 }
 
-// scrollKey moves what is seen with the keys that are only for that. End is one
+// scrollKey moves what is seen, or folds it, with the keys that are only for
+// that. End is one
 // while the conversation is above its end and there is nothing written; else it
 // is of the box.
 func (s *shell) scrollKey(k input.Key) bool {
@@ -31,8 +32,23 @@ func (s *shell) scrollKey(k input.Key) bool {
 		s.move(0, -1, -page)
 	case input.PageDown:
 		s.move(0, 1, page)
+	case input.PrevMessage, input.NextMessage:
+		step := 1
+		if k.Kind == input.PrevMessage {
+			step = -1
+		}
+		if s.paneView() == nil {
+			s.painter.Jump(step)
+		}
+	case input.CtrlO:
+		s.painter.ToggleLong()
+	case input.CtrlT:
+		s.painter.ToggleThought()
 	case input.End:
 		typed := s.box.Text()
+		if s.find != nil {
+			typed = s.find.Text()
+		}
 		if s.ask != nil && (s.ask.writing() || s.ask.why()) {
 			typed = s.ask.box.Text()
 		}

@@ -51,6 +51,21 @@ func (p *Painter) Scrolled() bool { return p.talk.up != nil }
 // Bottom goes back to the end of the conversation, and follows it.
 func (p *Painter) Bottom() { p.talk.up = nil }
 
+// ToggleLong opens all that is long in the conversation, or folds it again.
+func (p *Painter) ToggleLong() {
+	p.talk.refold(func(f *folds) { f.long, f.one = !f.long, 0 }, p.width)
+}
+
+// ToggleThought opens all that the model thought, or folds it again.
+func (p *Painter) ToggleThought() {
+	p.talk.refold(func(f *folds) { f.thought, f.one = !f.thought, 0 }, p.width)
+}
+
+// Unfold opens item i of the conversation alone, until the next toggle.
+func (p *Painter) Unfold(i int) {
+	p.talk.refold(func(f *folds) { f.one = i + 1 }, p.width)
+}
+
 // ScrollAsk moves what is seen of the question in the box, rows rows and pages
 // pages down, or up if negative. It reports false if all of it is seen.
 func (p *Painter) ScrollAsk(rows, pages int) bool {
@@ -87,6 +102,8 @@ func (p *Painter) Paint(v View) string {
 		v.Chat = p.talk.expect(v.Chat, v.Sent, v.SentAt)
 	}
 	p.talk.now = v.Now
+	_, retryable := Retryable(v.Chat)
+	p.talk.offering(retryable && !v.NoRetry)
 	current := ""
 	if asked(v) != nil {
 		current = v.Ask.ID
@@ -96,6 +113,14 @@ func (p *Painter) Paint(v View) string {
 	}
 	if p.question != current {
 		p.question, p.scroll = current, askScroll{}
+	}
+	if v.Find != nil {
+		found := *v.Find
+		all, total := p.talk.matched()
+		if found.Number, found.Total = 0, total; total > 0 {
+			found.Number = p.talk.find.ordinal(all)
+		}
+		v.Find = &found
 	}
 	v.top = p.scroll.top
 	// the panel takes its column only if it has something to say
@@ -164,6 +189,7 @@ func (p *Painter) Paint(v View) string {
 	}
 	p.width, p.room, p.top, p.left = v.Width, room, edgeRows+at-room, screen.left
 	p.talk.invert(rows[at-room:at], p.width)
+	p.talk.highlight(rows[at-room:at], p.width)
 	if v.home && v.List != nil { // over what is there, down to the box
 		wide, pad := homeColumn(v.Width)
 		top := at + max(plate, 0)
@@ -196,7 +222,7 @@ func (p *Painter) Paint(v View) string {
 	for _, r := range beside {
 		out = append(out, indented(r, screen.left))
 	}
-	if v.Animate && !p.NoColor && v.Chat.Turn.Running && !waiting(v) {
+	if v.Animate && !p.NoColor && (v.Chat.Turn.Running || v.Chat.Compacting) && !waiting(v) {
 		leash, line := -1, -1
 		if v.paneled {
 			leash = screen.left + screen.main + panelGap
@@ -260,6 +286,7 @@ func margined(lines []line) []line {
 			l.spans = append([]span{{strings.Repeat(" ", talkMargin), plain}}, l.spans...)
 			l.hang += talkMargin
 			l.lead += talkMargin
+			l.inset += talkMargin
 		}
 		out[i] = l
 	}

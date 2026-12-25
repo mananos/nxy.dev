@@ -21,6 +21,11 @@ type Screen interface {
 	// Full turns the full screen on or off: another screen, the mouse and no
 	// cursor. Off, what the terminal showed before is back.
 	Full(on bool) error
+	// Title sets the title of the window of the terminal, until it is lent or
+	// closed, which gives the one of before back.
+	Title(title string)
+	// Chime sounds once, short and soft.
+	Chime()
 	// Copy puts a text in the clipboard. It may take long.
 	Copy(text string) error
 	// Lend leaves the terminal as it was, calls run, which may give it to another
@@ -45,6 +50,8 @@ type Chat interface {
 	Follow(ctx context.Context, from int) <-chan session.Record
 	// Send gives the engine a message. It may take long.
 	Send(text string) error
+	// SendLater is Send for a message that waits for the running turn to end.
+	SendLater(text string) error
 	// Answer replies to an open question. It may take long.
 	Answer(id string, a chat.Answer) error
 	// Stop ends the running turn and returns what was waiting in the queue. It
@@ -71,6 +78,9 @@ type Chat interface {
 	// Restart launches an idle engine again, so that it takes what was installed
 	// meanwhile. It may take long.
 	Restart() error
+	// Compact sums up the conversation, taking care of what notes say. It takes
+	// long, and Stop cuts it.
+	Compact(notes string) error
 }
 
 // Supply is what has to be installed before a provider can be used.

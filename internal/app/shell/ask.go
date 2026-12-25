@@ -85,6 +85,7 @@ func (s *shell) current(it chat.Item, since time.Time) {
 	}
 	// whoever was writing in a list does not answer with it
 	s.menu, s.pane = nil, nil
+	s.closeFind()
 	s.painter.Bottom() // and it is seen
 	if box, ok := s.kept[it.ID]; ok {
 		s.ask.box = box
@@ -135,7 +136,7 @@ func (s *shell) answerKey(k input.Key) bool {
 	}
 	if time.Since(a.since) < s.Guard {
 		// what was being typed goes on in the box, and sends nothing
-		return k.Kind == input.Enter
+		return k.Kind == input.Enter || k.Kind == input.CtrlQ
 	}
 	if k.Kind == input.Tab && s.pass() {
 		return true

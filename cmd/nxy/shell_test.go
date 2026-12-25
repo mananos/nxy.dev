@@ -219,9 +219,9 @@ func TestShellAsk(t *testing.T) {
 	w.expect("comando")
 	time.Sleep(time.Second)
 	w.send("quiero 1 y 2 copias\r")
-	w.expect("en cola: quiero 1 y 2 copias")
+	w.expect("va ahora: quiero 1 y 2 copias")
 	w.send("1 momento\r")
-	w.expect("en cola: 1 momento")
+	w.expect("va ahora: 1 momento")
 	if strings.Contains(w.s.Output(), "fin6") {
 		t.Fatalf("a message answered the permission:\n%s", w.s.Output())
 	}

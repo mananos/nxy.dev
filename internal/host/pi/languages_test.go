@@ -187,8 +187,8 @@ func TestPiLanguages(t *testing.T) {
 				c.until(ofType(chat.Notice))
 				return nil, c.told()
 			}},
-		{name: "cut answer, compaction and dropped line", es: []string{"La respuesta quedó cortada", "No se pudo compactar: sin cupo", "más de 16 MB"},
-			en: []string{"The answer was cut off", "Could not compact: sin cupo", "over 16 MB"},
+		{name: "cut answer, compaction and dropped line", es: []string{"La respuesta quedó cortada", "No se pudo resumir: sin cupo", "más de 16 MB"},
+			en: []string{"The answer was cut off", "Could not sum up: sin cupo", "over 16 MB"},
 			run: func(t *testing.T, w *words.Words) (error, []string) {
 				tr := translator{words: w}
 				var out []string

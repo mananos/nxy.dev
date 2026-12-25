@@ -19,13 +19,29 @@ func TestModelProvider(t *testing.T) {
 	if !strings.Contains(got, "Puesto") || strings.Contains(got, "puesto") {
 		t.Errorf("the provider is not told by its name:\n%s", got)
 	}
+
+	t.Run("opened first in the middle of a turn", func(t *testing.T) {
+		s := startSigning(t, "es", succeeds, nil)
+		s.happen(chat.Event{Type: chat.Model, Model: "puesto/usado"})
+		// the names are read at rest, before the turn
+		for end := time.Now().Add(time.Second); len(s.engine.refreshed()) == 0 && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(100 * time.Millisecond)
+		s.happen(chat.Event{Type: chat.TurnStarted})
+		s.type_("/model\r")
+		s.expect("Puesto")
+		if got := s.engine.refreshed(); len(got) != 1 {
+			t.Errorf("the providers were not read once: %q", got)
+		}
+	})
 }
 
 // exploding is an engine whose command breaks when it is sent.
 type exploding struct{ *engine }
 
 func (exploding) Commands() ([]chat.CommandInfo, error) {
-	return []chat.CommandInfo{{Name: "compact"}}, nil
+	return []chat.CommandInfo{{Name: "revisar"}}, nil
 }
 
 func (exploding) Send(string) error { panic("se rompió el motor") }
@@ -39,7 +55,7 @@ func TestCommandPanic(t *testing.T) {
 		defer func() { got <- recover() }()
 		_ = Run(ctx, Config{Screen: w.screen, Chat: exploding{w.engine}, Words: words.New("es"), NoColor: true})
 	}()
-	w.type_("/compact\r")
+	w.type_("/revisar\r")
 	select {
 	case p := <-got:
 		if !strings.Contains(fmt.Sprint(p), "se rompió el motor") {

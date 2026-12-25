@@ -331,6 +331,18 @@ func TestApplyAt(t *testing.T) {
 		}
 	})
 
+	t.Run("what was thought knows when the last of it came", func(t *testing.T) {
+		var ch Chat
+		ch.ApplyAt(started(), at(1))
+		ch.ApplyAt(Event{Type: Thinking, ID: "p", Delta: "a "}, at(2))
+		ch.ApplyAt(Event{Type: Thinking, ID: "p", Delta: "ver"}, at(5))
+		ch.ApplyAt(Event{Type: Thinking, ID: "p", Text: "a ver"}, at(9)) // nothing new in it
+		ch.ApplyAt(ended(Done), at(20))
+		if it := ch.Items[0]; !it.Began.Equal(at(2)) || !it.Ended.Equal(at(5)) {
+			t.Errorf("thought: %v %v", it.Began, it.Ended)
+		}
+	})
+
 	t.Run("absent without a time", func(t *testing.T) {
 		var ch Chat
 		for _, e := range []Event{started(), tool(ToolStarted, "t"), tool(ToolEnded, "t"), ended(Done)} {

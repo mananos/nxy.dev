@@ -77,7 +77,7 @@ type engineCommands struct {
 // if the list is not open.
 func (s *shell) offering() []suggestion {
 	text := s.box.Text()
-	if !s.list.on || s.ask != nil || s.menu != nil || s.pane != nil || s.switching {
+	if !s.list.on || s.find != nil || s.ask != nil || s.menu != nil || s.pane != nil || s.switching {
 		return nil
 	}
 	if name, arg, ok := argument(text); ok {
@@ -299,7 +299,7 @@ func (s *shell) listKey(k input.Key) bool {
 				s.unhint()
 				then(s)
 			} else {
-				s.submit(text)
+				s.submit(text, false)
 			}
 		}
 	default:
@@ -310,7 +310,7 @@ func (s *shell) listKey(k input.Key) bool {
 		}
 		s.box.Replace("/" + chosen.word)
 		if text, ok := s.box.Handle(k); ok {
-			s.submit(text)
+			s.submit(text, false)
 		}
 	}
 	return true

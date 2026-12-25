@@ -44,7 +44,7 @@ func TestBoxPlate(t *testing.T) {
 	got = draw(View{Chat: c, Now: began.Add(14 * time.Second)})
 	rule(got, " nxy  Trabajando…")
 	mustContain(t, got, " 14 s ─╮")
-	mustContain(t, got, "Esc frena    /help comandos")
+	mustContain(t, got, "Enter decirle ahora  Ctrl+Q cuando termine  Esc frenar")
 	c.ApplyAt(chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Action: chat.ActionRun,
 		Input: json.RawMessage(`{"command":"go test"}`)}, began.Add(10*time.Second))
 	got = draw(View{Chat: c, Now: began.Add(16 * time.Second)})
@@ -56,7 +56,7 @@ func TestBoxPlate(t *testing.T) {
 		chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después"}}})
 	got = draw(View{Chat: c, Hint: "una pista"})
 	rule(got, " nxy")
-	mustContain(t, got, "Reintento 2: falló el proveedor\n  en cola: después\n  una pista\n╭─ nxy ─")
+	mustContain(t, got, "Reintento 2: falló el proveedor\n  cuando termine: después\n  una pista\n╭─ nxy ─")
 
 	// what waits for the person
 	var q chat.Chat

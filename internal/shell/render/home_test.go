@@ -99,6 +99,36 @@ func TestHomeShape(t *testing.T) {
 	mustContain(t, painted(t, v).text(), "› Subir a Go 1.27")
 }
 
+// TestTrialAligned: at the start, the line of the version of trial begins where
+// the frame of the box does, also with a list open.
+func TestTrialAligned(t *testing.T) {
+	const trial = "3.1.0-beta.1"
+	menu := &Menu{Kind: MenuModel, Title: "¿Con cuál seguimos?", Entries: []MenuEntry{{Text: "modelo"}}}
+	list := &List{Title: "Comandos", Entries: []ListEntry{{Name: "model", About: "el modelo"}}, Total: 9}
+	indent := func(line string) int { return Width(line) - Width(strings.TrimLeft(line, " ")) }
+	for _, width := range []int{80, 120, 160} {
+		for name, open := range map[string]func(*View){
+			"no list":            func(*View) {},
+			"a list":             func(v *View) { v.List = list },
+			"a menu":             func(v *View) { v.Menu = menu },
+			"both warnings":      func(v *View) { v.NoAsk = true },
+			"a menu, both warns": func(v *View) { v.Menu, v.NoAsk = menu, true },
+		} {
+			v := homeView(width, 34)
+			v.Trial = trial
+			open(&v)
+			s := painted(t, v)
+			top, said := rowWith(s, 34, "╭"), rowWith(s, 34, trial)
+			if v.NoAsk {
+				said = rowWith(s, 34, "no pide permisos")
+			}
+			if top < 0 || said < 0 || indent(s.Row(said)) != indent(s.Row(top)) {
+				t.Errorf("%d columns, %s:\n%s", width, name, s.text())
+			}
+		}
+	}
+}
+
 // logoRows is how many of the rows of the logo are seen.
 func logoRows(s *screen) (n int) {
 	for _, l := range []string{"█▄  █ ▀▄ ▄▀ █   █", "█ ▀▄█  ▄▀▄", "▀   ▀ ▀   ▀   ▀"} {

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -8,10 +9,12 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/shell/syntax"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// cardRows is the most that is shown of the lines of an edit.
+// cardRows is the most that is shown of the lines of an edit while its turn goes
+// on.
 const cardRows = 20
 
 // What is behind the lines of a card that are taken off and added.
@@ -23,25 +26,17 @@ var (
 	addedMarked   = canvas.RGB(0x1f4a35)
 )
 
-// keywords are words of the languages most edited that have their own color.
-var keywords = func() map[string]bool {
-	out := map[string]bool{}
-	for _, w := range strings.Fields(keywordList) {
-		out[w] = true
-	}
-	return out
-}()
-
-const keywordList = "as async await break case catch chan class const continue def default defer delete do elif else enum export extends false final finally fn for from func function go if impl import in interface is let map match mod mut new nil None not null or package pub range return select self static struct super switch this throw trait true True False try type use var void while with yield"
-
 // cardLine is a line drawn by itself, on the whole width.
-func cardLine(lead int, draw func(width int, noColor bool) row) line {
+func cardLine(lead int, draw func(width int, noColor bool) []row) line {
 	return line{lead: lead, tail: 1, card: draw}
 }
 
 // cardLines draws an edit that ended with the lines it changed: a title with the
-// file and what is known of it, and each line with its number and its sign.
-func cardLines(w *words.Words, t step) []line {
+// file and what is known of it, and each line with its number and its sign. With
+// its turn going on they are those around the change, and once it is over a few
+// of those changed; opened, all that were kept, each one whole. closing: it is
+// left in the terminal, so it goes without its frame and without keys.
+func cardLines(w *words.Words, t step, live, open, closing bool) []line {
 	head := w.Say(verbs[chat.ActionEdit].past)
 	head += strings.Repeat(" ", column(w)-Width(head))
 	what, known := t.what(), t.results(w)
@@ -50,28 +45,95 @@ func cardLines(w *words.Words, t step) []line {
 		added, removed = t.Lines.Added, t.Lines.Removed
 	}
 	// the lines that draw the frame are not text of the card
-	framing := func(draw func(width int, noColor bool) row) line {
-		return line{card: draw, air: true}
+	framing := func(said string, draw func(width int, noColor bool) row) line {
+		return line{card: func(width int, noColor bool) []row { return []row{draw(width, noColor)} }, air: true, said: said}
 	}
-	out := []line{framing(func(width int, noColor bool) row {
-		return cardTitle(head, what, known, proportion(added, removed, noColor), width, noColor)
-	})}
+	// framed puts the rows of a line between the sides of the card, if it has them
+	framed := func(width int, noColor bool, rows ...row) []row {
+		if !closing {
+			for i, r := range rows {
+				rows[i] = sided(r, width, edge(false, noColor))
+			}
+		}
+		return rows
+	}
+	var out []line
+	if closing {
+		out = []line{{spans: []span{{head, dim}, {what, plain}}, hang: column(w), right: right(known)}}
+	} else {
+		out = []line{framing(head+what, func(width int, noColor bool) row {
+			return cardTitle(head, what, known, proportion(added, removed, noColor), width, noColor)
+		})}
+	}
 
 	digits := 1
 	for _, c := range t.Changes {
 		digits = max(digits, len(strconv.Itoa(c.Number)))
 	}
-	shown := t.Changes[:min(len(t.Changes), cardRows)]
+	total, seen := added+removed, 0
+	shown := t.Changes
+	if live && !open {
+		shown = shown[:min(len(shown), cardRows)]
+		for _, c := range shown {
+			if changed(c) {
+				seen++
+			}
+		}
+		// with one change left out, it goes in the place of the notice of it
+		if next := slices.IndexFunc(t.Changes[len(shown):], changed); next >= 0 && total-seen == 1 {
+			shown = t.Changes[:len(shown)+next+1]
+		}
+	}
+	// drawn are those changed that are drawn, of the kept that are there
+	drawn, kept := 0, 0
+	for _, c := range t.Changes {
+		if changed(c) {
+			kept++
+		}
+	}
+	folded := !live && !open
+	most := outputLines // of those changed, in a folded one
+	if total == most+1 {
+		most++ // the notice would take the row of the only one left
+	}
 	marks := changedParts(shown)
+	// what a line leaves open goes on in the next one of its side: that of what
+	// was before and that of what is now
+	lang := syntax.ForFile(what)
+	var before, after syntax.State
 	for i, c := range shown {
+		if folded && drawn == most {
+			break
+		}
+		var tokens []syntax.Token
+		switch c.Sign {
+		case chat.ChangeRemoved:
+			tokens, before = syntax.Line(lang, changeText(c), before)
+		case chat.ChangeAdded:
+			tokens, after = syntax.Line(lang, changeText(c), after)
+		case chat.ChangeKept:
+			_, before = syntax.Line(lang, changeText(c), before)
+			tokens, after = syntax.Line(lang, changeText(c), after)
+		case chat.ChangeCut:
+			before, after = syntax.State{}, syntax.State{}
+		}
+		if changed(c) {
+			drawn++
+		} else if folded {
+			continue
+		}
 		lead := digits + 7 // up to the text of the change
 		if c.Sign == chat.ChangeCut {
 			lead = 1
 		}
 		mark := marks[i]
-		out = append(out, cardLine(lead, func(width int, noColor bool) row {
-			return sided(changeRow(c, mark, digits, width-2, noColor), width, edge(false, noColor))
-		}))
+		drawnLine := cardLine(lead, func(width int, noColor bool) []row {
+			return framed(width, noColor, changeRows(c, tokens, mark, digits, width-2, open, noColor)...)
+		})
+		if c.Sign != chat.ChangeCut {
+			drawnLine.said = changeText(c)
+		}
+		out = append(out, drawnLine)
 	}
 	// what is left out is counted by what changed: the lines around it that were
 	// not kept or shown are not missed
@@ -79,18 +141,19 @@ func cardLines(w *words.Words, t step) []line {
 	if t.Lines != nil {
 		left = t.Lines.Added + t.Lines.Removed
 	}
-	for _, c := range shown {
-		if c.Sign == chat.ChangeAdded || c.Sign == chat.ChangeRemoved {
-			left--
-		}
-	}
-	if left > 0 {
+	if left -= drawn; left > 0 {
 		said := w.Say("shell.card.more", "n", left)
-		out = append(out, cardLine(3, func(width int, noColor bool) row {
-			return sided(canvas.Cells("  "+said, ink(canvas.Faint, noColor)), width, edge(false, noColor))
+		if !open && !closing && kept > drawn {
+			said = w.Say("shell.fold.long", "said", said)
+		}
+		out = append(out, cardLine(3, func(width int, noColor bool) []row {
+			return framed(width, noColor, canvas.Cells("  "+said, ink(canvas.Faint, noColor)))
 		}))
 	}
-	return append(out, framing(func(width int, noColor bool) row { return frameBottom(width, edge(false, noColor)) }))
+	if closing {
+		return out
+	}
+	return append(out, framing("", func(width int, noColor bool) row { return frameBottom(width, edge(false, noColor)) }))
 }
 
 // proportion is a line that tells how much of an edit was added and how much
@@ -110,6 +173,11 @@ func proportion(added, removed int, noColor bool) []canvas.Cell {
 	}
 	return append(canvas.Cells(strings.Repeat("━", plus), ink(canvas.Good, false)),
 		canvas.Cells(strings.Repeat("━", n-plus), ink(canvas.Bad, false))...)
+}
+
+// changed reports whether a line was added or taken off.
+func changed(c chat.Change) bool {
+	return c.Sign == chat.ChangeAdded || c.Sign == chat.ChangeRemoved
 }
 
 // changeText is the text of a change as it is drawn.
@@ -253,8 +321,9 @@ func cardTitle(head, what string, known []string, bar []canvas.Cell, width int, 
 	return frameTop(cells, end, width, edge(false, noColor))
 }
 
-// changeRow is a line of an edit: its number, its sign and its text.
-func changeRow(c chat.Change, changed part, digits, width int, noColor bool) row {
+// changeRows are a line of an edit: its number, its sign and its text, cut to a
+// row, or whole in the rows it takes.
+func changeRows(c chat.Change, tokens []syntax.Token, changed part, digits, width int, whole, noColor bool) []row {
 	bg, mark, marked := canvas.Color(0), canvas.Faint, canvas.Color(0)
 	switch c.Sign {
 	case chat.ChangeAdded:
@@ -263,51 +332,53 @@ func changeRow(c chat.Change, changed part, digits, width int, noColor bool) row
 		bg, mark, marked = removedBehind, canvas.Bad, removedMarked
 	case chat.ChangeCut:
 		cut := "  " + strings.Repeat(" ", digits-1) + "…"
-		return behind(canvas.Cells(cut, ink(canvas.Faint, noColor)), bg, width, noColor)
+		return []row{behind(canvas.Cells(cut, ink(canvas.Faint, noColor)), bg, width, noColor)}
 	}
 	number := strconv.Itoa(c.Number)
 	cells := canvas.Cells("  "+strings.Repeat(" ", digits-len(number))+number+" ", ink(canvas.Faint, noColor))
 	cells = append(cells, canvas.Cells(string(c.Sign)+"  ", ink(mark, noColor))...)
 	start := len(cells)
-	out := behind(append(cells, codeCells(changeText(c), noColor)...), bg, width, noColor)
-	if noColor || changed.to <= changed.from {
+	code, at := codeCells(tokens, noColor), 0
+	// drawn cuts to a row the prefix and some of the code, and marks in it what
+	// changed
+	drawn := func(prefix, some []canvas.Cell) row {
+		out := behind(append(slices.Clip(prefix), some...), bg, width, noColor)
+		if noColor || changed.to <= changed.from {
+			return out
+		}
+		for i := start; i < min(len(out), start+len(some)) && at < changed.to; i++ {
+			if at >= changed.from {
+				out[i].Style.Bg = marked
+			}
+			at += len(out[i].Text)
+		}
 		return out
 	}
-	at := 0
-	for i := start; i < len(out) && at < changed.to; i++ {
-		if at >= changed.from {
-			out[i].Style.Bg = marked
-		}
-		at += len(out[i].Text)
+	if !whole {
+		return []row{drawn(cells, code)}
 	}
-	return out
+	var out []row
+	prefix, room := cells, max(width-start, 2)
+	for {
+		n, used := 0, 0
+		for n < len(code) && used+code[n].Width <= room {
+			used += code[n].Width
+			n++
+		}
+		out = append(out, drawn(prefix, code[:n]))
+		if code = code[n:]; n == 0 || len(code) == 0 {
+			return out
+		}
+		prefix = canvas.Cells(strings.Repeat(" ", start), canvas.Style{})
+	}
 }
 
-// codeCells are the cells of a line of code, with a soft color for key words and for
-// the names of what is called.
-func codeCells(text string, noColor bool) []canvas.Cell {
+// codeCells are the cells of the parts of a line of code.
+func codeCells(tokens []syntax.Token, noColor bool) []canvas.Cell {
+	styles := theme(noColor)
 	var out []canvas.Cell
-	for text != "" {
-		end := strings.IndexFunc(text, func(r rune) bool { return !inWord(r) })
-		color := canvas.Text
-		switch {
-		case end == 0: // up to the next word
-			if end = strings.IndexFunc(text, inWord); end < 0 {
-				end = len(text)
-			}
-		default:
-			if end < 0 {
-				end = len(text)
-			}
-			switch {
-			case keywords[text[:end]]:
-				color = canvas.Keyword
-			case strings.HasPrefix(text[end:], "("):
-				color = canvas.Name
-			}
-		}
-		out = append(out, canvas.Cells(text[:end], ink(color, noColor))...)
-		text = text[end:]
+	for _, t := range tokens {
+		out = append(out, canvas.Cells(t.Text, styles[codeStyles[t.Kind]])...)
 	}
 	return out
 }

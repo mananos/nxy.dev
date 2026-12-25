@@ -21,6 +21,10 @@ func (s *shell) press(keys []input.Key) bool {
 			continue
 		}
 		s.fit()
+		if s.findKey(k) {
+			s.leaving = nil
+			continue
+		}
 		if k.Kind == input.CtrlC {
 			if s.erase() {
 				s.leaving = nil
@@ -64,6 +68,17 @@ func (s *shell) press(keys []input.Key) bool {
 			}
 			continue
 		}
+		if k.Kind == input.CtrlR {
+			if s.menuView() == nil {
+				s.retry()
+			}
+			continue
+		}
+		// Ctrl+Q is Enter for a message that waits; not with a list over the box
+		later := k.Kind == input.CtrlQ && (s.ask != nil || s.menuView() == nil)
+		if later {
+			k = input.Key{Kind: input.Enter}
+		}
 		before := s.box.Text()
 		text, ok := s.box.Handle(k)
 		s.wrote(k, before)
@@ -71,7 +86,7 @@ func (s *shell) press(keys []input.Key) bool {
 			s.ask.wrote(before, s.box.Text())
 		}
 		if ok {
-			s.submit(text)
+			s.submit(text, later)
 			if s.quitting {
 				return true
 			}
@@ -126,6 +141,9 @@ func (s *shell) stop() {
 	s.unhint()
 	s.expectNo()
 	s.held, s.waiting = s.waiting, nil
+	if s.summing != nil {
+		s.summing.stopped = true
+	}
 	if s.sending != nil {
 		s.sending.stopped = true
 	}
@@ -139,6 +157,6 @@ func (s *shell) settle() {
 	if !s.stopping || s.stopped == nil || s.sending != nil {
 		return
 	}
-	s.box.Restore(slices.Concat(s.stopped.Steering, s.stopped.FollowUp, s.held))
+	s.box.Restore(slices.Concat(s.stopped.Steering, s.stopped.FollowUp, texts(s.held)))
 	s.stopping, s.stopped, s.held = false, nil, nil
 }

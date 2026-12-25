@@ -865,6 +865,45 @@
           "planned": false
         }
       ]
+    },
+    {
+      "id": "shell.sound",
+      "label": "Sonido de nxy shell",
+      "value": null,
+      "source": "default",
+      "options": [
+        true,
+        false
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
     }
   ],
   "statusline": {

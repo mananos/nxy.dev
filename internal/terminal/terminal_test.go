@@ -224,6 +224,9 @@ func helper(mode string) error {
 	if mode == "full" {
 		return fullHelper()
 	}
+	if mode == "title" {
+		return titleHelper()
+	}
 	before, err := save(os.Stdin, os.Stdout)
 	if err != nil {
 		return err

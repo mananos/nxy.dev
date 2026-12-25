@@ -40,6 +40,7 @@ type record struct {
 	ErrorMessage string `json:"errorMessage"`
 
 	Level   string `json:"level"`
+	Reason  string `json:"reason"` // of a compaction
 	Aborted bool   `json:"aborted"`
 }
 
@@ -333,7 +334,8 @@ func (t *translator) settled(aborted bool) chat.Event {
 func (t *translator) compacted(r record) []chat.Event {
 	if r.Result == nil {
 		out := one(chat.Event{Type: chat.Compacted, Failed: true})
-		if r.ErrorMessage != "" {
+		// the one the person asked for says why in its response
+		if r.ErrorMessage != "" && r.Reason != "manual" {
 			out = append(out, warning(t.words.Say("pi.compaction_failed", "why", r.ErrorMessage)))
 		}
 		return out

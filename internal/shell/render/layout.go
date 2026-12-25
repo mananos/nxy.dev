@@ -86,6 +86,8 @@ type talk struct {
 	from  int        // the items before it are not shown, only told of
 	ends  []turnEnd  // of the turns that did not finish well, in order
 	ended *chat.Turn // the last of those taken
+	// offer is the end, plus one, that tells the key to try again, 0 if none
+	offer int
 	cut   map[int]cutItem
 	// streams are the texts that may still grow, by item
 	streams map[int]*stream
@@ -109,6 +111,82 @@ type talk struct {
 
 	shown []place    // what is on each row of the last Rows
 	mark  *selection // what the mouse is marking
+
+	opened folds
+	find   *finding // the search under way, nil if none
+	// live is from where the items are drawn as those of a turn that goes on: it
+	// stays behind while the person reads above or marks
+	live int
+}
+
+// scene is what the items are drawn with.
+func (t *talk) scene() scene {
+	return scene{words: t.words, chat: t.chat, current: t.current, from: t.from, now: t.now, open: t.opened, live: t.live}
+}
+
+// endsAt are the lines of the end e, without the advice to try again if its key
+// does not do it now.
+func (t *talk) endsAt(e int) []line {
+	if t.offer == e+1 {
+		return t.ends[e].lines
+	}
+	return slices.DeleteFunc(slices.Clone(t.ends[e].lines), func(l line) bool { return l.retry })
+}
+
+// offering says whether the last turn can be tried again with a key.
+func (t *talk) offering(retryable bool) {
+	offer := 0
+	if retryable && t.ended != nil {
+		offer = len(t.ends)
+	}
+	if offer == t.offer {
+		return
+	}
+	for _, e := range []int{t.offer, offer} { // what was measured of them changed
+		if e > 0 && e <= len(t.ends) {
+			t.fresh = min(t.fresh, 2*t.ends[e-1].at)
+		}
+	}
+	t.offer = offer
+}
+
+// over is up to where the items are of turns that are over.
+func (t *talk) over() int {
+	if t.chat.Turn.Running {
+		return t.chat.Turn.Start
+	}
+	return len(t.chat.Items)
+}
+
+// shrink makes smaller the edits of the turns that ended, unless that would move
+// what the person is reading or marking.
+func (t *talk) shrink() {
+	to := t.over()
+	if t.up != nil || t.mark != nil || to <= t.live {
+		return
+	}
+	for i := t.live; i < to; i++ {
+		if t.chat.Items[i].Kind == chat.KindTool && stepOf(t.chat, i).card() {
+			delete(t.cut, i)
+			t.fresh = min(t.fresh, 2*i+1)
+		}
+	}
+	t.live = to
+}
+
+// refold changes what is opened, on width cells: what is drawn is cut again, and
+// what was on top stays there.
+func (t *talk) refold(change func(*folds), width int) {
+	unread := t.unseen(width) > 0
+	change(&t.opened)
+	t.cut, t.guessed, t.mark, t.sized = nil, nil, nil, 0
+	if t.up == nil {
+		return
+	}
+	t.up.row = min(t.up.row, max(len(t.block(t.up.block, width))-1, 0))
+	if !unread { // what was opened is not new
+		t.seen = t.end(width)
+	}
 }
 
 // place is a row of the conversation, told by what is on it and not by where it
@@ -147,7 +225,8 @@ func (t *talk) note(c chat.Chat) {
 	if t.ended != nil && *t.ended == c.Turn {
 		return
 	}
-	if l := endLines(t.words, c.Turn); l != nil {
+	_, again := lastAsked(c)
+	if l := endLines(t.words, c.Turn, again); l != nil {
 		turn := c.Turn
 		t.ends, t.ended = append(t.ends, turnEnd{len(c.Items), l}), &turn
 	}
@@ -179,7 +258,7 @@ func (t *talk) item(i, width int) []row {
 	if !settled && t.chat.Items[i].Kind == chat.KindText {
 		return t.streaming(i, width)
 	}
-	out := wrapAll(margined(itemLines(scene{t.words, t.chat, t.current, t.from, t.now}, i)), width, t.noColor)
+	out := wrapAll(margined(itemLines(t.scene(), i)), width, t.noColor)
 	if settled {
 		if t.cut == nil {
 			t.cut = map[int]cutItem{}
@@ -241,7 +320,7 @@ func (t *talk) block(b, width int) []row {
 	var out []row
 	e, _ := slices.BinarySearchFunc(t.ends, i, func(end turnEnd, i int) int { return end.at - i })
 	for ; e < len(t.ends) && (t.ends[e].at == i || i == len(t.chat.Items)); e++ {
-		out = append(out, wrapAll(margined(t.ends[e].lines), width, t.noColor)...)
+		out = append(out, wrapAll(margined(t.endsAt(e)), width, t.noColor)...)
 	}
 	return out
 }
@@ -341,7 +420,7 @@ func (t *talk) tall(b, width int) int {
 		n := 0
 		e, _ := slices.BinarySearchFunc(t.ends, i, func(end turnEnd, i int) int { return end.at - i })
 		for ; e < len(t.ends) && (t.ends[e].at == i || i == len(t.chat.Items)); e++ {
-			n += len(t.ends[e].lines)
+			n += len(t.endsAt(e))
 		}
 		return n
 	case i >= len(t.chat.Items):
@@ -357,7 +436,7 @@ func (t *talk) tall(b, width int) int {
 	if g, ok := t.guessed[i]; ok && g.width == width && g.size == len(it.Text) {
 		return g.rows
 	}
-	n := reckoned(it, width-talkMargin)
+	n := reckoned(it, width-talkMargin, t.opened.thought || t.opened.one == i+1, t.opened.unfolded(i))
 	if i > 0 && n > 0 {
 		n++ // the room before it
 	}
@@ -368,19 +447,37 @@ func (t *talk) tall(b, width int) int {
 	return n
 }
 
-// reckoned are about the rows of an item on width cells, told by its text alone.
-func reckoned(it chat.Item, width int) int {
+// reckoned are about the rows of an item on width cells, told by its text alone
+// and by whether what was thought, or what is long, is opened.
+func reckoned(it chat.Item, width int, thought, long bool) int {
+	head := 0 // the rows over its text
 	switch it.Kind {
-	case chat.KindThinking: // it is seen only while it goes on
-		return 0
-	case chat.KindTool, chat.KindQuestion, chat.KindCompacted:
+	case chat.KindThinking:
+		switch {
+		case blankThought(it):
+			return 0
+		case !thought:
+			return 1
+		}
+		head = 1
+	case chat.KindTool:
+		if !long {
+			return 1
+		}
+		head = 1
+	case chat.KindCompacted:
+		if !long {
+			return 1
+		}
+		head = 1
+	case chat.KindQuestion:
 		return 1
 	}
 	text := strings.Trim(it.Text, "\n")
 	if text == "" {
-		return 0
+		return head
 	}
-	n, width := 0, max(width, 1)
+	n, width := head, max(width, 1)
 	for l := range strings.SplitSeq(text, "\n") {
 		n += max((utf8.RuneCountInString(l)+width-1)/width, 1)
 	}
@@ -459,6 +556,7 @@ func (t *talk) Rows(width, height int) [][]canvas.Cell {
 		}
 		t.up = nil // what there is left fits: it is the end
 	}
+	t.shrink()
 	// from the end, only as much as it takes to know that there is more
 	var blocks [][]row
 	var of []int // the block of each of them
@@ -466,7 +564,7 @@ func (t *talk) Rows(width, height int) [][]canvas.Cell {
 	add := func(b int, rows []row) { blocks, of, n = append(blocks, rows), append(of, b), n+len(rows) }
 	for i := len(t.chat.Items); i >= t.from && n <= height; i-- {
 		for ; e >= 0 && t.ends[e].at >= i; e-- {
-			add(2*t.ends[e].at, wrapAll(margined(t.ends[e].lines), width, t.noColor))
+			add(2*t.ends[e].at, wrapAll(margined(t.endsAt(e)), width, t.noColor))
 		}
 		if i > t.from {
 			add(2*i-1, t.item(i-1, width))
@@ -502,16 +600,18 @@ func (t *talk) left(width int) []row {
 	if t.from > 0 {
 		out = kept([]line{t.earlier()}, width, t.noColor)
 	}
+	t.offer = 0 // no key is taken any more
 	e := 0
 	for e < len(t.ends) && t.ends[e].at < t.from {
 		e++
 	}
 	for i := t.from; i <= len(t.chat.Items); i++ {
 		for ; e < len(t.ends) && (t.ends[e].at <= i || i == len(t.chat.Items)); e++ {
-			out = append(out, kept(t.ends[e].lines, width, t.noColor)...)
+			out = append(out, kept(t.endsAt(e), width, t.noColor)...)
 		}
 		if i < len(t.chat.Items) {
-			out = append(out, kept(itemLines(scene{words: t.words, chat: t.chat, from: t.from}, i), width, t.noColor)...)
+			s := scene{words: t.words, chat: t.chat, from: t.from, live: t.over(), closing: true}
+			out = append(out, kept(itemLines(s, i), width, t.noColor)...)
 		}
 	}
 	return out

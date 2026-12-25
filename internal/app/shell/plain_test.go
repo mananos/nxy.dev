@@ -252,4 +252,39 @@ func TestPlain(t *testing.T) {
 			t.Fatalf("%v, %d stops, %q", err, o.stops, out.String())
 		}
 	})
+
+	t.Run("a failure says only what can be done without a terminal", func(t *testing.T) {
+		troubles := []chat.Trouble{chat.TroubleLimit, chat.TroubleLogin, chat.TroubleServer, chat.TroubleCut, chat.TroubleTooLong, "otro"}
+		for _, lang := range []string{"es", "en"} {
+			said := words.New(lang)
+			for _, trouble := range troubles {
+				failed := &oneShot{events: []chat.Event{started, {Type: chat.TurnEnded, Result: chat.Failed, Text: "se rompió", Trouble: trouble}}}
+				refused := &oneShot{err: &chat.Problem{Trouble: trouble, Err: errors.New("se rompió")}}
+				for _, o := range []*oneShot{failed, refused} {
+					o.records = make(chan session.Record, 10)
+					var out, errs bytes.Buffer
+					if err := RunPlain(context.Background(), PlainConfig{Chat: o, Words: said, Out: &out, Errors: &errs, Quiet: time.Second}, "hola"); err == nil {
+						t.Fatalf("%s %s: no error", lang, trouble)
+					}
+					got := errs.String()
+					for _, no := range []string{"Ctrl+R", "/model", "/login", "/exit", "/help", "/sessions"} {
+						// /login is of the shell: it is named only to open it in a terminal
+						if no == "/login" && trouble == chat.TroubleLogin && strings.Contains(got, "terminal") {
+							continue
+						}
+						if strings.Contains(got, no) {
+							t.Errorf("%s %s names %s: %q", lang, trouble, no, got)
+						}
+					}
+					if strings.Contains(got, "/compact") != (trouble == chat.TroubleTooLong) ||
+						trouble == chat.TroubleTooLong && !strings.Contains(got, "terminal") {
+						t.Errorf("%s %s: %q", lang, trouble, got)
+					}
+					if len(strings.Split(strings.TrimSpace(got), "\n")) < 2 {
+						t.Errorf("%s %s does not say what to do: %q", lang, trouble, got)
+					}
+				}
+			}
+		}
+	})
 }

@@ -108,18 +108,18 @@ func TestRender(t *testing.T) {
 ▌  hola
 ▌
 
-Título
+Título ` + strings.Repeat("─", 47) + `
 
 · uno fuerte y x := 1
 · dos
 
+` + strings.Repeat(" ", 50) + `go
   func main() {}
+
 fin **a medio
 
 bash  ls -la
-  … 4 líneas antes
-  5
-  6
+  … 6 líneas antes · Ctrl+O
   7
   8
   9
@@ -172,7 +172,10 @@ Enter envía    /help comandos`
 			s := newScreen(t, 90, 100)
 			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 100, NoAsk: noAsk}))
 			// what is under the box, without its plate and its keys
-			_, under, _ := strings.Cut(s.text(), "/help comandos")
+			_, under, found := strings.Cut(s.text(), "/help comandos")
+			if !found { // the keys of a turn going on
+				_, under, _ = strings.Cut(s.text(), "Esc frenar")
+			}
 			return ">" + unmargined(under)
 		}
 		started := chat.Event{Type: chat.TurnStarted}
@@ -300,15 +303,15 @@ Enter envía    /help comandos`
 		p := &Painter{Words: es}
 		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
 			Ask: &AskView{ID: "q"}}))
-		mustContain(t, s.text(), "ojo", "Se compactó la charla", "Permiso para edit", "Reintento 2 de 3",
-			"falló el proveedor", "en cola: después esto", "una pista", "  uno\n  dos", "no pide permisos")
+		mustContain(t, s.text(), "ojo", "Se resumió la charla", "Permiso para edit", "Reintento 2 de 3",
+			"falló el proveedor", "cuando termine: después esto", "una pista", "  uno\n  dos", "no pide permisos")
 		if row, col := s.Cursor(); !strings.Contains(s.Row(row), "│  uno") || col != 6 {
 			t.Errorf("cursor at %q col %d", s.Row(row), col)
 		}
 		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false), Value: "no quiero"}},
 			chat.Event{Type: chat.Compacting})
 		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100}))
-		mustContain(t, unmargined(s.text()), "edit  a.go × no lo permitiste\n  no quiero", "Compactando")
+		mustContain(t, unmargined(s.text()), "edit  a.go × no lo permitiste\n  no quiero", "Resumiendo la charla", "Esc frenar")
 		if strings.Contains(s.text(), "Permiso para") {
 			t.Errorf("an answered permission stays:\n%s", s.text())
 		}
@@ -410,9 +413,9 @@ Enter envía    /help comandos`
 			tool("7", chat.ActionRead, "read", `{"path":"c.go"}`),
 			chat.Event{Type: chat.ToolOutput, ID: "7", Text: "A MEDIAS"})
 		got := paint(c, "")
-		mustContain(t, got, "Miró    a.go\nBuscó   \"x\"\n\nMiró    no.go × falló\n  no existe",
+		mustContain(t, got, "Miró    a.go\n\nBuscó   \"x\"\n  HALLADO\n\nMiró    no.go × falló\n  no existe",
 			"+3 -1\n        b.go\n\nedit  vieja.go\n  de una sesión vieja")
-		lacks(t, got, "CONTENIDO", "HALLADO", "EDITADO", "ESCRITO", "A MEDIAS")
+		lacks(t, got, "CONTENIDO", "EDITADO", "ESCRITO", "A MEDIAS")
 	})
 
 	t.Run("troubles", func(t *testing.T) {
@@ -586,7 +589,7 @@ func TestRenderAsk(t *testing.T) {
 		{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}},
 	} {
 		got = draw(ask, AskView{Message: true})
-		mustContain(t, got, "Enter lo deja en cola", "la pregunta sigue abierta", "  borrador")
+		mustContain(t, got, "Enter ahora, Ctrl+Q al terminar", "la pregunta sigue abierta", "  borrador")
 		if strings.Contains(got, "→ ") || strings.Contains(got, "Elegida") || strings.Contains(got, "El número") {
 			t.Errorf("%s: it still looks like choosing:\n%s", ask.Kind, got)
 		}
@@ -835,9 +838,9 @@ func TestRenderLanguages(t *testing.T) {
 		{name: "working", view: View{Chat: chatOf(started)}, es: []string{"Trabajando…"}, en: []string{"Working…"}},
 		{name: "compacting and queue", view: View{Chat: chatOf(chat.Event{Type: chat.Compacting},
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"y"}}})},
-			es: []string{"Compactando la charla…", "en cola: y"}, en: []string{"Compacting the chat…", "queued: y"}},
+			es: []string{"Resumiendo la charla…", "cuando termine: y"}, en: []string{"Summing up the chat…", "when it finishes: y"}},
 		{name: "compacted", view: View{Chat: chatOf(chat.Event{Type: chat.Compacted})},
-			es: []string{"— Se compactó la charla —"}, en: []string{"— The chat was compacted —"}},
+			es: []string{"— Se resumió la charla —"}, en: []string{"— The chat was summed up —"}},
 		{name: "retry", view: retry(chat.Attempt{Number: 2, Trouble: chat.TroubleServer, Error: "e"}),
 			es: []string{"Reintento 2: falló el proveedor (e)"}, en: []string{"Retry 2: the provider failed (e)"}},
 		{name: "retry of", view: retry(chat.Attempt{Number: 2, Max: 3, Trouble: chat.TroubleLimit}),
@@ -848,9 +851,7 @@ func TestRenderLanguages(t *testing.T) {
 			es: []string{"Reintento 2 de 3 en 4s: error"}, en: []string{"Retry 2 of 3 in 4s: error"}},
 		{name: "thinking", view: View{Chat: chatOf(started, chat.Event{Type: chat.Thinking, ID: "1", Text: "z"})},
 			es: []string{"pensando: z"}, en: []string{"thinking: z"}},
-		{name: "one hidden line", view: tool(chat.Event{Text: "1\n2\n3\n4\n5\n6"}),
-			es: []string{"… 1 línea antes"}, en: []string{"… 1 earlier line\n"}},
-		{name: "hidden lines", view: tool(chat.Event{Text: "1\n2\n3\n4\n5\n6\n7"}),
+		{name: "hidden lines", view: tool(chat.Event{Text: "1\n2\n3\n4\n5"}),
 			es: []string{"… 2 líneas antes"}, en: []string{"… 2 earlier lines"}},
 		{name: "failed", view: tool(chat.Event{Failed: true}), es: []string{"× falló"}, en: []string{"× failed"}},
 		{name: "blocked", view: tool(chat.Event{Failed: true, Blocked: true}), es: []string{"× bloqueada"}, en: []string{"× blocked"}},
@@ -885,8 +886,8 @@ func TestRenderLanguages(t *testing.T) {
 		{name: "reason", view: permission(chat.CoversProject, AskView{Selected: 3}),
 			es: []string{"› 3  No   si querés, escribí qué preferís que haga", "Enter contestar que no"}, en: []string{"› 3  No   if you like", "Enter answer no"}},
 		{name: "message", view: permission(chat.CoversProject, AskView{Message: true}),
-			es: []string{"Enter lo deja en cola; la pregunta sigue abierta. Esc frena."},
-			en: []string{"Enter queues it; the question stays open. Esc stops."}},
+			es: []string{"Enter ahora, Ctrl+Q al terminar; la pregunta sigue abierta. Esc frena."},
+			en: []string{"Enter now, Ctrl+Q when done; the question stays open. Esc stops."}},
 		{name: "input", view: asks(chat.Ask{Kind: chat.AskInput, Title: "?"}, AskView{}),
 			es: []string{"Escribí la respuesta y Enter:"}, en: []string{"Type your answer, then Enter:"}},
 		{name: "editor", view: asks(chat.Ask{Kind: chat.AskEditor, Title: "?"}, AskView{}),
@@ -926,8 +927,8 @@ func TestRenderLanguages(t *testing.T) {
 			[]string{"The provider failed", "Send the message again; if it keeps failing, switch models with /model."}},
 		{chat.TroubleCut, []string{"Se cortó la conexión o el motor", "Mandá el mensaje de nuevo."},
 			[]string{"The connection dropped or the engine stopped", "Send the message again."}},
-		{chat.TroubleTooLong, []string{"Demasiado largo: la charla o la respuesta no entran", "Achicá lo que pediste, o empezá otra charla: salí con /exit y abrí nxy shell."},
-			[]string{"Too long: the chat or the answer does not fit", "Ask for less, or start a new chat: leave with /exit and run nxy shell."}},
+		{chat.TroubleTooLong, []string{"Demasiado largo: la charla o la respuesta no entran", "Usá /compact o achicá el pedido; o empezá otra charla: salí con /exit y abrí nxy shell."},
+			[]string{"Too long: the chat or the answer does not fit", "Use /compact or ask for less; or start a new chat: leave with /exit and run nxy shell."}},
 		{chat.TroubleOther, []string{"Error", "Mandá el mensaje de nuevo; si se repite, probá otro modelo con /model."},
 			[]string{"Error", "Send the message again; if it happens again, try another model with /model."}},
 	}

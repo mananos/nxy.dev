@@ -37,9 +37,16 @@ const (
 	CtrlC
 	CtrlD
 	CtrlS
+	CtrlO
+	CtrlT
+	CtrlQ
+	CtrlR
 	PageUp
 	PageDown
-	Undo // Ctrl+Z or Ctrl+_
+	Undo        // Ctrl+Z or Ctrl+_
+	Find        // Ctrl+F
+	PrevMessage // Ctrl or Alt with Up
+	NextMessage // Ctrl or Alt with Down
 	// The mouse. These carry where it happened.
 	WheelUp
 	WheelDown
@@ -74,11 +81,12 @@ var controls = map[byte]Kind{
 	0x08: WordBackspace,
 	0x17: WordBackspace,   // Ctrl+W
 	0x01: Home, 0x05: End, // Ctrl+A, Ctrl+E
-	0x02: Left, 0x06: Right, // Ctrl+B, Ctrl+F
+	0x02: Left, 0x06: Find, // Ctrl+B, Ctrl+F
 	0x10: Up, 0x0e: Down, // Ctrl+P, Ctrl+N
 	0x15: KillToStart, 0x0b: KillToEnd, // Ctrl+U, Ctrl+K
 	0x03: CtrlC, 0x04: CtrlD,
-	0x13: CtrlS,
+	0x11: CtrlQ, 0x12: CtrlR, 0x13: CtrlS,
+	0x0f: CtrlO, 0x14: CtrlT,
 	0x1a: Undo, 0x1f: Undo, // Ctrl+Z, Ctrl+_
 }
 
@@ -297,6 +305,10 @@ func (d *Decoder) csi(out *[]Key) int {
 			kind = WordRight
 		case Delete:
 			kind = WordDelete
+		case Up:
+			kind = PrevMessage
+		case Down:
+			kind = NextMessage
 		}
 	}
 	*out = append(*out, Key{Kind: kind})

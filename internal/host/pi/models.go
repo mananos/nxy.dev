@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -155,6 +156,12 @@ func (s *Session) request(req callRequest) {
 		s.waiting = append(s.waiting, req)
 		return
 	}
+	if req.cmd.Type == "compact" {
+		if err := s.refuses(); err != nil {
+			req.reply <- callResult{err: err}
+			return
+		}
+	}
 	id := s.write(req.cmd)
 	s.calls[id] = &call{callRequest: req, timer: s.deadline(id)}
 }
@@ -172,7 +179,15 @@ func (s *Session) answered(c *call, r envelope) {
 			}
 			why = withLogin(s.opts.Words, why, model)
 		}
-		no := &chat.Problem{Trouble: kind, Err: words.NewFault("pi.change_refused", "why", why)}
+		said := words.NewFault("pi.change_refused", "why", why)
+		if c.cmd.Type == "compact" {
+			if s.stopping != nil { // however Pi says it, it was stopped
+				c.reply <- callResult{err: ErrStopped}
+				return
+			}
+			said = words.NewFault("pi.compaction_failed", "why", why)
+		}
+		no := &chat.Problem{Trouble: kind, Err: said}
 		if c.cmd.Type == "set_model" { // it stays in the session, as a rejected message does
 			s.emit(chat.Event{Type: chat.Notice, Level: "error", Text: s.opts.Words.Error(no), Trouble: no.Trouble})
 		}
@@ -217,6 +232,7 @@ func (s *Session) replacingMissing() bool {
 // then asking for its state.
 func (s *Session) prepare() {
 	s.preparing, s.missing, s.failed = true, nil, nil
+	s.compaction = compaction{} // the new process says it again
 	s.late = time.After(s.opts.prepare)
 	s.step(command{Type: "get_commands"})
 }
@@ -351,5 +367,32 @@ func (s *Session) context(r envelope) {
 			use.Window = u.ContextWindow
 		}
 	}
+	// only with what Pi does with the model in use: that of another one says
+	// nothing of this one
+	if c := s.compaction; use.Window != nil && c.Enabled && c.Model == s.opts.Model {
+		limit := max(*use.Window-c.Reserve, 0)
+		use.Limit = &limit
+	}
 	s.emit(chat.Event{Type: chat.Context, Context: use})
+}
+
+// compactionStatus is the reserved key of the status the extension sends with
+// what Pi does to sum up the conversation with the chosen model.
+const compactionStatus = "nxy:compaction"
+
+// compaction is that: Pi sums up once the context is over the window less
+// Reserve.
+type compaction struct {
+	Model   string `json:"model"` // provider/id
+	Reserve int    `json:"reserve"`
+	Enabled bool   `json:"enabled"`
+}
+
+// summing takes it. What cannot be read leaves it not known.
+func (s *Session) summing(status string) {
+	var c compaction
+	if json.Unmarshal([]byte(status), &c) != nil {
+		c = compaction{}
+	}
+	s.compaction = c
 }

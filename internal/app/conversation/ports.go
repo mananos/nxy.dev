@@ -11,6 +11,8 @@ type Engine interface {
 	Events() <-chan chat.Event
 	// Send gives it a message.
 	Send(text string) error
+	// SendLater gives it a message that waits for the running turn to end.
+	SendLater(text string) error
 	// Stop ends the running turn and returns what was waiting in the queue.
 	Stop() chat.Pending
 	// Answer replies to an open question.
@@ -31,6 +33,9 @@ type Engine interface {
 	// Restart launches an idle engine again in the same conversation, so that it
 	// takes what was installed meanwhile; with a turn going on it refuses.
 	Restart() error
+	// Compact sums up the conversation, taking care of what notes say, and
+	// returns once it did; Stop cuts it. With a turn going on it refuses.
+	Compact(notes string) error
 	// Close ends the engine. It can be repeated.
 	Close() error
 }

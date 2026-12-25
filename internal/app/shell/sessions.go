@@ -48,7 +48,7 @@ func (s *shell) switchTo(id string) {
 	switch {
 	case id == s.ID:
 		return
-	case s.chat.Turn.Running || s.sending != nil || len(s.waiting) > 0 || s.stopping || s.changing > 0 || s.ask != nil:
+	case s.chat.Turn.Running || s.sending != nil || len(s.waiting) > 0 || s.stopping || s.summing != nil || s.changing > 0 || s.ask != nil:
 		s.say(s.Words.Say("shell.sessions.busy"))
 		return
 	}
@@ -79,11 +79,13 @@ func (s *shell) entered(c change) {
 		return
 	}
 	o := c.opened
+	s.closeFind()
 	s.painter.Reset()
 	s.pace, s.questions = pace{}, chat.OpenQuestions{}
 	s.Chat, s.ID = o.Chat, o.ID
+	s.alerts = alerts{title: s.alerts.title, touched: s.alerts.touched} // of another conversation
 	s.list.engine, s.list.args, s.list.of = nil, nil, s.list.of+1
-	s.rejected, s.unusable = "", o.Missing
+	s.rejected, s.unusable, s.retried = "", o.Missing, false
 	s.chat, s.last = o.Chat.Snapshot()
 	s.heading = o.Chat.Title()
 	s.painter.Note(s.chat)

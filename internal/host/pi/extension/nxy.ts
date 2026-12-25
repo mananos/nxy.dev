@@ -39,6 +39,24 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => choose(ctx.model?.provider));
 	pi.on("model_select", (event) => choose(event.model.provider));
 
+	// When Pi sums up the conversation with a model, for nxy to say how much is
+	// left. It is imported here: a Pi without it, or a setting that cannot be
+	// read, tells nothing and breaks nothing else.
+	const summing = async (model: { provider: string; id: string } | undefined, ctx: any) => {
+		try {
+			const { SettingsManager } = await import("@earendil-works/pi-coding-agent");
+			const settings = SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() });
+			const { enabled, reserveTokens } = settings.getCompactionSettings(model as never);
+			const of = `${model!.provider}/${model!.id}`;
+			// The key is reserved: nxy takes it as the setting of that model.
+			ctx.ui.setStatus("nxy:compaction", JSON.stringify({ model: of, reserve: reserveTokens, enabled }));
+		} catch {
+			// nxy says the context that is left
+		}
+	};
+	pi.on("session_start", (_event, ctx) => summing(ctx.model, ctx));
+	pi.on("model_select", (event, ctx) => summing(event.model, ctx));
+
 	// Pi leaves grep, find and ls off. The grep and find of Pi run a program
 	// that Pi downloads if it is not there: without it they stay off.
 	// What is missing is told to nxy, which warns the person.

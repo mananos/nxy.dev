@@ -199,7 +199,8 @@ func TestShellLogin(t *testing.T) {
 					t.Fatalf("not told before lending:\n%s", got)
 				}
 				s.expect(want.done)
-				if got := s.engine.refreshed(); len(got) != 2 || got[0] != "" || got[1] != "solo" {
+				// their names, at rest; those of the list; and the one entered
+				if got := s.engine.refreshed(); len(got) != 3 || got[0] != "" || got[1] != "" || got[2] != "solo" {
 					t.Fatalf("refreshed %q", got)
 				}
 				s.type_("sigue\r")
@@ -435,7 +436,7 @@ func TestShellNoProvider(t *testing.T) {
 		s.type_("\r")
 		store.chose(t, "a")
 		s.type_("hola\r")
-		s.expect("en cola: hola")
+		s.expect("va ahora: hola")
 		close(opening)
 		s.expect(title)
 		s.esc()

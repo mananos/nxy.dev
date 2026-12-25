@@ -35,6 +35,7 @@ type ownCommand struct {
 
 // own are the commands of the shell.
 var own = map[string]ownCommand{
+	"compact":  {run: (*shell).compact, about: "shell.command.compact"},
 	"copy":     {run: (*shell).copyReply, about: "shell.command.copy"},
 	"model":    {run: (*shell).models, about: "shell.command.model"},
 	"effort":   {run: (*shell).efforts, about: "shell.command.effort"},
@@ -47,8 +48,8 @@ var own = map[string]ownCommand{
 }
 
 // submit takes a message of the box: a command of the shell runs at once, and
-// the rest waits its turn to be sent.
-func (s *shell) submit(text string) {
+// the rest waits its turn to be sent; later, for the running turn to end.
+func (s *shell) submit(text string, later bool) {
 	s.unhint()
 	if name, arg, ok := command(text); ok && own[name].run != nil && !strings.Contains(text, "\n") {
 		if s.switching && name != "exit" {
@@ -60,7 +61,7 @@ func (s *shell) submit(text string) {
 		return
 	}
 	s.newer = ""
-	s.waiting = append(s.waiting, text)
+	s.waiting = append(s.waiting, message{text: text, later: later})
 	s.dispatch()
 }
 
@@ -89,7 +90,7 @@ func (s *shell) checked(o offered) {
 		s.delivered(o.err)
 	case has(o.commands, name):
 		engine := s.Chat
-		s.aside(func() { s.sent <- engine.Send(m.text) })
+		s.aside(func() { s.sent <- give(engine, m) })
 	default:
 		s.sending = nil
 		if s.coming == m {
@@ -108,10 +109,26 @@ func has(commands []chat.CommandInfo, name string) bool {
 // restore puts back in the box what was not sent, with what waited behind it,
 // and reports whether there was any.
 func (s *shell) restore(first ...string) bool {
-	all := append(first, s.waiting...)
+	all := append(first, texts(s.waiting)...)
 	s.box.Restore(all)
 	s.waiting = nil
 	return len(all) > 0
+}
+
+// texts are those of the messages.
+func texts(messages []message) (out []string) {
+	for _, m := range messages {
+		out = append(out, m.text)
+	}
+	return out
+}
+
+// give sends m the way it was asked for.
+func give(engine Chat, m *message) error {
+	if m.later {
+		return engine.SendLater(m.text)
+	}
+	return engine.Send(m.text)
 }
 
 func (s *shell) help(string) {

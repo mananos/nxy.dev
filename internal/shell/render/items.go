@@ -11,9 +11,10 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// outputLines is how much of the output of a tool is shown: its end, which is
-// where it says how it went.
-const outputLines = 5
+// outputLines is how much of what a step says is shown while it is folded: the
+// end of the output of a command, which is where it says how it went, the start
+// of what a search found, and the lines an edit changed once its turn is over.
+const outputLines = 3
 
 // final reports whether an item will not change any more. A block of text stays
 // open until the turn ends, but nothing is added to it once something follows
@@ -31,10 +32,14 @@ func final(c chat.Chat, i int) bool {
 
 // permissionOf is the index of the question that asked permission for the tool
 // at i, or -1. Engines repeat the ids of calls: the search ends at the next one.
+// It ends too at the next message of the person, which the engine takes once the
+// calls ended, so that it does not go through the rest of a long chat.
 func permissionOf(c chat.Chat, i int) int {
 	id := c.Items[i].ID
 	for k := i + 1; k < len(c.Items); k++ {
 		switch it := c.Items[k]; {
+		case it.Kind == chat.KindUser:
+			return -1
 		case it.Kind == chat.KindTool && it.ID == id:
 			return -1
 		case it.Kind == chat.KindQuestion && asksFor(it, id):
@@ -69,6 +74,76 @@ type scene struct {
 	current string    // the id of the question that is being answered
 	from    int       // the items before it are not shown
 	now     time.Time // zero if what goes on is not to be timed
+	open    folds
+	live    int // the items from it on are of a turn that is not over
+	// closing: what is drawn is left in the terminal, with no shell to take keys
+	closing bool
+}
+
+// long adds to said the key that opens what is long, while there is one to take
+// it.
+func (s scene) long(said string) string {
+	if s.closing {
+		return said
+	}
+	return s.words.Say("shell.fold.long", "said", said)
+}
+
+// folds is what of the conversation was opened: all that is long, all that was
+// thought, or one item.
+type folds struct {
+	long, thought bool
+	one           int // the index of the item plus one, 0 if none
+}
+
+// unfolded reports whether all of what item i printed or changed is shown.
+func (f folds) unfolded(i int) bool { return f.long || f.one == i+1 }
+
+// blankThought reports whether nothing was thought, so nothing is shown of it.
+func blankThought(it chat.Item) bool { return strings.TrimSpace(it.Text) == "" }
+
+// thoughtLines draws what was thought at i: a row with how long it took, all of
+// it if it was opened, and while it goes on its last line.
+func thoughtLines(s scene, i int) []line {
+	w, it := s.words, s.chat.Items[i]
+	if blankThought(it) {
+		return nil
+	}
+	over, open := final(s.chat, i), s.open.thought || s.open.one == i+1
+	if !over && !open {
+		l := lastLines(it.Text)
+		return []line{{spans: []span{{w.Say("shell.thinking", "text", l[len(l)-1]), dim}}, cut: true}}
+	}
+	said := w.Say("shell.thought.untimed")
+	if over && !it.Began.IsZero() && it.Ended.After(it.Began) {
+		said = w.Say("shell.thought", "time", elapsed(w, it.Ended.Sub(it.Began), false))
+	}
+	if !open {
+		if !s.closing {
+			said = w.Say("shell.fold.thought", "said", said)
+		}
+		return []line{{spans: []span{{said, dim}}, cut: true}}
+	}
+	out := []line{text(said, dim)}
+	for _, l := range lines(it.Text) {
+		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, lead: 2})
+	}
+	return out
+}
+
+// summaryLines draws the compaction at i: a row saying it happened and how long
+// its summary is, followed by the summary if it was opened.
+func summaryLines(s scene, i int) []line {
+	w := s.words
+	said := lines(s.chat.Items[i].Text)
+	if len(said) == 0 {
+		return []line{text(w.Say("shell.compacted"), dim)}
+	}
+	if !s.open.unfolded(i) {
+		folded := w.Say("shell.compacted.folded", "n", len(said))
+		return []line{{spans: []span{{s.long(folded), dim}}, cut: true}}
+	}
+	return append([]line{text(w.Say("shell.compacted"), dim)}, markdown(strings.Trim(Clean(s.chat.Items[i].Text), "\n"))...)
 }
 
 // itemLines draws an item.
@@ -93,10 +168,8 @@ func itemLines(s scene, i int) []line {
 		if s := strings.Trim(Clean(it.Text), "\n"); s != "" {
 			out = markdown(s)
 		}
-	case chat.KindThinking: // only while it goes on
-		if l := lastLines(it.Text); !final(c, i) && len(l) > 0 {
-			out = []line{{spans: []span{{w.Say("shell.thinking", "text", l[len(l)-1]), dim}}, cut: true}}
-		}
+	case chat.KindThinking:
+		out = thoughtLines(s, i)
 	case chat.KindTool:
 		out = stepLines(s, i)
 	case chat.KindQuestion:
@@ -116,12 +189,12 @@ func itemLines(s scene, i int) []line {
 			st = dim
 		}
 		if it.Trouble != "" {
-			out = troubleLines(w, it.Trouble, it.Text)
+			out = troubleLines(w, it.Trouble, it.Text, false)
 			break
 		}
 		out = noticeLines(it.Text, st)
 	case chat.KindCompacted:
-		out = []line{text(w.Say("shell.compacted"), dim)}
+		out = summaryLines(s, i)
 	}
 	if len(out) == 0 || i == 0 || looked(c, i) && follows(c, i, s.from) {
 		return out
@@ -136,7 +209,7 @@ func looked(c chat.Chat, i int) bool {
 		return false
 	}
 	t := stepOf(c, i)
-	return (t.Action == chat.ActionRead || t.Action == chat.ActionSearch) && !t.Open && !t.Failed && t.ran()
+	return (t.Action == chat.ActionRead || t.Action == chat.ActionSearch && !t.found()) && !t.Open && !t.Failed && t.ran()
 }
 
 // follows reports whether what is drawn before item i is one of those steps.
@@ -233,30 +306,55 @@ func TroubleWords(w *words.Words, t chat.Trouble) string {
 	return w.Say("shell.trouble.other")
 }
 
-var todos = map[chat.Trouble]string{
-	chat.TroubleLimit:   "shell.todo.limit",
-	chat.TroubleLogin:   "shell.todo.login",
-	chat.TroubleServer:  "shell.todo.server",
-	chat.TroubleCut:     "shell.todo.cut",
-	chat.TroubleTooLong: "shell.todo.too_long",
+// todos are the keys of what to do: without and with the key that tries again.
+var todos = map[chat.Trouble][2]string{
+	chat.TroubleLimit:   {"shell.todo.limit", "shell.todo.limit.again"},
+	chat.TroubleLogin:   {"shell.todo.login", "shell.todo.login.again"},
+	chat.TroubleServer:  {"shell.todo.server", "shell.todo.server.again"},
+	chat.TroubleCut:     {"shell.todo.cut", "shell.todo.cut.again"},
+	chat.TroubleTooLong: {"shell.todo.too_long", "shell.todo.too_long.again"},
 }
 
 // todo says what to do about a failure told with why. One of no known kind that
-// takes more than a line brings its own instructions.
-func todo(w *words.Words, t chat.Trouble, why string) string {
-	if key, ok := todos[t]; ok {
-		return w.Say(key)
+// takes more than a line brings its own instructions. again: it is that of a turn
+// that can be tried again with a key.
+func todo(w *words.Words, t chat.Trouble, why string, again bool) string {
+	keys, ok := todos[t]
+	if !ok {
+		if len(lines(why)) > 1 {
+			return ""
+		}
+		keys = [2]string{"shell.todo.other", "shell.todo.other.again"}
 	}
-	if len(lines(why)) > 1 {
-		return ""
+	if again {
+		return w.Say(keys[1])
 	}
-	return w.Say("shell.todo.other")
+	return w.Say(keys[0])
+}
+
+// lastAsked is the last message of the person, if there is any.
+func lastAsked(c chat.Chat) (string, bool) {
+	for i := len(c.Items) - 1; i >= 0; i-- {
+		if c.Items[i].Kind == chat.KindUser {
+			return c.Items[i].Text, true
+		}
+	}
+	return "", false
+}
+
+// Retryable is the message to send to try again the last turn, if it failed and
+// nothing goes on.
+func Retryable(c chat.Chat) (string, bool) {
+	if c.Turn.Running || c.Turn.Result != chat.Failed || c.Retry != nil || c.Compacting {
+		return "", false
+	}
+	return lastAsked(c)
 }
 
 // Explain is a failure told in a text: what happened and what to do.
 func Explain(w *words.Words, t chat.Trouble, why string) string {
 	out := TroubleWords(w, t) + ": " + why
-	if next := todo(w, t, why); next != "" {
+	if next := todo(w, t, why, false); next != "" {
 		out += "\n" + next
 	}
 	return out
@@ -280,23 +378,23 @@ func whyLines(why string, indent string) []line {
 
 // troubleLines draws a failure: what kind it is, what was said of it and what to
 // do.
-func troubleLines(w *words.Words, t chat.Trouble, why string) []line {
+func troubleLines(w *words.Words, t chat.Trouble, why string, again bool) []line {
 	out := append([]line{text(TroubleWords(w, t), attention)}, whyLines(why, "  ")...)
-	if next := todo(w, t, why); next != "" {
-		out = append(out, line{spans: []span{{next, attention}}})
+	if next := todo(w, t, why, again); next != "" {
+		out = append(out, line{spans: []span{{next, attention}}, retry: again})
 	}
 	return out
 }
 
 // endLines says how a turn that did not finish well ended, and closes one that
-// is known to have taken some time.
-func endLines(w *words.Words, t chat.Turn) []line {
+// is known to have taken some time. again: there is a message to try it with.
+func endLines(w *words.Words, t chat.Turn, again bool) []line {
 	var out []line
 	switch t.Result {
 	case chat.Stopped:
 		out = []line{{}, text(w.Say("shell.turn.stopped"), dim)}
 	case chat.Failed:
-		out = append([]line{{}}, troubleLines(w, t.Trouble, t.Error)...)
+		out = append([]line{{}}, troubleLines(w, t.Trouble, t.Error, again)...)
 	}
 	if !t.Began.IsZero() && !t.Ended.IsZero() {
 		took := elapsed(w, t.Ended.Sub(t.Began), false)
