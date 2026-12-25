@@ -23,6 +23,16 @@ func RunAttached(ctx context.Context, spec TreeSpec) (exit int, interrupted bool
 	if len(spec.Env) > 0 {
 		c.Env = append(c.Environ(), spec.Env...)
 	}
+	return attached(ctx, c)
+}
+
+// RunScript runs the script at path with args like RunAttached: a batch file on
+// Windows, a script of sh elsewhere.
+func RunScript(ctx context.Context, path string, args []string) (exit int, interrupted bool, err error) {
+	return attached(ctx, scriptCmd(ctx, path, args))
+}
+
+func attached(ctx context.Context, c *exec.Cmd) (exit int, interrupted bool, err error) {
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 
 	// Notify and not Ignore: an ignored signal stays ignored in the child.

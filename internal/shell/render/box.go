@@ -20,6 +20,7 @@ const (
 	MenuModel
 	MenuSessions
 	MenuLogin
+	MenuUpdate
 )
 
 var plates = map[MenuKind]string{
@@ -27,6 +28,7 @@ var plates = map[MenuKind]string{
 	MenuModel:    "shell.box.model",
 	MenuSessions: "shell.box.sessions",
 	MenuLogin:    "shell.box.login",
+	MenuUpdate:   "shell.box.update",
 }
 
 // compactBelow are the rows of a screen under which the box of messages is only

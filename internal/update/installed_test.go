@@ -26,9 +26,15 @@ func TestNewest(t *testing.T) {
 	put("junk", "nxy.exe")
 	os.WriteFile(filepath.Join(bin, "nxy.cmd"), []byte("shim"), 0o644)
 
+	put("9.1.0-beta.1", "nxy.exe") // a beta is never picked
+
 	v, p := Newest(bin, "windows")
 	if v != "2.3.0" || p != filepath.Join(bin, "2.3.0", "nxy.exe") {
 		t.Fatalf("Newest = %q %q", v, p)
+	}
+	put("2.4.0-rc.1", "nxy.exe") // an rc still counts
+	if v, _ := Newest(bin, "windows"); v != "2.4.0-rc.1" {
+		t.Fatalf("Newest with an rc = %q", v)
 	}
 	if v, p := Newest(bin, "linux"); v != "" || p != "" {
 		t.Fatalf("linux has no nxy without extension here: %q %q", v, p)

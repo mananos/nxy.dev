@@ -62,6 +62,17 @@ type Config struct {
 	// KeepDefaults saves the model and the effort, empty if not known, that new
 	// chats start with; nil if there is no way to.
 	KeepDefaults func(model, effort string) error
+	// Warning is shown in the chat on opening, and not saved; empty says nothing.
+	Warning string
+	// Trial is the version in use if it is not a final one, which the screen
+	// always says.
+	Trial string
+	// Updates is asked once, after the first screen, what there is new; nil if
+	// there is no way to update.
+	Updates Updates
+	// Install is the line that installs the shell, shown by /update when there
+	// is no Updates.
+	Install string
 }
 
 // message is one given to Send, which has not returned yet.
@@ -112,6 +123,13 @@ type shell struct {
 	recent  []recent      // the saved conversations offered at the start
 	recents chan []recent // what the list of them gave
 
+	newer string      // a new version to tell of, until a message is sent
+	news  chan string // what Updates gave
+
+	downloading string     // the version being downloaded, if one is
+	found       chan found // what looking for a new version gave
+	downloaded  chan taken // how a download ended
+
 	menu      *picker       // the list that takes the keys, if any
 	pane      render.Pane   // the view in place of the conversation, if any
 	changes   chan change   // what came of the requests about the model
@@ -150,7 +168,7 @@ func Run(ctx context.Context, c Config) (err error) {
 		c.Guard = askGuard
 	}
 	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1), named: make(chan map[string]string),
-		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
+		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), found: make(chan found), downloaded: make(chan taken), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
 	s.painter.Words, s.painter.NoColor, s.painter.Color256 = c.Words, c.NoColor, c.Color256
 	snapshot, last := c.Chat.Snapshot()
 	s.chat, s.last, s.heading = snapshot, last, c.Chat.Title()
@@ -172,6 +190,9 @@ func Run(ctx context.Context, c Config) (err error) {
 	}
 	defer func() { err = errors.Join(err, s.leave()) }() // a panic goes on after it
 	s.measure()
+	if c.Warning != "" {
+		s.chat.Apply(chat.Event{Type: chat.Notice, Level: "warning", Text: c.Warning})
+	}
 	s.painter.Note(s.chat)
 	s.nextQuestion()
 	s.unusable = c.Choose
@@ -193,6 +214,7 @@ func Run(ctx context.Context, c Config) (err error) {
 	if err := s.paint(); err != nil {
 		return err
 	}
+	s.readNews() // only now, so that opening does not wait for it
 	for {
 		select {
 		case <-ctx.Done():
@@ -246,6 +268,11 @@ func Run(ctx context.Context, c Config) (err error) {
 			s.told(c)
 		case s.recent = <-s.recents:
 		case s.names = <-s.named:
+		case s.newer = <-s.news:
+		case f := <-s.found:
+			s.offer(f)
+		case t := <-s.downloaded:
+			s.installed(t)
 		case c := <-s.changes:
 			s.changed(c)
 		case err := <-s.refused:
@@ -423,6 +450,16 @@ func (s *shell) timing() bool {
 		}))
 }
 
+// readNews asks apart whether there is a new version.
+func (s *shell) readNews() {
+	u, ctx := s.Updates, s.ctx
+	if u == nil {
+		return
+	}
+	s.news = make(chan string, 1)
+	s.aside(func() { s.news <- u.Newer(ctx) })
+}
+
 // measure reads the size of the terminal and reports whether it changed.
 func (s *shell) measure() bool {
 	cols, rows, err := s.Screen.Size()
@@ -446,13 +483,16 @@ func (s *shell) view() render.View {
 		c.Queue.FollowUp = append(slices.Clone(c.Queue.FollowUp), here...)
 	}
 	hint := s.hint
+	if hint == "" && s.newer != "" {
+		hint = s.Words.Say("shell.news", "version", s.newer)
+	}
 	if s.leaving != nil {
 		hint = s.Words.Say("shell.leave_hint")
 	}
 	v := render.View{
 		ModelName: s.names[s.chat.Model],
 		Words:     s.Words, Chat: c, Text: s.box.Text(), Cursor: s.box.Cursor(),
-		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Hint: hint, Ask: s.askView(), Menu: s.menuView(), Pane: s.paneView(),
+		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Trial: s.Trial, Hint: hint, Ask: s.askView(), Menu: s.menuView(), Pane: s.paneView(),
 		Now: time.Now(), Title: s.heading, Project: s.Project, Branch: s.branch,
 	}
 	for _, r := range s.recent {

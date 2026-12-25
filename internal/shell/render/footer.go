@@ -22,6 +22,7 @@ type View struct {
 	Height int    // rows of the terminal
 	NoAsk  bool   // tools run without asking
 	Hint   string // a line of whoever runs the shell, above the box
+	Trial  string // the version in use, if it is not a final one
 	Ask    *AskView
 	Menu   *Menu     // nil if there is none
 	Pane   Pane      // another view in place of the conversation, nil if none
@@ -52,9 +53,11 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	// a question in a low window takes all of it: it is not answered unseen
 	if low := v.Menu == nil && asked(v) != nil && v.Height < compactBelow; low {
 		room = max(v.Height, 1)
-	} else if l := footerLine(v); len(l.spans) > 0 { // with nothing to say it takes no row
-		l.cut = true
-		foot = wrap(l, v.Width, noColor)
+	} else {
+		for _, l := range footerLines(v) {
+			l.cut = true
+			foot = append(foot, wrap(l, v.Width, noColor)...)
+		}
 	}
 	if len(foot) >= room {
 		foot = foot[:room-1]
@@ -185,12 +188,13 @@ func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, c
 	return out, cursorRow, cursorCol
 }
 
-// footerLine says, where there is no panel, who answers, how full the
+// footerLines say, where there is no panel, who answers, how full the
 // conversation is and what it spent, as far as it is known: what did not come
-// with an answer is left out, never shown as 0. It also warns that permissions
-// are not asked for, if the header does not. It has no spans when there is
-// nothing to say.
-func footerLine(v View) line {
+// with an answer is left out, never shown as 0. They also warn that permissions
+// are not asked for and that the version is one of trial, if the header does
+// not; the latter has its own line when both do not fit in one. There is none
+// when there is nothing to say.
+func footerLines(v View) []line {
 	c := v.Chat
 	var said []string
 	if !v.paneled {
@@ -209,18 +213,34 @@ func footerLine(v View) line {
 		said = slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context), spentWords(v.Words, c.Usage)},
 			func(s string) bool { return s == "" })
 	}
-	var l line
-	if len(said) > 0 {
-		l = text(strings.Join(said, " · "), dim)
-	}
+	var warnings []string
 	if v.NoAsk && !headed(v) {
-		lead := []span{{v.Words.Say("shell.footer.no_ask"), attention}}
-		if len(said) > 0 {
-			lead = append(lead, span{" · ", dim})
-		}
-		l.spans = append(lead, l.spans...)
+		warnings = append(warnings, v.Words.Say("shell.footer.no_ask"))
 	}
-	return l
+	if v.Trial != "" && !headed(v) {
+		warnings = append(warnings, v.Words.Say("shell.trial", "version", oneLine(v.Trial)))
+	}
+	var out []line
+	if len(warnings) == 2 && row(canvas.Cells(strings.Join(warnings, " · "), canvas.Style{})).width() > v.Width {
+		out, warnings = []line{{spans: []span{{warnings[0], attention}}}}, warnings[1:]
+	}
+	var l line
+	for _, s := range warnings {
+		if len(l.spans) > 0 {
+			l.spans = append(l.spans, span{" · ", dim})
+		}
+		l.spans = append(l.spans, span{s, attention})
+	}
+	if len(said) > 0 {
+		if len(l.spans) > 0 {
+			l.spans = append(l.spans, span{" · ", dim})
+		}
+		l.spans = append(l.spans, text(strings.Join(said, " · "), dim).spans...)
+	}
+	if len(l.spans) > 0 { // with nothing to say it takes no row
+		out = append(out, l)
+	}
+	return out
 }
 
 func contextWords(w *words.Words, u *chat.ContextUse) string {

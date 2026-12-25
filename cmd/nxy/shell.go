@@ -175,13 +175,18 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if !ok {
 		root = dir
 	}
-	config := shell.Config{Words: said, NoAsk: f.noAsk, Sessions: held, Project: filepath.Base(root), Branch: func() string {
+	config := shell.Config{Words: said, Warning: launchWarning(said), NoAsk: f.noAsk, Sessions: held, Project: filepath.Base(root), Branch: func() string {
 		branch, _ := platform.GitBranch(dir)
 		return branch
 	}}
-	defaults, _, err := configFilePaths(dir) // the one of the user
+	defaults, ofRepo, err := configFilePaths(dir) // defaults are the one of the user
 	if err != nil {
 		return err
+	}
+	config.Trial = trialVersion()
+	config.Install = installLine(runtime.GOOS)
+	if at, ok := installedShell(); ok && plain == nil {
+		config.Updates = shellUpdates{dir: at, news: newsAllowed(defaults, ofRepo), words: said}
 	}
 	config.KeepDefaults = func(model, effort string) error { return keepShellDefaults(defaults, model, effort) }
 	// a new chat starts with what was asked for, or else with what was saved

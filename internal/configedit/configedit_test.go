@@ -115,3 +115,14 @@ func TestBatchesPauseIsABool(t *testing.T) {
 		}
 	}
 }
+
+func TestShellUpdates(t *testing.T) {
+	for _, v := range []any{true, false, nil} {
+		if ok, why := Validate("shell.updates", v); !ok {
+			t.Errorf("shell.updates=%v: %s", v, why)
+		}
+	}
+	if ok, _ := Validate("shell.updates", "no"); ok {
+		t.Error("shell.updates takes a text")
+	}
+}

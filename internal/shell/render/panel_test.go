@@ -271,3 +271,32 @@ func TestLeash(t *testing.T) {
 	s, _ := drawn(t, v)
 	mustContain(t, s.text(), " modelo  Elegí:", "─┘")
 }
+
+// TestTrial: a version of trial is on the screen at every size, with or without
+// header and color.
+func TestTrial(t *testing.T) {
+	const trial = "3.1.0-beta.1"
+	said := es.Say("shell.trial", "version", trial)
+	if !strings.Contains(said, trial) {
+		t.Fatalf("said %q", said)
+	}
+	for _, size := range [][2]int{{150, 44}, {80, 30}, {30, 30}, {40, 8}, {24, 5}} {
+		for _, project := range []string{"", "un-proyecto-de-nombre-largo"} {
+			for _, noAsk := range []bool{false, true} {
+				for _, noColor := range []bool{false, true} {
+					v := View{Words: es, Trial: trial, Project: project, Branch: "una/rama-larga", NoAsk: noAsk,
+						Chat: talked(36000), Width: size[0], Height: size[1]}
+					s := newScreen(t, v.Width, v.Height)
+					s.write((&Painter{Words: es, NoColor: noColor}).Paint(v))
+					if got := s.text(); strings.Count(got, said) != 1 || noAsk && !strings.Contains(got, "no pide permisos") {
+						t.Errorf("%v project=%q noAsk=%v noColor=%v:\n%s", size, project, noAsk, noColor, got)
+					}
+				}
+			}
+		}
+	}
+	s, _ := drawn(t, View{Project: "tienda", Chat: talked(36000)})
+	if got := s.text(); strings.Contains(got, strings.TrimSuffix(es.Say("shell.trial", "version", ""), " ")) {
+		t.Errorf("a stable one:\n%s", got)
+	}
+}

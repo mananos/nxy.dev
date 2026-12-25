@@ -1,0 +1,108 @@
+# La shell instalada: versiones y actualización
+
+`nxy shell` instalada por su cuenta vive en `~/.nxy/shell` y se actualiza sola cuando vos lo pedís, con `nxy update`. No toca el plugin de Claude Code, que tiene su propia copia en `~/.nxy/bin` y se actualiza desde Claude Code.
+
+## Instalar
+
+No hace falta Claude Code, ni el plugin, ni npm para instalarla. En Windows, este renglón anda en PowerShell, CMD y Git Bash:
+
+```
+powershell -c "irm https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.ps1 | iex"
+```
+
+En Linux, macOS y también en Git Bash:
+
+```
+curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh | sh
+```
+
+Trae la última versión estable. Para instalar la beta, el renglón de Windows es:
+
+```
+powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.ps1))) beta"
+```
+
+y el de Linux y macOS:
+
+```
+curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh | sh -s -- beta
+```
+
+Si todavía no hay una estable de la shell, el instalador lo dice y muestra el renglón de la beta. Después abrí una terminal nueva y escribí `nxy shell`.
+
+El script consulta las versiones en GitHub, baja el programa a una carpeta temporal, comprueba la suma y deja que el programa se instale solo; la carpeta temporal se borra siempre. Si algo falla, no queda nada a medias y lo que ya tenías sigue igual. Correrlo de nuevo repara la instalación o cambia de canal. En Linux y macOS hacen falta `curl` y `sha256sum` o `shasum`.
+
+Queda en `~/.nxy/shell`, con `~/.nxy/shell/bin` primera en tu PATH: en Windows, el Path del usuario; en Linux y macOS, un renglón terminado en `# nxy shell` en los perfiles de sh, bash, zsh y fish. No toca la entrada del plugin ni `~/.local/bin/nxy`.
+
+### Qué más hace falta
+
+`nxy shell` usa Pi, que corre con Node. El instalador no los instala: si faltan, lo dice.
+
+- Node 22.19 o más nuevo, desde <https://nodejs.org> (en Windows: `winget install OpenJS.NodeJS.LTS`).
+- Pi: `npm i -g @earendil-works/pi-coding-agent`.
+
+## Sacarla
+
+1. Borrá la carpeta `~/.nxy/shell` (`%USERPROFILE%\.nxy\shell` en Windows).
+2. Sacala del PATH. En Windows, quitá `%USERPROFILE%\.nxy\shell\bin` de las variables de entorno de tu usuario. En Linux y macOS, borrá los renglones que terminan en `# nxy shell` de `~/.profile`, `~/.bashrc`, `~/.zshrc`, `~/.bash_profile` y `~/.bash_login`, y el archivo `~/.config/fish/conf.d/nxy-shell.fish`.
+
+El plugin de Claude Code, en `~/.nxy/bin`, y tus datos en `~/.nxy` quedan como están.
+
+## Los canales
+
+| Canal | Qué ofrece |
+| --- | --- |
+| `stable` (por defecto) | Sólo versiones finales (`X.Y.Z`) |
+| `beta` | La más alta de todas: betas (`X.Y.Z-beta.N`), candidatas (`X.Y.Z-rc.N`) y finales |
+
+El canal se elige con `nxy update --channel beta` y se vuelve con `nxy update --channel stable`, que ofrece la última estable aunque sea menor que la beta que tenés. Se guarda en tu carpeta de usuario: un repo no lo cambia. Si todavía no hay ninguna estable de la shell, el canal queda en `stable` y seguís con la beta hasta que salga una.
+
+## `nxy update`
+
+1. Muestra tu versión y canal, la que se puede instalar y qué cambia. Si una versión salió sin notas, muestra el enlace a su release.
+2. Pregunta. Sólo `s`, `sí`, `y` o `yes` aceptan; Enter solo es no.
+3. Baja el programa, comprueba la suma y que arranca, y guarda la que tenías como anterior.
+4. La nueva se usa la próxima vez que abras `nxy shell`.
+
+El canal que pidas se guarda si aceptás, o si no hay nada que bajar. Si decís que no, o algo falla, todo queda como estaba. Las opciones: `--channel stable|beta`, `--back` y `--lang es|en`.
+
+## `/update` en la shell
+
+Escribir `/update` hace lo mismo sin salir de la charla, en tu canal guardado (el canal se cambia sólo con `nxy update --channel`). Muestra la versión y qué cambia en el lugar de la charla, y pregunta sí o no en la caja: las notas se recorren con la rueda, RePág y AvPág, `↑↓` y Enter eligen, y Esc o «No» cierran las dos sin cambiar nada. Enter solo es no.
+
+La descarga corre aparte: podés seguir conversando y salir cuando quieras (salir la cancela y todo queda como estaba). Sólo hay una a la vez, y al terminar la charla dice que la nueva se usa al volver a abrir y cómo volver atrás. `/update` anda aunque el aviso de abajo esté apagado. En una copia que no es la de la shell instalada muestra el renglón para instalarla.
+
+## El aviso de versión nueva
+
+Después de dibujar la pantalla, la shell instalada mira en segundo plano si tu canal tiene una versión mayor que la que usás, como mucho una vez por día. Si la hay, lo dice en un renglón (`Hay 3.1.0: /update`), que se va al mandar un mensaje; nunca instala ni interrumpe, y sin internet no dice nada. Anota el día, el canal y lo hallado en `~/.nxy/shell/news.json`.
+
+Para apagarlo: `nxy config set shell.updates false` (o con `--repo`, sólo en ese repo). `nxy update` sigue andando.
+
+Con una beta o una candidata en uso, la pantalla lo dice siempre (`prueba 3.1.0-beta.1`): es una versión de prueba, y se deja con `nxy update --channel stable` o con `nxy update --back`.
+
+## Volver a la anterior
+
+`nxy update --back` vuelve a la versión anterior. No usa la red ni el plugin, y anda aunque la versión en uso esté rota: el lanzador corre la anterior.
+
+## Si se corta
+
+Una descarga cortada, o que no coincide con la suma del release, deja la versión en uso y la anterior como estaban. Si la versión elegida falta o no arranca, el lanzador abre la anterior y lo dice; `nxy update` la reemplaza.
+
+## Qué se consulta
+
+Sólo las versiones publicadas en GitHub (`https://api.github.com`), y de ahí se bajan el programa y sus sumas. No se mandan datos ni credenciales. La suma viene del mismo release que el programa: detecta una descarga dañada, no un release alterado.
+
+## Dónde quedan las versiones
+
+| Carpeta o archivo | Qué tiene |
+| --- | --- |
+| `~/.nxy/shell/<versión>/` | El programa de esa versión. Se conservan la que está en uso y la anterior |
+| `~/.nxy/shell/state` | El canal, la versión en uso y la anterior |
+| `~/.nxy/shell/news.json` | Cuándo se miró por última vez si había una versión nueva, y cuál |
+| `~/.nxy/shell/bin/` | El lanzador, que no cambia al actualizar |
+
+La copia del plugin, o una que compilaste vos, no consulta ni se actualiza: `nxy update` muestra el renglón para instalar la shell. Si la shell está instalada, `nxy update` desde la copia del plugin actualiza la shell.
+
+## Relacionados
+
+- [Configuración](configuracion.md) · [Mensajes de nxy](mensajes.md)

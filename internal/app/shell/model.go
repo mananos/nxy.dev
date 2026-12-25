@@ -411,7 +411,12 @@ func (s *shell) menuKey(k input.Key) bool {
 	return true
 }
 
+// The yes or no of /update is not filtered: typing leaves it on no, its last.
 func (p *picker) narrow(filter string) {
+	if p.kind == render.MenuUpdate {
+		p.selected = max(len(p.options)-1, 0)
+		return
+	}
 	p.filter, p.selected, p.moved = filter, 0, true
 }
 
@@ -427,6 +432,9 @@ func (s *shell) menuView() *render.Menu {
 		m.Empty = s.Words.Say("shell.menu.loading")
 	case len(p.options) == 0:
 		m.Empty = s.Words.Say("shell.menu.empty")
+	}
+	if p.kind == render.MenuUpdate {
+		m.Help = s.Words.Say("shell.update.keys")
 	}
 	if slices.ContainsFunc(p.options, func(o option) bool { return o.model }) {
 		m.Note = s.Words.Say("shell.menu.in_use")

@@ -54,6 +54,21 @@ jobs:
       - name: the screen of the shell, and the shell without a terminal
         timeout-minutes: 10
         run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellPlain' -count=1 -v
+      # nxy update and /update against a fake server, without going to the internet.
+      # bash, also on Windows: it stops at the first command that fails.
+      - name: update the shell, from a fake server
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          go test ./internal/update/... -count=1 -v
+          go test ./cmd/nxy/ -run '^(TestUpdate|TestShellUpdate|TestShellNews)$' -count=1 -v
+      # The lines of docs/shell.md against a fake server, changing the PATH of the
+      # runner: nxy is typed afterwards in new terminals.
+      - name: install the shell with one line, and use it in a new terminal
+        timeout-minutes: 10
+        env:
+          NXY_INSTALL_REAL: "1"
+        run: go test ./cmd/nxy/ -run TestShellInstall -count=1 -v
       - name: build the binary into the versioned folder
         shell: bash
         run: |

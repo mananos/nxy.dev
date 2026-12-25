@@ -24,7 +24,8 @@ type Page struct {
 	NoColor bool         // NO_COLOR was asked for
 	Title   string
 	Lines   []string
-	top     int // the first of the rows of Lines that is shown
+	Foot    string // the keys that go through it; empty says those of a list to be read
+	top     int    // the first of the rows of Lines that is shown
 }
 
 // Scroll moves what is shown n rows down, or up if negative.
@@ -35,7 +36,7 @@ func (p *Page) Rows(width, height int) [][]canvas.Cell {
 	if height <= 0 {
 		return nil
 	}
-	m := Menu{Title: p.Title, Info: true}
+	m := Menu{Title: p.Title, Info: true, Help: p.Foot}
 	total := 0
 	for _, l := range p.Lines {
 		m.Entries = append(m.Entries, MenuEntry{Text: l})

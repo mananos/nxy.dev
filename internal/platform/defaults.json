@@ -2,6 +2,7 @@
   "modules": { "filter": true, "metrics": true },
   "batches": { "pause": false },
   "branch": { "propose": true },
+  "shell": { "updates": true },
   "review": { "engine": "agent" },
   "filter": {
     "engine": "auto",

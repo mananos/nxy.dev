@@ -30,6 +30,8 @@ release:
     owner: mananos
     name: nxy.dev
   prerelease: auto
+  # The message of the tag (release.yml): with the changelog off, --release-notes is ignored.
+  header: '{{ envOrDefault "NXY_RELEASE_NOTES" "" }}'
 
 changelog:
   disable: true

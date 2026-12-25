@@ -18,14 +18,23 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - name: tag must equal the version pinned in bin/nxy.cmd
-        run: |
-          pinned=$(sed -n 's/^NXY_VERSION=//p' bin/nxy.cmd | head -n 1)
-          tag="${GITHUB_REF_NAME#v}"
-          test -n "$pinned" || { echo "no NXY_VERSION line in bin/nxy.cmd"; exit 1; }
-          test "$pinned" = "$tag" || { echo "tag $tag != shim version $pinned"; exit 1; }
+      # The pinned version, or a beta or rc above it: those leave the plugin as it is.
+      - name: the tag is the version pinned in bin/nxy.cmd, or a beta or rc above it
+        env:
+          NXY_RELEASE_TAG: ${{ github.ref_name }}
+        run: go test ./internal/archtest/ -run '^TestReleaseTag$' -count=1
       - run: go vet ./...
       - run: go test ./...
+      # checkout leaves the tag without its message, which is the notes of the release.
+      - name: notes of the release, from the message of the tag
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          end=$(openssl rand -hex 16)
+          {
+            echo "NXY_RELEASE_NOTES<<$end"
+            bash .github/scripts/tag-notes.sh "$GITHUB_REF_NAME"
+            echo "$end"
+          } >> "$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "v2.18.3"

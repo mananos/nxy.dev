@@ -85,7 +85,7 @@ internal/
   views/                 # las pantallas como datos, para quien las dibuje
   jscompat/              # semántica de JavaScript que el código portado de la 1.x necesita
   runner/                # corre `claude -p` aislado (review.engine = claude-p) con un job object; lo usa `nxy review lenses`
-  update/                # reservado para actualizar el binario
+  update/                # la shell instalada: versiones publicadas, descarga, estado y lanzadores
   archtest/              # el test que hace cumplir las reglas de abajo
 ```
 
@@ -118,6 +118,22 @@ internal/
 - **Qué lo controla:** `TestCatalogs` (falta una traducción o un dato) y `TestEnglishTone` (frases calcadas del español) en `internal/words`; `TestShellTexts` en `internal/archtest` (un texto suelto en la shell o en su extensión, una clave que no existe o que nadie usa); `TestShellLang` en `cmd/nxy` (el orden del idioma y una charla en cada uno).
 
 Consecuencia práctica: una regla de negocio nueva va en un paquete puro y se prueba sin tocar disco; la parte que toca archivos, git o la base va en un adaptador y se cablea en `cmd/nxy`. Soportar otro agente de código es escribir otro adaptador en `internal/host/`, sin tocar los casos de uso.
+
+### Las dos instalaciones: el plugin y la shell
+
+El plugin de Claude Code vive en `~/.nxy/bin/` y la shell instalada en `~/.nxy/shell/` (con `NXY_HOME`, dentro de esa carpeta): una carpeta por versión, el archivo `state` con la que está en uso y la anterior, y en `shell/bin/` el lanzador, `nxy.cmd` para CMD y PowerShell y `nxy` para sh. Ninguna necesita a la otra.
+
+Qué corre `nxy` cuando el lanzador de la shell es el que responde:
+
+| Comando | Con el plugin | Sin el plugin |
+| --- | --- | --- |
+| `shell`, `update`, `config`, `version` y `nxy` solo | la shell | la shell |
+| `hook` y los demás | `~/.nxy/bin/nxy.cmd` (el plugin) | la shell contesta que el comando es del plugin y sale con error |
+
+- El lanzador corre la versión en uso. Si falta o no contesta `version`, corre la anterior y ella lo dice; `nxy update --back` va primero a la anterior. Si ninguna arranca, muestra el comando para instalar de nuevo.
+- Al revés, la copia del plugin (`~/.nxy/bin/<versión>/`) le pasa `shell` y `update` al lanzador de la shell si está instalada, sea cual sea la versión mayor. Un build propio no pasa nada.
+- Ninguna cambia a la otra: el plugin sólo descarga y limpia dentro de `bin/`, la shell sólo dentro de `shell/`, y sus betas nunca llegan a los hooks. Borrar una carpeta deja la otra andando.
+- La copia de la shell corre sólo sus cuatro comandos, así que nunca abre `nxy.db`: una beta no puede dejar la base en un formato que el plugin no entienda.
 
 ### La base y sus migraciones
 
@@ -166,7 +182,7 @@ NXY_BIN=<carpeta>/nxy.exe claude --plugin-dir .
 - **Agregar un comando.** Una entrada en el mapa `commands` de `cmd/nxy/main.go`, un archivo `cmd/nxy/<nombre>.go` con su `run<Nombre>` y, si es un comando de Claude Code, `commands/<nombre>.md`. El comando de chat sólo corre `nxy <nombre> $ARGUMENTS` y le pide a Claude que muestre el resultado tal cual, salvo que reciba texto libre (`/nxy:mem`, `/nxy:review`): ahí Claude lo corre con Bash y el texto entre comillas simples, porque Claude Code rechaza paréntesis en un bloque `!`.
 - **El hook.** `nxy bench hook [-n 20] [-command "git status"] [-shim bin/nxy.cmd] [-bin <nxy>]` corre el hook real y muestra mínimo, mediana, p90 y máximo en ms contra un umbral de 50 ms, con el filtro apagado, prendido sin cache y prendido con cache. Siempre sale con 0.
 - **CI** (`.github/workflows/ci.yml`), en Ubuntu y Windows: `go vet ./...`, `go test ./...`, instala Pi 1.10.0 y corre `TestPiTree` y `TestPiResume` con `NXY_PI_TREE=1` (sin modelo ni cuenta: nada de lo que arranca un comando de Pi sobrevive a su árbol, y el Pi real retoma una sesión), compila el binario en la carpeta versionada, imprime la tabla del bench en el resumen del job, y prueba que cada evento de hook, pasando por el shim (en Windows, también bajo Windows PowerShell), no responde nada ni imprime errores `nxy:`. Un job aparte corre GoReleaser en modo `--snapshot` y verifica que los nombres de los binarios coincidan con lo que descarga el shim.
-- **Releases.** Un tag `v2.*` dispara `.github/workflows/release.yml`: verifica que el tag coincida con la versión fijada en `bin/nxy.cmd`, corre `go vet` y `go test` y publica con GoReleaser los binarios `nxy_<versión>_<os>_<arch>[.exe]` (Windows, Linux y macOS, amd64 y arm64) y `checksums.txt`. La versión del binario sale del tag (`internal/version`). El dueño del repo en GitHub es `mananos/nxy.dev`: el módulo de Go, GoReleaser y las URLs del shim tienen que decir lo mismo, y un test (`internal/archtest`) lo verifica.
+- **Releases.** Cada versión sale de un tag anotado (`git tag -a v2.10.0`) cuyo mensaje dice qué cambia, en palabras simples: se publica como las notas del release y es lo que muestran `nxy update` y `/update` (git descarta los renglones que empiezan con `#`). Con un tag simple el release sale sin notas y nxy muestra el enlace. Una beta (`v2.10.0-beta.1`) o una `-rc.N` no toca las versiones de `bin/nxy.cmd`, `plugin.json`, `marketplace.json` ni los docs: tiene que ser mayor que la estable fijada ahí, y sale marcada como prueba (prerelease). Un tag `v2.*` dispara `.github/workflows/release.yml` (para otra mayor hay que ampliar ese filtro): verifica que el tag sea la versión fijada en `bin/nxy.cmd` o una beta o rc mayor, corre `go vet` y `go test` y publica con GoReleaser los binarios `nxy_<versión>_<os>_<arch>[.exe]` (Windows, Linux y macOS, amd64 y arm64) y `checksums.txt`. La versión del binario sale del tag (`internal/version`). El dueño del repo en GitHub es `mananos/nxy.dev`: el módulo de Go, GoReleaser y las URLs del shim tienen que decir lo mismo, y un test (`internal/archtest`) lo verifica.
 
 ### Regenerar la portada y los diagramas de la documentación
 
