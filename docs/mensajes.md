@@ -139,6 +139,28 @@ Más en [Instalación](instalacion.md#si-algo-no-anda).
 | `nxy: --by tiene que ser day \| week \| session \| model \| agent` | `nxy trend --by` con otro valor | Usá uno de los cinco |
 | `nada que importar: la 1.x no dejó memoria ni archivos de review o filtro para <carpeta>` | `nxy legacy import` en un repo sin datos de la 1.x | Nada |
 
+### `nxy update`
+
+Más en [La shell instalada](shell.md).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `Tenés la <versión>, canal <canal>.` y `Se puede instalar la <versión>.` | Hay otra versión en tu canal | Leé qué cambia y contestá `¿La instalo? [s/N]` |
+| `Listo: la <versión> se usa la próxima vez que abras nxy shell. …` | Quedó instalada | Cerrá y volvé a abrir la shell |
+| `No se cambió nada.` | No contestaste que sí | Nada |
+| `No hay nada que bajar: tenés la última de tu canal.` | No hay una más nueva | Nada |
+| `Todavía no hay una versión estable de la shell. …` | Pediste `stable` y sólo hay betas | Nada: seguís con la beta hasta que salga una estable |
+| `Volviste a la <versión>: …` | `--back` anduvo | Cerrá y volvé a abrir la shell |
+| `Esta copia de nxy no es la de la shell instalada: …` | Corriste la copia del plugin o una compilada por vos | Corré el renglón que muestra para instalar la shell |
+| `No hay una versión anterior a la que volver.` | `--back` sin una anterior | Nada |
+| `Hay otra actualización en curso. …` | Otro `nxy update` está corriendo | Esperá y probá de nuevo |
+| `No pude consultar las versiones en GitHub: <causa>` · `La respuesta de GitHub no se entiende: <causa>` | Sin red, o GitHub contestó otra cosa | Revisá la red y probá de nuevo |
+| `Se llegó al límite de consultas por hora de GitHub. …` | Muchas consultas desde tu red | Probá más tarde |
+| `La descarga no se completó: <causa>` · `No pude comprobar la suma de la descarga: …` | La descarga se cortó o no coincide; la versión en uso quedó como estaba | Probá de nuevo |
+| `La versión nueva no arranca: <causa>` | El programa bajado no corre; en Windows suele ser el antivirus | [Windows Defender](instalacion.md#windows-defender) |
+| `No pude guardar la actualización: <causa>` | No se pudo escribir en `~/.nxy/shell` | Revisá los permisos y el espacio en disco |
+| `«<canal>» no es un canal: …` · `<opción> no es una opción de nxy update` · `a <opción> le falta el valor` | Argumentos incorrectos | `nxy update [--channel stable\|beta \| --back] [--lang es\|en]` |
+
 ## Relacionados
 
 - [Instalación](instalacion.md) · [El freno](gate.md) · [El filtro](rtk.md) · [Memoria](memoria.md)

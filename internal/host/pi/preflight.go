@@ -48,6 +48,15 @@ func notInstalled(err error) error {
 	return explain(err)
 }
 
+// Missing says what Pi lacks to be launched, Pi itself or node, and how each is
+// solved; nil when nothing does.
+func Missing() error {
+	if _, err := Locate(); err != nil {
+		return notInstalled(err)
+	}
+	return nil
+}
+
 // Preflight says whether there is a provider to talk to, once Pi is open. One
 // whose control says that nobody is signed in does not count. The control is
 // waited for only when every model is of a provider that has one.

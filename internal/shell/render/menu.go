@@ -42,12 +42,12 @@ func menuRows(w *words.Words, m Menu, width, most int, noColor bool) (out []row,
 	help := cmp.Or(m.Help, w.Say("shell.menu.help"))
 	var head row
 	if m.Info {
-		help = w.Say("shell.menu.help_info")
+		help = cmp.Or(m.Help, w.Say("shell.menu.help_info"))
 		head = wrap(line{spans: []span{{m.Title, attention}}, cut: true}, width, noColor)[0]
 		cursorCol = head.width()
 	} else {
 		said := []span{{m.Title + ": " + oneLine(m.Filter), bold}}
-		if m.Kind == MenuModel && strings.HasSuffix(m.Title, "?") {
+		if (m.Kind == MenuModel || m.Kind == MenuUpdate) && strings.HasSuffix(m.Title, "?") {
 			said = []span{{m.Title, bold}}
 			if f := oneLine(m.Filter); f != "" {
 				said = append(said, span{"  " + f, plain})

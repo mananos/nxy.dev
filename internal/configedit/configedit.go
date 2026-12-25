@@ -42,7 +42,8 @@ func init() {
 		Field{ID: "batches.pause", Path: []string{"batches", "pause"}, Options: []any{true, false}},
 		Field{ID: "branch.propose", Path: []string{"branch", "propose"}, Options: []any{true, false}},
 		Field{ID: "review.engine", Path: []string{"review", "engine"}, Options: toAny(Engines)},
-		Field{ID: "shell.lang", Path: []string{"shell", "lang"}, Options: []any{"es", "en"}})
+		Field{ID: "shell.lang", Path: []string{"shell", "lang"}, Options: []any{"es", "en"}},
+		Field{ID: "shell.updates", Path: []string{"shell", "updates"}, Options: []any{true, false}})
 }
 
 func toAny(s []string) []any {

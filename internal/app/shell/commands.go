@@ -35,6 +35,7 @@ var own = map[string]func(*shell, string){
 	"sessions": (*shell).sessions,
 	"rename":   (*shell).title,
 	"exit":     (*shell).quit,
+	"update":   (*shell).update,
 }
 
 // submit takes a message of the box: a command of the shell runs at once, and
@@ -53,6 +54,7 @@ func (s *shell) submit(text string) {
 		own[name](s, arg)
 		return
 	}
+	s.newer = ""
 	s.waiting = append(s.waiting, text)
 	s.dispatch()
 }

@@ -18,7 +18,7 @@ import (
 
 // shellPackages take every text the person reads from internal/words.
 var shellPackages = []string{"internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/app/shell", "internal/app/conversation",
-	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal"}
+	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update"}
 
 // shellFiles are the files of cmd/nxy that are the shell: the rest of the
 // command is of the plugin, whose texts are its own.
@@ -28,10 +28,13 @@ const shellFiles = "cmd/nxy/shell*.go"
 // protocol, of files or of tools, so only those that read as a text count.
 const adapter = "internal/host/pi"
 
+// updater asks GitHub: as in the adapter, only what reads as a text counts.
+const updater = "internal/update"
+
 // prose is how a text of the adapter or of its extension is told: two words in
 // a row, a capital followed by small letters, or a letter or mark of Spanish. A
 // key of the catalog counts too, to be checked.
-var prose = regexp.MustCompile(`\p{L}[,.:;!?]? +\p{L}|^\P{L}*\p{Lu}\p{Ll}|[áéíóúñÁÉÍÓÚÑ¿¡«»]|^(pi|shell|sessions?|conversation)\.`)
+var prose = regexp.MustCompile(`\p{L}[,.:;!?]? +\p{L}|^\P{L}*\p{Lu}\p{Ll}|[áéíóúñÁÉÍÓÚÑ¿¡«»]|^(pi|shell|sessions?|conversation|update)\.`)
 
 // tsToken is a comment or a literal of TypeScript, and interpolation what a
 // template fills in.
@@ -61,6 +64,10 @@ var notTexts = map[string]string{
 	"as async await break case catch chan class const continue def default defer delete do elif else enum export extends false final finally fn for from func function go if impl import in interface is let map match mod mut new nil None not null or package pub range return select self static struct super switch this throw trait true True False try type use var void while with yield": "key words of the code of an edit, to color them",
 	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
+	"Accept":        "header of a request",
+	"User-Agent":    "header of a request",
+	"Referer":       "header of a request",
+	"Retry-After":   "header of a reply",
 	"command":       "field of the input of a tool",
 	"path":          "field of the input of a tool",
 	"file_path":     "field of the input of a tool",
@@ -78,6 +85,7 @@ var notTexts = map[string]string{
 	"sessions":      "name of a command",
 	"rename":        "name of a command",
 	"exit":          "name of a command",
+	"update":        "name of a command",
 	".jsonl":        "end of the name of a file",
 	".lock":         "end of the name of a file",
 	".summary.json": "end of the name of a file",
@@ -112,6 +120,7 @@ var notTexts = map[string]string{
 	"no-ask":                        "name of an option",
 	"h":                             "name of an option",
 	"shell":                         "section of the config",
+	"updates":                       "key of the config",
 	"nxy shell: %s\n":               "name of the command before what it says",
 	"pi":                            "name of the engine, saved with the chat",
 	"NO_COLOR":                      "variable of the environment",
@@ -152,6 +161,22 @@ var notTexts = map[string]string{
 	"^\\s*(```|~~~)":            "pattern of markdown",
 
 	`^\\(msys|cygwin)-[0-9a-f]+-pty[0-9]+-(from|to)-master$`: "name of the pipe of a terminal of Git Bash",
+
+	"--lang":           "option of nxy update",
+	"--channel":        "option of nxy update",
+	"--back":           "option of nxy update",
+	"--setup":          "option of nxy update",
+	"--no-path":        "option of nxy update",
+	"-h":               "option of nxy update",
+	"--help":           "option of nxy update",
+	"0.0.0-beta.0":     "the lowest version",
+	"s":                "answer that accepts",
+	"sí":               "answer that accepts",
+	"y":                "answer that accepts",
+	"yes":              "answer that accepts",
+	"nxy update: %s\n": "name of the command before what it says",
+	`powershell -c "irm https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.ps1 | iex"`: "command that installs nxy",
+	"curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh | sh":            "command that installs nxy",
 }
 
 var (
@@ -339,7 +364,7 @@ func TestShellTexts(t *testing.T) {
 			t.Fatalf("no files in %s: %v", pattern, err)
 		}
 		var only *regexp.Regexp
-		if pattern == adapter+"/*.go" {
+		if pattern == adapter+"/*.go" || pattern == updater+"/*.go" {
 			only = prose
 		}
 		for _, path := range files {
@@ -362,6 +387,13 @@ func TestShellTexts(t *testing.T) {
 	}
 	for _, p := range extensionProblems(string(extension)) {
 		t.Errorf("extension/nxy.ts: %s", p)
+	}
+	// the scripts of the installer say theirs before there is a binary;
+	// TestInstallScripts holds them to the catalog
+	for _, name := range []string{"nxy.sh", "nxy.ps1"} {
+		for _, key := range installKey.FindAllString(readRepoFile(t, "install", name), -1) {
+			written[key] = true
+		}
 	}
 	for s := range notTexts {
 		if !used[s] {

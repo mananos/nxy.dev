@@ -89,3 +89,28 @@ type Opened struct {
 	NoProvider bool
 	Warning    error // of closing the one left
 }
+
+// Updates knows of new versions of the shell.
+type Updates interface {
+	// Newer is a version that is higher than the one running, or empty. It may
+	// take long.
+	Newer(ctx context.Context) string
+	// Offer asks what there is to install. It may take long.
+	Offer(ctx context.Context) (Offer, error)
+}
+
+// Offer is what there is to update to.
+type Offer struct {
+	Current, Channel string
+	Version          string // the one to install; empty if there is nothing to download
+	NoStable         bool   // there is nothing because no stable one has a shell yet
+	Notes            []Note
+	// Take downloads Version and leaves it for the next time the shell is
+	// opened; if it fails, or ctx is cancelled, all stays as it was. It takes long.
+	Take func(ctx context.Context) error
+}
+
+// Note is what changes in one version: its text, or else the link to read it.
+type Note struct {
+	Version, Text, Link string
+}

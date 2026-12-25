@@ -93,7 +93,23 @@ Los comandos de consola de Claude pasan por [rtk](https://github.com/rtk-ai/rtk)
 
 ## Instalación rápida
 
-En Claude Code:
+Hay dos formas de usar nxy, y ninguna necesita a la otra.
+
+**La shell**, `nxy shell`, en tu terminal y sin Claude Code. En Windows (PowerShell, CMD o Git Bash):
+
+```
+powershell -c "irm https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.ps1 | iex"
+```
+
+En Linux y macOS:
+
+```
+curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh | sh
+```
+
+Qué más hace falta, la beta y cómo sacarla: [La shell instalada](docs/shell.md).
+
+**El plugin**, en Claude Code:
 
 ```
 /plugin marketplace add mananos/nxy.dev
@@ -110,6 +126,7 @@ Todo el detalle, y qué hacer si algo no arranca: [Instalación](docs/instalacio
 | Página | De qué trata |
 | --- | --- |
 | [Instalación](docs/instalacion.md) | Requisitos, plugin, statusline y qué hacer si algo no arranca |
+| [La shell instalada](docs/shell.md) | Instalar, actualizar y sacar `nxy shell`, aparte del plugin |
 | [Primer uso](docs/primer-uso.md) | Qué hace nxy solo, qué te pregunta al principio y qué probar primero |
 | [Una feature](docs/feature.md) | `/nxy:feature` paso a paso, según el tamaño del cambio |
 | [Plan y lotes](docs/plan-y-lotes.md) | Qué trae el plan, cómo se verifica cada lote y qué hacer con un rojo |

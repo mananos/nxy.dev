@@ -2,6 +2,8 @@
 
 Cómo dejar nxy andando en Claude Code, qué herramientas opcionales suman ahorro y qué hacer si algo no arranca.
 
+Esta página es del plugin. `nxy shell`, para usar nxy en tu terminal, se instala aparte y no necesita el plugin: [La shell instalada](shell.md).
+
 ## Para qué sirve
 
 nxy es un plugin de Claude Code con un solo binario escrito en Go: no necesitás Node ni nada más. Esta página te lleva del cero a «nxy responde» en cinco pasos, y al final tiene lo que hay que hacer si el binario no baja o no corre.

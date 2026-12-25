@@ -52,6 +52,7 @@ var settingLabels = map[string]string{
 	"branch.propose": "Proponer rama al aprobar",
 	"review.engine":  "Motor de la review",
 	"shell.lang":     "Idioma de nxy shell",
+	"shell.updates":  "Buscar versiones nuevas de nxy shell",
 }
 
 // BuildConfig joins the values read with the fixed tables (stage and "does" per role, the models and

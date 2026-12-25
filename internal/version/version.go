@@ -3,6 +3,8 @@
 package version
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -10,26 +12,38 @@ import (
 // Version is the nxy version; the shim pins the same string.
 var Version = "2.9.0"
 
-// parsed is X.Y.Z with an optional -rc.N; rc < 0 means a final release.
+// The stages of one X.Y.Z, in release order.
+const (
+	stageBeta = iota
+	stageRC
+	stageFinal
+)
+
+// parsed is X.Y.Z with an optional -beta.N or -rc.N; pre is that N, 0 in a final release.
 type parsed struct {
-	n  [3]int
-	rc int
+	n     [3]int
+	stage int
+	pre   int
 }
 
 func parse(s string) (parsed, bool) {
-	p := parsed{rc: -1}
-	core := s
-	if i := strings.Index(s, "-"); i >= 0 {
-		core = s[:i]
-		pre := s[i+1:]
-		if !strings.HasPrefix(pre, "rc.") {
+	p := parsed{stage: stageFinal}
+	core, suffix, found := strings.Cut(s, "-")
+	if found {
+		name, num, _ := strings.Cut(suffix, ".")
+		switch name {
+		case "beta":
+			p.stage = stageBeta
+		case "rc":
+			p.stage = stageRC
+		default:
 			return p, false
 		}
-		n, err := strconv.Atoi(pre[3:])
+		n, err := strconv.Atoi(num)
 		if err != nil || n < 0 {
 			return p, false
 		}
-		p.rc = n
+		p.pre = n
 	}
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
@@ -45,7 +59,20 @@ func parse(s string) (parsed, bool) {
 	return p, true
 }
 
-// Compare orders two versions (X.Y.Z or X.Y.Z-rc.N): -1, 0 or 1. A text that is not a version is lower than any version.
+// Stable reports whether v is a final release, X.Y.Z.
+func Stable(v string) bool {
+	p, ok := parse(v)
+	return ok && p.stage == stageFinal
+}
+
+// Beta reports whether v is a beta, X.Y.Z-beta.N.
+func Beta(v string) bool {
+	p, ok := parse(v)
+	return ok && p.stage == stageBeta
+}
+
+// Compare orders two versions (X.Y.Z, X.Y.Z-beta.N or X.Y.Z-rc.N; beta, then rc, then final):
+// -1, 0 or 1. A text that is not a version is lower than any version.
 func Compare(a, b string) int {
 	pa, oka := parse(a)
 	pb, okb := parse(b)
@@ -57,23 +84,9 @@ func Compare(a, b string) int {
 	case !okb:
 		return 1
 	}
-	for i := range pa.n {
-		if pa.n[i] != pb.n[i] {
-			if pa.n[i] < pb.n[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	switch {
-	case pa.rc == pb.rc:
-		return 0
-	case pa.rc < 0:
-		return 1
-	case pb.rc < 0:
-		return -1
-	case pa.rc < pb.rc:
-		return -1
-	}
-	return 1
+	return cmp.Or(
+		slices.Compare(pa.n[:], pb.n[:]),
+		cmp.Compare(pa.stage, pb.stage),
+		cmp.Compare(pa.pre, pb.pre),
+	)
 }

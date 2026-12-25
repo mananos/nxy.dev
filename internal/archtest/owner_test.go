@@ -17,8 +17,9 @@ func readRepoFile(t *testing.T, rel ...string) string {
 	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
-// The module path, the GoReleaser release target and the shim's default
-// download URLs must all name the same GitHub owner/repo. The module path may
+// The module path, the GoReleaser release target, the shim's default download
+// URLs and the list of releases of nxy update must all name the same GitHub
+// owner/repo. The module path may
 // carry a major-version suffix (/v2), which is not part of the repo name.
 func TestReleaseOwnerConsistent(t *testing.T) {
 	mod := regexp.MustCompile(`(?m)^module github\.com/([^/\s]+/[^/\s]+)(?:/v[0-9]+)?\s*$`).FindStringSubmatch(readRepoFile(t, "go.mod"))
@@ -35,6 +36,14 @@ func TestReleaseOwnerConsistent(t *testing.T) {
 	}
 	if got := owner[1] + "/" + name[len(name)-1][1]; got != want {
 		t.Errorf(".goreleaser.yaml release is %q, go.mod says %q", got, want)
+	}
+
+	list := regexp.MustCompile(`/repos/([^/\s"]+/[^/\s"]+)/releases`).FindStringSubmatch(readRepoFile(t, "internal", "update", "releases.go"))
+	if list == nil {
+		t.Fatal("internal/update/releases.go: address of the releases not found")
+	}
+	if list[1] != want {
+		t.Errorf("internal/update lists the releases of %q, go.mod says %q", list[1], want)
 	}
 
 	urls := regexp.MustCompile(`https://github\.com/([^/\s]+/[^/\s]+)/releases/download/`).FindAllStringSubmatch(readRepoFile(t, "bin", "nxy.cmd"), -1)
