@@ -48,7 +48,7 @@ func TestShellRealPi(t *testing.T) {
 	}
 
 	w.start("--model", "prueba/prueba")
-	w.expect("prueba")
+	w.expect("Prueba")
 	write("negada.txt", "3")
 	w.expect("contestar")
 	w.send("ZAFIRO\r")
