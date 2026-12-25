@@ -42,7 +42,7 @@ func TestNoColor(t *testing.T) {
 	t.Run("running", func(t *testing.T) {
 		got := paint(t, View{Chat: c})
 		mustContain(t, got, " nxy ", "3 -  viejo()", "3 +  nuevo()", "Corrió  go build", "▌ Corre   go test", "+1 -1")
-		if strings.Contains(got, "▌ Corrió") || strings.Contains(got, "te espera") {
+		if strings.Contains(got, "▌ Corrió") || strings.Contains(got, "Te pide permiso") {
 			t.Errorf("what ended looks as what runs:\n%s", got)
 		}
 	})
@@ -52,7 +52,7 @@ func TestNoColor(t *testing.T) {
 		asked.Items = append([]chat.Item(nil), c.Items...)
 		apply(&asked, chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "go test", Tool: "t", Covers: chat.CoversCommand}})
 		got := paint(t, View{Chat: asked, Ask: &AskView{ID: "q", Selected: 2}})
-		mustContain(t, got, " te espera ", "  1. ", "› 2. ")
+		mustContain(t, got, " Te pide permiso ", "  1  ", "› 2  ")
 	})
 
 	t.Run("menu", func(t *testing.T) {

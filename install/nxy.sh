@@ -84,6 +84,11 @@ nxy_install() {
   if [ -z "$tag" ] && [ -x /usr/bin/defaults ]; then
     tag=$(/usr/bin/defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[ ",]//gp')
   fi
+  # on Windows the binary speaks the language of the interface, whatever the
+  # variables say, and Git Bash may set none
+  case $(uname -s) in
+    MINGW*|MSYS*|CYGWIN*) tag=$(locale -uU 2>/dev/null) ;;
+  esac
   case $tag in
     es|es[-_.]*) lang=es ;;
     *) lang=en ;;

@@ -256,7 +256,7 @@ func TestLoginProviders(t *testing.T) {
 				asked = append(asked, e.Message)
 			}
 		}
-		if !reflect.DeepEqual(asked, []string{"/nxy-proveedores nuevo"}) {
+		if !reflect.DeepEqual(asked, []string{"/nxy-providers nuevo"}) {
 			t.Errorf("prompts = %q", asked)
 		}
 	})

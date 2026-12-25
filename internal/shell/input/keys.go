@@ -17,7 +17,7 @@ const (
 	Rune Kind = iota
 	Paste
 	Enter
-	NewLine // Ctrl+J or Alt+Enter
+	NewLine // Ctrl+J, or Enter with a modifier
 	Esc
 	Tab
 	Backspace
@@ -39,6 +39,7 @@ const (
 	CtrlS
 	PageUp
 	PageDown
+	Undo // Ctrl+Z or Ctrl+_
 	// The mouse. These carry where it happened.
 	WheelUp
 	WheelDown
@@ -78,6 +79,7 @@ var controls = map[byte]Kind{
 	0x15: KillToStart, 0x0b: KillToEnd, // Ctrl+U, Ctrl+K
 	0x03: CtrlC, 0x04: CtrlD,
 	0x13: CtrlS,
+	0x1a: Undo, 0x1f: Undo, // Ctrl+Z, Ctrl+_
 }
 
 // Decoder reads keys from a byte stream that may be cut anywhere. The zero value
@@ -249,11 +251,23 @@ func (d *Decoder) csi(out *[]Key) int {
 		}
 		return i + 1
 	}
-	first, mod, _ := strings.Cut(string(d.buf[2:i]), ";")
-	number, _ := strconv.Atoi(first)
-	// the modifier is 1 plus the bits shift 1, alt 2, ctrl 4
-	m, _ := strconv.Atoi(mod)
-	word := m > 0 && (m-1)&6 != 0
+	first, rest, _ := strings.Cut(string(d.buf[2:i]), ";")
+	mod, third, _ := strings.Cut(rest, ";")
+	number := param(first)
+	// the modifier is 1 plus the bits of those held and of the locks on
+	m := max(param(mod)-1, 0) &^ (capsLock | numLock)
+	// a key with a modifier, as it comes once asked for: CSI code ; modifier u,
+	// and CSI 27 ; modifier ; code ~ of xterm
+	if last == 'u' || last == '~' && number == 27 {
+		if last == '~' {
+			number = param(third)
+		}
+		if k, ok := modified(number, m); ok {
+			*out = append(*out, k)
+		}
+		return i + 1
+	}
+	word := m&(altKey|ctrlKey) != 0
 
 	kind, ok := final(last)
 	if last == '~' {
@@ -287,6 +301,94 @@ func (d *Decoder) csi(out *[]Key) int {
 	}
 	*out = append(*out, Key{Kind: kind})
 	return i + 1
+}
+
+// The bits of the modifier of a key.
+const (
+	shiftKey = 1
+	altKey   = 2
+	ctrlKey  = 4
+	capsLock = 64
+	numLock  = 128
+)
+
+// The codes that are no letter, and those of the keys that have none, which are
+// taken from the area of Unicode for private use.
+const (
+	codeBackspace = 8
+	codeTab       = 9
+	codeEnter     = 13
+	codeEsc       = 27
+	codeDelete    = 127
+	firstPrivate  = 0xe000
+	lastPrivate   = 0xf8ff
+	codePadEnter  = 57414
+)
+
+// param is the number a parameter starts with, before its subparameters; 0 if
+// it has none.
+func param(s string) int {
+	s, _, _ = strings.Cut(s, ":")
+	n, _ := strconv.Atoi(s)
+	return n
+}
+
+// modified is the key of a code, the character of the key, with its modifiers.
+// It reports false for what nothing is done with.
+func modified(code, m int) (Key, bool) {
+	if m&^(shiftKey|altKey|ctrlKey) != 0 {
+		return Key{}, false
+	}
+	is := func(kind Kind) (Key, bool) { return Key{Kind: kind}, true }
+	switch code {
+	case codeEnter, codePadEnter:
+		if m == 0 {
+			return is(Enter)
+		}
+		return is(NewLine)
+	case codeEsc:
+		return is(Esc)
+	case codeTab:
+		if m == 0 {
+			return is(Tab)
+		}
+		return Key{}, false
+	case codeBackspace, codeDelete:
+		if m&(altKey|ctrlKey) != 0 {
+			return is(WordBackspace)
+		}
+		return is(Backspace)
+	}
+	r := rune(code)
+	switch m &^ shiftKey {
+	case ctrlKey:
+		// Ctrl+_ undoes, which some tell as the key of the hyphen with Shift
+		if r == '_' || r == '/' || r == '-' && m&shiftKey != 0 {
+			return is(Undo)
+		}
+		if r = unicode.ToLower(r); r >= 'a' && r <= 'z' {
+			kind, ok := controls[byte(r-'a'+1)]
+			return Key{Kind: kind}, ok
+		}
+	case altKey:
+		switch unicode.ToLower(r) {
+		case 'b':
+			return is(WordLeft)
+		case 'f':
+			return is(WordRight)
+		case 'd':
+			return is(WordDelete)
+		}
+	case 0:
+		if code > utf8.MaxRune || !unicode.IsPrint(r) || r >= firstPrivate && r <= lastPrivate {
+			return Key{}, false
+		}
+		if m&shiftKey != 0 {
+			r = unicode.ToUpper(r)
+		}
+		return Key{Kind: Rune, Text: string(r)}, true
+	}
+	return Key{}, false
 }
 
 // skipOldMouse takes ESC [ M and the three bytes that follow it, which a

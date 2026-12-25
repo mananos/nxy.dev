@@ -1,0 +1,68 @@
+package render
+
+import (
+	"slices"
+	"strings"
+)
+
+// stream is the text that is coming out, of which only what is new is cut: the
+// lines that are whole keep their rows.
+type stream struct {
+	width int
+	text  string // the whole lines already cut, as they came
+	begun bool   // something other than empty lines is in them
+	fence string // of the block of code left open after them
+	rows  []row  // of them
+	tall  int    // the rows of the item on the last cut
+}
+
+// streaming are the rows of item i, a text that may still grow.
+func (t *talk) streaming(i, width int) []row {
+	text := t.chat.Items[i].Text
+	s := t.streams[i]
+	if s == nil || s.width != width || !strings.HasPrefix(text, s.text) {
+		s = &stream{width: width}
+		if t.streams == nil {
+			t.streams = map[int]*stream{}
+		}
+		t.streams[i] = s
+	}
+	rest := text[len(s.text):]
+	// a line is whole once something follows it: the empty ones at the end of a
+	// text are not shown
+	for end := len(rest); ; {
+		k := strings.LastIndexByte(rest[:end], '\n')
+		if k < 0 {
+			break
+		}
+		if strings.Trim(Clean(rest[k+1:]), "\n") == "" {
+			end = k
+			continue
+		}
+		part := Clean(rest[:k+1])
+		if !s.begun {
+			part = strings.TrimLeft(part, "\n")
+		}
+		if part != "" {
+			s.begun = true
+			lines := markdownFrom(strings.TrimSuffix(part, "\n"), &s.fence)
+			s.rows = append(s.rows, wrapAll(margined(lines), width, t.noColor)...)
+		}
+		s.text, rest = text[:len(s.text)+k+1], rest[k+1:]
+		break
+	}
+	out := slices.Clip(s.rows)
+	tail := strings.TrimRight(Clean(rest), "\n")
+	if !s.begun {
+		tail = strings.TrimLeft(tail, "\n")
+	}
+	if tail != "" {
+		fence := s.fence
+		out = append(out, wrapAll(margined(markdownFrom(tail, &fence)), width, t.noColor)...)
+	}
+	if i > 0 && len(out) > 0 { // the room before it
+		out = append(wrapAll([]line{{}}, width, t.noColor), out...)
+	}
+	s.tall = len(out)
+	return out
+}

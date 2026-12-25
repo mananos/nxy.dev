@@ -67,6 +67,7 @@ var notTexts = map[string]string{
 	"as async await break case catch chan class const continue def default defer delete do elif else enum export extends false final finally fn for from func function go if impl import in interface is let map match mod mut new nil None not null or package pub range return select self static struct super switch this throw trait true True False try type use var void while with yield": "key words of the code of an edit, to color them",
 	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
+	"node_modules":  "name of a folder",
 	"Accept":        "header of a request",
 	"User-Agent":    "header of a request",
 	"Retry-After":   "header of a reply",
@@ -127,6 +128,7 @@ var notTexts = map[string]string{
 	"no-ask":                        "name of an option",
 	"h":                             "name of an option",
 	"shell":                         "section of the config",
+	"animation":                     "key of the config",
 	"updates":                       "key of the config",
 	"nxy shell: %s\n":               "name of the command before what it says",
 	"pi":                            "name of the engine, saved with the chat",
@@ -161,6 +163,7 @@ var notTexts = map[string]string{
 	"GlobalLock":                    "function of Windows",
 	"GlobalUnlock":                  "function of Windows",
 	"RtlMoveMemory":                 "function of Windows",
+	"GetAsyncKeyState":              "function of Windows",
 
 	`^#{1,6}\s+(.*)$`:           "pattern of markdown",
 	`^(\s*)[-*+]\s+(.*)$`:       "pattern of markdown",
@@ -188,7 +191,7 @@ var notTexts = map[string]string{
 
 var (
 	verbs    = regexp.MustCompile(`%[-+# 0-9.*]*[a-zA-Z]`)
-	orders   = regexp.MustCompile("\x1b\\[[?0-9;]*[A-Za-z]?")
+	orders   = regexp.MustCompile("\x1b\\[[?<>0-9;]*[A-Za-z]?")
 	dataName = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
 )
 

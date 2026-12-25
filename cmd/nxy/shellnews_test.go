@@ -24,7 +24,7 @@ func (w *shellWorld) startProgram(program string) {
 	}
 	w.t.Cleanup(s.Close)
 	w.s = s
-	w.expect("falso")
+	w.expect("Uno")
 }
 
 func TestShellNews(t *testing.T) {
@@ -38,8 +38,8 @@ func TestShellNews(t *testing.T) {
 		t.Helper()
 		w := newShellWorld(t)
 		installShell(t, w.home, program, v)
-		g := fakeGitHub(t, fake, published{v: "3.2.0"})
-		t.Setenv("NXY_UPDATE_URL", g.server.URL)
+		g := fakeGitHub(t, fake, published{V: "3.2.0"})
+		t.Setenv("NXY_UPDATE_URL", g.Server.URL)
 		return w, g, filepath.Join(w.home, "shell", v, exeName("nxy"))
 	}
 	// quiet uses the shell and checks that it said nothing of versions.
@@ -65,8 +65,8 @@ func TestShellNews(t *testing.T) {
 			}
 			w.quit()
 		}
-		if len(g.asked) != 1 {
-			t.Errorf("asked %v", g.asked)
+		if len(g.Asked) != 1 {
+			t.Errorf("asked %v", g.Asked)
 		}
 		if _, err := os.Stat(filepath.Join(w.home, "shell", "3.2.0")); err == nil {
 			t.Error("it installed")
@@ -83,14 +83,14 @@ func TestShellNews(t *testing.T) {
 	t.Run("turned off by the user, without the plugin", func(t *testing.T) {
 		w, g, program := on(t, stable, "3.0.0")
 		r := runProgram(t, w.home, map[string]string{"NXY_HOME": w.home}, "", program, "config", "set", "shell.updates", "false")
-		if r.code != 0 {
-			t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+		if r.Code != 0 {
+			t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 		}
 		// the repo does not turn it on again
 		mustWrite(t, filepath.Join(".nxy", "config.json"), `{"shell":{"updates":true}}`)
 		quiet(t, w, program)
-		if len(g.asked) != 0 {
-			t.Errorf("asked %v", g.asked)
+		if len(g.Asked) != 0 {
+			t.Errorf("asked %v", g.Asked)
 		}
 	})
 
@@ -99,14 +99,14 @@ func TestShellNews(t *testing.T) {
 		mustWrite(t, filepath.Join(w.home, "config.json"), `{"shell":{"updates":true}}`)
 		mustWrite(t, filepath.Join(".nxy", "config.json"), `{"shell":{"updates":false}}`)
 		quiet(t, w, program)
-		if len(g.asked) != 0 {
-			t.Errorf("asked %v", g.asked)
+		if len(g.Asked) != 0 {
+			t.Errorf("asked %v", g.Asked)
 		}
 	})
 
 	t.Run("without network", func(t *testing.T) {
 		w, g, program := on(t, stable, "3.0.0")
-		g.server.Close()
+		g.Server.Close()
 		quiet(t, w, program)
 	})
 
@@ -115,8 +115,8 @@ func TestShellNews(t *testing.T) {
 		own := filepath.Join(w.home, "dev", exeName("nxy"))
 		copyFile(t, stable, own)
 		quiet(t, w, own)
-		if len(g.asked) != 0 {
-			t.Errorf("asked %v", g.asked)
+		if len(g.Asked) != 0 {
+			t.Errorf("asked %v", g.Asked)
 		}
 	})
 
@@ -130,8 +130,8 @@ func TestShellNews(t *testing.T) {
 		}
 		env[shellTestVar] = "1"
 		r := runProgram(t, ".", env, "hola\n", program, "shell", "--lang", "es")
-		if r.code != 0 || r.stdout != "eco:hola\n" || len(g.asked) != 0 {
-			t.Errorf("code=%d stdout=%q stderr=%q asked %v (home %s)", r.code, r.stdout, r.stderr, g.asked, w.home)
+		if r.Code != 0 || r.Stdout != "eco:hola\n" || len(g.Asked) != 0 {
+			t.Errorf("code=%d stdout=%q stderr=%q asked %v (home %s)", r.Code, r.Stdout, r.Stderr, g.Asked, w.home)
 		}
 	})
 }

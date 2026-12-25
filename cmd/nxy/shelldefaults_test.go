@@ -99,10 +99,9 @@ func TestShellDefaults(t *testing.T) {
 				mustWrite(t, filepath.Join(".nxy", "config.json"), c.repo)
 			}
 			w.start(c.args...)
-			// the panel is there; the id is not waited for, because the name of
-			// the model may take its place before it is ever drawn
-			provider, _, _ := strings.Cut(c.model, "/")
-			w.expect(provider)
+			// the model is named; the id is not waited for, because the name may
+			// take its place before it is ever drawn
+			w.expect(map[string]string{"falso/uno": "Uno", "otro/dos": "Dos"}[c.model])
 			w.send("hola\r")
 			w.expect("eco:hola")
 			w.quit()

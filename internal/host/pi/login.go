@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	providersCommand = "nxy-proveedores" // the extension registers it
+	providersCommand = "nxy-providers" // the extension registers it
 	// providersStatus is the reserved key of the status the command answers with.
-	providersStatus = "nxy:proveedores"
+	providersStatus = "nxy:providers"
 )
 
 // ErrNoProgram is why LoginProgram fails when the program of a provider is not

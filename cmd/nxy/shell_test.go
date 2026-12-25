@@ -41,7 +41,7 @@ func newShellWorld(t *testing.T) *shellWorld {
 func (w *shellWorld) open(args ...string) {
 	w.t.Helper()
 	w.start(args...)
-	w.expect("falso") // the line below is there
+	w.expect("Uno") // the model is named: on the line of the box, or beside
 }
 
 // start is open without waiting for anything.
@@ -198,11 +198,11 @@ func TestShellAsk(t *testing.T) {
 		time.Sleep(time.Second)
 		w.send(keys[0])
 		for _, more := range keys[1:] {
-			w.expect("Motivo")
+			w.expect("contestar") // the keys of a no that is chosen
 			w.send(more)
 		}
 	}
-	turn("uno", "3\r", "peligroso\r")
+	turn("uno", "3", "peligroso\r")
 	w.expect("no lo permitiste")
 	w.expect("fin1:no:" + denied + "peligroso")
 	turn("uno", "1\r")
@@ -243,7 +243,7 @@ func TestShellModelFlag(t *testing.T) {
 
 	t.Run("one that is not configured opens the list", func(t *testing.T) {
 		w := newShellWorld(t)
-		w.open("--model", "falso/ninguno")
+		w.start("--model", "falso/ninguno")
 		w.expect("¿Con cuál seguimos?")
 		w.showing("› Uno")
 		w.send("\r")
@@ -254,7 +254,7 @@ func TestShellModelFlag(t *testing.T) {
 
 	t.Run("the effort asked for stays on the one chosen", func(t *testing.T) {
 		w := newShellWorld(t)
-		w.open("--model", "falso/ninguno", "--effort", "low")
+		w.start("--model", "falso/ninguno", "--effort", "low")
 		w.showing("› Uno")
 		w.send("\r") // it brings its own level
 		w.send("hola\r")

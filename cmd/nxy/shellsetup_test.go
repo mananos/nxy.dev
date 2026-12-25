@@ -250,10 +250,10 @@ func TestShellSetup(t *testing.T) {
 		for _, c := range consoles(t) {
 			user := userFolder(t)
 			r := runProgram(t, t.TempDir(), map[string]string{"NXY_HOME": user, "HOME": t.TempDir()}, "", nxy, "update", "--setup", "--no-path", "--lang", "es")
-			if r.code != 0 {
-				t.Fatalf("code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			if r.Code != 0 {
+				t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
 			}
-			wantRun(t, c.run(t, user, "", nil, "version"), 0, "3.0.0\n")
+			wantRun(t, c.Run(t, user, "", nil, "version"), 0, "3.0.0\n")
 		}
 	})
 }

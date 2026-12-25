@@ -9,6 +9,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
+	"github.com/mananos/nxy.dev/v2/internal/shell/match"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
@@ -79,6 +80,7 @@ func (e *efforts) move(step int) {
 type change struct {
 	err      error
 	list     *picker      // the one that was asked for
+	args     *arguments   // or what is completed with them
 	loaded   []option     // its options
 	missed   *picker      // to choose from: the argument named none
 	why      string       // of missed
@@ -141,26 +143,51 @@ func (s *shell) open(kind render.MenuKind, title, value string, list func() ([]o
 // models lists the models by provider, each with its levels, and last the
 // providers that have to be signed in to.
 func (s *shell) models(arg string) {
+	s.open(render.MenuModel, s.Words.Say("shell.menu.model"), arg, s.modelOptions(arg), func(p *picker) string {
+		p.filter = arg
+		return ""
+	})
+}
+
+// modelOptions reads the options of models for arg.
+func (s *shell) modelOptions(arg string) func() ([]option, error) {
 	current, effort, engine, said := s.chat.Model, s.chat.Effort, s.Chat, s.Words
 	// signing in is refused while something is going on
 	signIn := arg == "" && s.Login != nil && !s.busy()
+	// what the providers are called, kept from the last time they were listed
+	called := &s.providerNames
 	reload := func() error { return nil }
 	if signIn {
 		reload = s.reload()
 	}
-	s.open(render.MenuModel, s.Words.Say("shell.menu.model"), arg, func() ([]option, error) {
+	return func() ([]option, error) {
 		if err := reload(); err != nil {
 			return nil, err
 		}
 		models, err := engine.Models()
 		models = slices.Clone(models)
 		slices.SortStableFunc(models, func(a, b chat.ModelInfo) int { return cmp.Compare(a.Provider, b.Provider) })
+		var providers []chat.Provider
+		if err == nil && signIn {
+			// without the list there are none to sign in to: the models are what
+			// was asked for
+			if listed, unlisted := engine.Providers(""); unlisted == nil {
+				providers = listed
+				for _, p := range providers {
+					called.Store(p.ID, p.Name)
+				}
+			}
+		}
 		var out []option
 		names := shortNames(models)
 		for _, m := range models {
 			value := m.Provider + "/" + m.ID
+			group := m.Provider
+			if name, _ := called.Load(m.Provider); name != nil && name != "" {
+				group = name.(string)
+			}
 			out = append(out, option{
-				entry:  render.MenuEntry{Group: m.Provider, Text: names[value], Current: value == current},
+				entry:  render.MenuEntry{Group: group, Text: names[value], Current: value == current},
 				value:  value,
 				set:    func() error { return engine.SetModel(m.Provider, m.ID) },
 				model:  true,
@@ -168,13 +195,10 @@ func (s *shell) models(arg string) {
 			})
 		}
 		if err == nil && signIn {
-			out = append(out, signedOut(said, engine, models)...)
+			out = append(out, signedOut(said, providers, models)...)
 		}
 		return out, err
-	}, func(p *picker) string {
-		p.filter = arg
-		return ""
-	})
+	}
 }
 
 // shortNames are what the models are called, by "provider/id": the name the
@@ -247,13 +271,8 @@ func levelsOf(m chat.ModelInfo, used string, set func(string) error) *efforts {
 	return &efforts{levels: m.Efforts, marked: slices.Index(m.Efforts, used), set: set}
 }
 
-// signedOut are the providers to sign in to that have no model listed. Without
-// the list of providers there are none: the models are what was asked for.
-func signedOut(said *words.Words, engine Chat, models []chat.ModelInfo) []option {
-	providers, err := engine.Providers("")
-	if err != nil {
-		return nil
-	}
+// signedOut are the providers to sign in to that have no model listed.
+func signedOut(said *words.Words, providers []chat.Provider, models []chat.ModelInfo) []option {
 	var out []option
 	for _, p := range providers {
 		if p.Ready || slices.ContainsFunc(models, func(m chat.ModelInfo) bool { return m.Provider == p.ID }) {
@@ -304,8 +323,14 @@ func (s *shell) take(o option, keep bool) {
 
 // efforts lists the levels of the model in use.
 func (s *shell) efforts(arg string) {
+	s.open(render.MenuModel, s.Words.Say("shell.menu.effort"), arg, s.effortOptions(),
+		func(*picker) string { return s.Words.Say("shell.level_unknown", "level", arg) })
+}
+
+// effortOptions reads the options of efforts.
+func (s *shell) effortOptions() func() ([]option, error) {
 	current, engine := s.chat.Effort, s.Chat
-	s.open(render.MenuModel, s.Words.Say("shell.menu.effort"), arg, func() ([]option, error) {
+	return func() ([]option, error) {
 		levels, err := engine.Efforts()
 		var out []option
 		for _, level := range levels {
@@ -316,18 +341,25 @@ func (s *shell) efforts(arg string) {
 			})
 		}
 		return out, err
-	}, func(*picker) string { return s.Words.Say("shell.level_unknown", "level", arg) })
+	}
 }
 
 // changed takes what came of a request about the model. What waited for a change
 // that was not made goes back to the box.
 func (s *shell) changed(c change) {
+	if c.args != nil {
+		if c.args == s.list.args { // else it is no longer written
+			c.args.options = c.loaded
+		}
+		return
+	}
 	if c.list != nil {
 		if c.list != s.menu {
 			return // it was closed meanwhile
 		}
 		if c.err != nil {
-			s.menu, s.hint = nil, s.failure(c.err)
+			s.menu = nil
+			s.warn(s.failure(c.err))
 			return
 		}
 		c.list.options, c.list.loading = c.loaded, false
@@ -350,20 +382,25 @@ func (s *shell) changed(c change) {
 		c.then(s)
 	case c.missed != nil:
 		c.missed.current()
-		s.menu, s.hint = c.missed, c.why
+		s.menu = c.missed
+		s.warn(c.why)
 		s.restore()
 	case c.said != "":
-		s.hint = c.said
+		s.say(c.said)
 	}
 }
 
-// shown are the options that pass the filter: those with every word of it.
+// shown are the options that pass the filter: those with the letters of every
+// word of it. They stay in their order, which keeps the groups together.
 func (p *picker) shown() []option {
-	words := strings.Fields(strings.ToLower(p.filter))
+	words := strings.Fields(p.filter)
 	var out []option
 	for _, o := range p.options {
-		all := strings.ToLower(o.value + " " + o.entry.Text)
-		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(all, w) }) {
+		all := o.value + " " + o.entry.Text
+		if !slices.ContainsFunc(words, func(w string) bool {
+			_, ok := match.Match(w, all)
+			return !ok
+		}) {
 			out = append(out, o)
 		}
 	}
@@ -391,7 +428,8 @@ func (s *shell) menuKey(k input.Key) bool {
 	case input.Enter:
 		if p.selected < len(shown) {
 			chosen := shown[p.selected]
-			s.menu, s.hint = nil, ""
+			s.menu = nil
+			s.unhint()
 			if chosen.then != nil {
 				chosen.then(s)
 				break
@@ -400,7 +438,8 @@ func (s *shell) menuKey(k input.Key) bool {
 		}
 	case input.CtrlS:
 		if s.KeepDefaults != nil && p.selected < len(shown) && shown[p.selected].model {
-			s.menu, s.hint = nil, ""
+			s.menu = nil
+			s.unhint()
 			s.take(shown[p.selected], true)
 		}
 	case input.Left:

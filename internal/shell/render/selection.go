@@ -118,6 +118,9 @@ func (t *talk) selected(width int) string {
 			if at.before(first.place) || last.place.before(at) {
 				continue
 			}
+			if p.air {
+				continue
+			}
 			switch {
 			case !started:
 			case p.joins:
@@ -141,7 +144,7 @@ func (t *talk) selected(width int) string {
 func (p *Painter) spot(col, row int) (spot, bool) {
 	shown := p.talk.shown
 	y := row - p.top
-	col = max(col, 0)
+	col = max(col-p.left, 0)
 	switch {
 	case y < 0:
 		y, col = 0, 0
@@ -160,7 +163,7 @@ func (p *Painter) spot(col, row int) (spot, bool) {
 // Press starts marking at a cell of the screen, if it is of the conversation.
 func (p *Painter) Press(col, row int) {
 	p.talk.mark = nil
-	if col >= p.width || row < p.top || row >= p.top+p.room {
+	if col-p.left >= p.width || row < p.top || row >= p.top+p.room {
 		return
 	}
 	if at, ok := p.spot(col, row); ok {

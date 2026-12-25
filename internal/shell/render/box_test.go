@@ -26,7 +26,7 @@ func TestBoxPlate(t *testing.T) {
 	rule := func(got, start string) {
 		t.Helper()
 		for _, r := range strings.Split(got, "\n") {
-			if strings.HasPrefix(r, start+" ─") && strings.HasSuffix(r, "─") && Width(r) == 60 {
+			if strings.HasPrefix(r, "╭─"+start+" ─") && strings.HasSuffix(r, "─╮") && Width(r) == 56 {
 				return
 			}
 		}
@@ -34,51 +34,58 @@ func TestBoxPlate(t *testing.T) {
 	}
 
 	// writing: who the box is of, and the keys under it
-	got := draw(View{Text: "hola", Cursor: 4})
+	got := draw(View{Chat: chat.Chat{Items: underway}, Text: "hola", Cursor: 4})
 	rule(got, " nxy  Listo")
-	mustContain(t, got, "─\n  hola\nEnter envía    /help comandos")
+	mustContain(t, got, "─╮\n  hola\n╰─", "─╯\n  Enter envía    /help comandos")
 
 	// what it does now, and for how long
 	var c chat.Chat
 	c.ApplyAt(chat.Event{Type: chat.TurnStarted}, began)
 	got = draw(View{Chat: c, Now: began.Add(14 * time.Second)})
-	rule(got, " nxy  Trabajando…  14 s")
+	rule(got, " nxy  Trabajando…")
+	mustContain(t, got, " 14 s ─╮")
 	mustContain(t, got, "Esc frena    /help comandos")
 	c.ApplyAt(chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Action: chat.ActionRun,
 		Input: json.RawMessage(`{"command":"go test"}`)}, began.Add(10*time.Second))
-	rule(draw(View{Chat: c, Now: began.Add(16 * time.Second)}), " nxy  Corre go test  6 s")
+	got = draw(View{Chat: c, Now: began.Add(16 * time.Second)})
+	rule(got, " nxy  Corre go test")
+	mustContain(t, got, " 6 s ─╮")
 
 	// what goes on apart is above the box
 	apply(&c, chat.Event{Type: chat.Retry, Retry: &chat.Attempt{Number: 2, Trouble: chat.TroubleServer}},
 		chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después"}}})
 	got = draw(View{Chat: c, Hint: "una pista"})
 	rule(got, " nxy")
-	mustContain(t, got, "Reintento 2: falló el proveedor\nen cola: después\nuna pista\n nxy ─")
+	mustContain(t, got, "Reintento 2: falló el proveedor\n  en cola: después\n  una pista\n╭─ nxy ─")
 
 	// what waits for the person
 	var q chat.Chat
 	apply(&q, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q",
 		Question: &chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "rm x", Covers: chat.CoversCommand}})
 	got = draw(View{Chat: q, Ask: &AskView{ID: "q"}})
-	rule(got, " te espera  ¿Corro este comando?")
-	mustContain(t, got, "─\n$ rm x\n\n  1. sí")
+	rule(got, " Te pide permiso")
+	mustContain(t, got, "Correr un comando\n  $ rm x\n\n    1  Sí, esta vez")
 	if strings.Contains(got, "Trabajando") || strings.Contains(got, " nxy ") {
 		t.Errorf("it also says it works:\n%s", got)
 	}
-	mustContain(t, draw(View{Words: words.New("en"), Chat: q, Ask: &AskView{ID: "q"}}), " waiting for you  Shall I run this command? ─")
+	mustContain(t, draw(View{Words: words.New("en"), Chat: q, Ask: &AskView{ID: "q"}}), " Asking permission ─", "Run a command")
 
 	// the lists, each with its plate and its filter
 	for kind, want := range map[MenuKind]string{MenuPlain: " nxy", MenuModel: " modelo", MenuSessions: " charlas", MenuLogin: " entrar"} {
 		got = draw(View{Menu: &Menu{Kind: kind, Title: "Elegí", Filter: "me", Entries: []MenuEntry{{Text: "media"}}}})
 		rule(got, want+"  Elegí: me")
-		mustContain(t, got, "─\n› media\nEscribí para filtrar")
+		listed := "─╮\n › media\n╰─"
+		if kind == MenuModel { // further from the side, and with air around
+			listed = "─╮\n\n  › media\n\n╰─"
+		}
+		mustContain(t, got, listed, "─╯\n  Escribí para filtrar")
 	}
 
 	// the cursor of a list goes after the filter
 	s := newScreen(t, 60, 20)
 	s.write((&Painter{Words: es}).Paint(View{Words: es, Width: 60, Height: 20,
 		Menu: &Menu{Kind: MenuModel, Title: "Elegí el modelo", Filter: "me"}}))
-	if row, col := s.Cursor(); col != Width(" modelo  Elegí el modelo: me") || !strings.HasPrefix(s.Row(row), " modelo ") {
+	if row, col := s.Cursor(); col != Width(" modelo  Elegí el modelo: me")+4 || !strings.Contains(s.Row(row), "╭─ modelo ") {
 		t.Errorf("cursor at %q col %d", s.Row(row), col)
 	}
 }

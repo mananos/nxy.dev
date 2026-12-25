@@ -19,7 +19,7 @@ func TestShellBranch(t *testing.T) {
 		w.done <- Run(ctx, Config{Screen: w.screen, Chat: w.engine, Words: words.New("es"), NoColor: true,
 			Project: "tienda", Branch: func() string { return branch.Load().(string) }})
 	}()
-	w.sees("tienda   rama   main")
+	w.sees("tienda  ·  main")
 	branch.Store("otra")
-	w.sees("tienda   rama   otra")
+	w.sees("tienda  ·  otra")
 }

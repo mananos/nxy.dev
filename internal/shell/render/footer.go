@@ -9,6 +9,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -18,6 +19,10 @@ type View struct {
 	Chat   chat.Chat
 	Text   string // of the box
 	Cursor int    // byte of Text the cursor is before
+	// Sent is a message on its way that Chat does not have yet, given at SentAt:
+	// it is seen as its last block, at work. Empty if there is none.
+	Sent   string
+	SentAt time.Time
 	Width  int    // cells of the terminal
 	Height int    // rows of the terminal
 	NoAsk  bool   // tools run without asking
@@ -25,6 +30,7 @@ type View struct {
 	Trial  string // the version in use, if it is not a final one
 	Ask    *AskView
 	Menu   *Menu     // nil if there is none
+	List   *List     // of commands over the box, nil if not open
 	Pane   Pane      // another view in place of the conversation, nil if none
 	Now    time.Time // by which what is running is timed; zero leaves it without
 	// Title is that of the conversation; Project and Branch are where the person
@@ -36,25 +42,36 @@ type View struct {
 	// number of the one Enter would go on with, 0 for none.
 	Recent []Recent
 	Marked int
+	// Animate: while there is work, a light runs by the clock of Now. It takes
+	// colors.
+	Animate bool
 
 	// top is the first row shown of the question, if it does not fit whole
 	top int
+	// margin are the rows left empty over the screen, and as many under it
+	margin int
 	// paneled: the panel is beside, which says who answers
 	paneled bool
+	// home: the start has the screen
+	home bool
+	// open are the items that are open questions, if known: the Painter follows
+	// them, and they are not looked for
+	open  []int
+	known bool
 }
 
 // bottom is what goes below the conversation, leaving it at least a row, where
 // the cursor is in it, the row of the plate of the box, -1 if it has none, and
 // how the question in it is gone through.
 func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, scroll askScroll) {
-	room := max(v.Height-1, 1)
+	room := max(v.Height-2*v.margin-1, 1)
 
 	var foot []row
 	// a question in a low window takes all of it: it is not answered unseen
 	if low := v.Menu == nil && asked(v) != nil && v.Height < compactBelow; low {
 		room = max(v.Height, 1)
 	} else {
-		for _, l := range footerLines(v) {
+		for _, l := range margined(footerLines(v)) {
 			l.cut = true
 			foot = append(foot, wrap(l, v.Width, noColor)...)
 		}
@@ -64,17 +81,35 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	}
 	room -= len(foot)
 
-	above := append([]row{{}}, wrapAll(statusLines(v), v.Width, noColor)...)
+	above := append([]row{{}}, wrapAll(margined(statusLines(v)), v.Width, noColor)...)
 	var box []row
 	plated := true
 	switch q := asked(v); {
 	case v.Menu != nil:
-		box, cursorCol = menuRows(v.Words, *v.Menu, v.Width, max(room-len(above), min(room, 4)), noColor)
+		wide, pad := v.Width, 0
+		if v.home { // in the column of the box, which it takes the place of
+			wide, _ = homeColumn(v.Width) // wider only for what does not fit in it
+			wide = min(max(wide, menuWidth(v.Words, *v.Menu, noColor)), v.Width)
+			pad = (v.Width - wide) / 2
+		}
+		box, cursorCol = menuRows(v.Words, *v.Menu, wide, max(room-len(above), min(room, 4)), v.Height >= compactBelow, noColor)
+		if pad > 0 {
+			cursorCol += pad
+			for i := range box {
+				box[i] = indented(box[i], pad)
+			}
+		}
 	case q != nil:
-		i := slices.IndexFunc(v.Chat.Items, func(it chat.Item) bool { return it.Question == q })
-		above, box, cursorRow, cursorCol, scroll = questionBox(v, v.Chat.Items[i], above, room, noColor)
+		above, box, cursorRow, cursorCol, scroll = questionBox(v, v.Chat.Items[askedAt(v)], above, room, noColor)
 	default:
-		box, cursorRow, cursorCol = writeBox(v, room, len(above), noColor)
+		listed := 0                   // the rows the list asks for
+		if v.List != nil && !v.home { // at the start it is drawn over, moving nothing
+			listed = min(len(v.List.Entries), listMost) + 2
+		}
+		box, cursorRow, cursorCol = writeBox(v, room, len(above)+listed, noColor)
+		if v.List != nil && !v.home { // what is going on gives way to it
+			above = append(above, listOver(v, v.Width, room-len(box), noColor)...)
+		}
 		plated = v.Height >= compactBelow
 	}
 	// with no room for all of it, what is above the box goes first
@@ -143,48 +178,53 @@ func Retrying(w *words.Words, a chat.Attempt) string {
 	return s
 }
 
-// boxRows draws the message being written, and finds the cursor in it. It cuts
-// by character, so that the cursor is exact.
-func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, cursorCol int) {
-	width = max(width, 4)
+// textWidth are the cells of a row of what is written, in a column of width: a
+// framed box leaves them to its sides and to a space before the end.
+func textWidth(width int, framed bool) int {
+	if framed {
+		return max(width-5, 2)
+	}
+	return max(width, 4) - 2
+}
+
+// boxRows draws the message being written, and finds the cursor in it. Its rows
+// are those the cursor moves by.
+func boxRows(s string, cursor, inner int, noColor bool) (out []row, cursorRow, cursorCol int) {
 	cursor = min(max(cursor, 0), len(s))
 	styles := theme(noColor)
-	var cur []canvas.Cell
-	used := 0
-	start := func(lead string) {
-		cur, used = []canvas.Cell{{Text: lead, Width: 2, Style: styles[bold]}}, 2
+	clean := Clean(s)
+	at := len(Clean(s[:cursor]))
+	lead := "  "
+	if noColor { // without the ground of the box, a sign says where it is written
+		lead = "> "
 	}
-	end := func() { out = append(out, cur) }
-	add := func(part string) {
-		for part != "" {
-			g, w := canvas.Cluster(part)
-			part = part[len(g):]
-			switch {
-			case g == "\n":
-				end()
-				start("  ")
-				continue
-			case used+w > width:
-				end()
-				start("  ")
+	rows := input.Lay(clean, inner)
+	for i, l := range rows {
+		cur, used := row{{Text: lead, Width: 2, Style: styles[bold]}}, 0
+		lead = "  "
+		// the last row that starts at or before the cursor has it
+		here := at >= l.Start && (i+1 == len(rows) || at < rows[i+1].Start)
+		for j := l.Start; j < l.End; {
+			g, w := canvas.Cluster(clean[j:l.End])
+			if here && j == at {
+				cursorRow, cursorCol = len(out), min(used, inner-1)+2
 			}
-			cur, used = append(cur, canvas.Cell{Text: g, Width: w}), used+w
+			j += len(g)
+			if used+w <= inner { // the spaces a row ends with are not seen
+				cur, used = append(cur, canvas.Cell{Text: g, Width: w}), used+w
+			} else {
+				used = inner
+			}
+		}
+		out = append(out, cur)
+		if here && at >= l.End {
+			if used >= inner { // the cursor goes to the next row
+				out = append(out, row{{Text: lead, Width: 2, Style: styles[bold]}})
+				used = 0
+			}
+			cursorRow, cursorCol = len(out)-1, used+2
 		}
 	}
-	if noColor { // without the ground of the box, a sign says where it is written
-		start("> ")
-	} else {
-		start("  ")
-	}
-	add(Clean(s[:cursor]))
-	after := Clean(s[cursor:])
-	if used >= width { // the cursor goes to the next row
-		end()
-		start("  ")
-	}
-	cursorRow, cursorCol = len(out), used
-	add(after)
-	end()
 	return out, cursorRow, cursorCol
 }
 
@@ -197,7 +237,13 @@ func boxRows(s string, cursor, width int, noColor bool) (out []row, cursorRow, c
 func footerLines(v View) []line {
 	c := v.Chat
 	var said []string
-	if !v.paneled {
+	if v.home {
+		// the line of the box says who answers
+	} else if !v.paneled && headerModel(v, false) != nil { // the header says the rest
+		if spent := spentWords(v.Words, c.Usage); spent != "" {
+			said = []string{spent}
+		}
+	} else if !v.paneled {
 		provider, model, found := strings.Cut(oneLine(c.Model), "/")
 		if name := oneLine(v.ModelName); found && name != "" {
 			model = name
@@ -221,7 +267,7 @@ func footerLines(v View) []line {
 		warnings = append(warnings, v.Words.Say("shell.trial", "version", oneLine(v.Trial)))
 	}
 	var out []line
-	if len(warnings) == 2 && row(canvas.Cells(strings.Join(warnings, " · "), canvas.Style{})).width() > v.Width {
+	if len(warnings) == 2 && row(canvas.Cells(strings.Join(warnings, " · "), canvas.Style{})).width() >= v.Width-talkMargin {
 		out, warnings = []line{{spans: []span{{warnings[0], attention}}}}, warnings[1:]
 	}
 	var l line

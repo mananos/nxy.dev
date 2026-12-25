@@ -61,6 +61,13 @@ func secretPath(path string) bool {
 		!slices.ContainsFunc(templates, func(end string) bool { return strings.HasSuffix(name, end) })
 }
 
+// HoldsKeys reports whether the file at the absolute path is one with keys, by
+// its name or by that of the file it leads to. One that cannot be told is.
+func HoldsKeys(path string) bool {
+	secret, err := leadsToSecret(path)
+	return secret || err != nil
+}
+
 // leadsToSecret reports whether the absolute path is of keys by its name or by
 // that of the file it leads to. It fails if that file cannot be told.
 func leadsToSecret(path string) (bool, error) {

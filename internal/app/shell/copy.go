@@ -38,7 +38,7 @@ func (s *shell) copyReply(string) {
 		s.copyOut(render.CleanReply(reply))
 		return
 	}
-	s.hint = s.Words.Say("shell.copy.nothing")
+	s.say(s.Words.Say("shell.copy.nothing"))
 }
 
 // copyOut puts a text in the clipboard, apart: it may take long.
@@ -56,8 +56,8 @@ func (s *shell) copyOut(text string) {
 // told says how much was copied, or why it could not be.
 func (s *shell) told(c copied) {
 	if c.err != nil {
-		s.hint = s.Words.Say("shell.copy.failed", "why", s.Words.Error(c.err))
+		s.warn(s.Words.Say("shell.copy.failed", "why", s.Words.Error(c.err)))
 		return
 	}
-	s.hint = s.Words.Say("shell.copy.done", "n", c.n)
+	s.say(s.Words.Say("shell.copy.done", "n", c.n))
 }

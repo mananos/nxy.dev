@@ -29,7 +29,7 @@ func (s *shell) update(string) {
 	case updates == nil:
 		s.updatePage(s.Words.Say("update.install"), s.Install)
 	case s.downloading != "":
-		s.hint = s.Words.Say("shell.update.busy", "version", s.downloading)
+		s.say(s.Words.Say("shell.update.busy", "version", s.downloading))
 	default:
 		list := &picker{kind: render.MenuUpdate, title: s.Words.Say("shell.update.looking"), loading: true}
 		s.menu = list
@@ -56,7 +56,8 @@ func (s *shell) offer(f found) {
 		return // it was closed meanwhile
 	}
 	if f.err != nil {
-		s.menu, s.hint = nil, s.failure(f.err)
+		s.menu = nil
+		s.warn(s.failure(f.err))
 		return
 	}
 	o := f.offer
@@ -98,7 +99,7 @@ func (s *shell) offer(f found) {
 		}},
 		{entry: render.MenuEntry{Text: s.Words.Say("shell.update.no")}, then: func(s *shell) {
 			closePage(s)
-			s.hint = s.Words.Say("update.declined")
+			s.say(s.Words.Say("update.declined"))
 		}},
 	}
 	list.selected = 1 // Enter alone is no
@@ -108,7 +109,7 @@ func (s *shell) offer(f found) {
 // Leaving cancels it.
 func (s *shell) download(o Offer) {
 	s.downloading = o.Version
-	s.hint = s.Words.Say("shell.update.downloading", "version", o.Version)
+	s.unhint() // what is under way is seen
 	ctx := s.ctx
 	s.aside(func() {
 		err := o.Take(ctx)
@@ -121,9 +122,6 @@ func (s *shell) download(o Offer) {
 
 // installed tells how a download ended in the conversation, where it stays.
 func (s *shell) installed(t taken) {
-	if s.hint == s.Words.Say("shell.update.downloading", "version", t.version) {
-		s.hint = ""
-	}
 	s.downloading = ""
 	e := chat.Event{Type: chat.Notice, Level: "note", Text: s.Words.Say("update.done", "version", t.version)}
 	if t.err != nil {

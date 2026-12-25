@@ -66,6 +66,24 @@ Si decís que no:
 
 `nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si está todo y con 1 si falta algo. No abre la shell ni guarda ninguna charla.
 
+## Escribir
+
+| Para | Qué hacer |
+| --- | --- |
+| Elegir un comando | Escribí `/`: aparece la lista con su descripción y se achica con cada letra, aunque no sean seguidas. También completa modelos, esfuerzos, charlas y proveedores |
+| Nombrar un archivo del proyecto | Escribí `@` y parte de su nombre. La ruta queda escrita en el mensaje; los archivos con claves no se ofrecen |
+| Moverte en la lista | `↑↓` eligen, Tab completa, Enter usa y Esc cierra |
+| Otro renglón sin enviar | Shift+Enter donde la terminal lo distinga; en todas, Ctrl+J, Alt+Enter o `\` al final y Enter |
+| Deshacer | Ctrl+Z o Ctrl+_ |
+| Borrar lo escrito | Ctrl+C. Con la caja vacía, dos veces sale |
+| Volver a un mensaje anterior | `↑` con el cursor en el primer renglón: recorre los últimos 100 del proyecto, también los de antes de cerrar |
+
+Un pegado grande (más de 10 renglones o 1000 letras) se ve resumido en la caja y se manda entero. La caja crece hasta un tope y después se recorre.
+
+**Shift+Enter** anda en cmd, en Windows Terminal, en Git Bash y en las terminales de Linux que distinguen las teclas con Shift (por ejemplo kitty, WezTerm, foot o xterm). En cmd y Windows Terminal, si la consola no dice junto con el Enter que Shift está apretado, nxy se lo pregunta al teclado. Donde Shift+Enter envía el mensaje (GNOME Terminal, por ejemplo), usá Ctrl+J. En Windows conviene usar Windows Terminal.
+
+La animación de mientras trabaja se apaga con `nxy config set shell.animation false`; con `NO_COLOR` tampoco hay.
+
 ## Sacarla
 
 1. Borrá la carpeta `~/.nxy/shell` (`%USERPROFILE%\.nxy\shell` en Windows).
@@ -104,6 +122,8 @@ La descarga corre aparte: podés seguir conversando y salir cuando quieras (sali
 Después de dibujar la pantalla, la shell instalada mira en segundo plano si tu canal tiene una versión mayor que la que usás, como mucho una vez por día. Si la hay, lo dice en un renglón (`Hay 3.1.0: /update`), que se va al mandar un mensaje; nunca instala ni interrumpe, y sin internet no dice nada. Anota el día, el canal y lo hallado en `~/.nxy/shell/news.json`.
 
 Para apagarlo: `nxy config set shell.updates false` (o con `--repo`, sólo en ese repo). `nxy update` sigue andando.
+
+Mientras hay trabajo una luz recorre la correa y la línea de la caja. Para que nada se mueva: `nxy config set shell.animation false`.
 
 Con una beta o una candidata en uso, la pantalla lo dice siempre (`prueba 3.1.0-beta.1`): es una versión de prueba, y se deja con `nxy update --channel stable` o con `nxy update --back`.
 

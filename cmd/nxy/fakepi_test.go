@@ -387,7 +387,7 @@ func fakeShellPi() {
 			}
 			say(map[string]any{"type": "agent_settled", "aborted": false})
 		case "get_commands":
-			respond(c.ID, map[string]any{"commands": []any{map[string]string{"name": "nxy-permisos", "source": "extension"}}})
+			respond(c.ID, map[string]any{"commands": []any{map[string]string{"name": "nxy-permissions", "source": "extension"}}})
 		case "get_state":
 			respond(c.ID, map[string]any{"model": model, "thinkingLevel": level, "sessionFile": os.Args[1] + ".jsonl"})
 		case "get_available_models":
@@ -422,7 +422,7 @@ func fakeShellPi() {
 		case "prompt":
 			// the command of the extension: it lists the providers, reading first
 			// the one named
-			if id, ok := strings.CutPrefix(c.Message, "/nxy-proveedores"); ok {
+			if id, ok := strings.CutPrefix(c.Message, "/nxy-providers"); ok {
 				id = strings.TrimSpace(id)
 				if id == "nuevo" && fakeSaved("key-nuevo") && !added {
 					added = true
@@ -437,7 +437,7 @@ func fakeShellPi() {
 				}
 				b, _ := json.Marshal(list)
 				say(map[string]any{"type": "extension_ui_request", "id": "l", "method": "setStatus",
-					"statusKey": "nxy:proveedores", "statusText": string(b)})
+					"statusKey": "nxy:providers", "statusText": string(b)})
 				respond(c.ID, nil)
 				continue
 			}

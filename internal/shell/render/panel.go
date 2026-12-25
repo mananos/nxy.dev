@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
-	"github.com/mananos/nxy.dev/v2/internal/shell/brand"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
@@ -22,11 +21,7 @@ type section []row
 // panelSections are the sections of the panel, in rows of at most width cells.
 // One without data is not there.
 func panelSections(v View, width int, noColor bool) []section {
-	var recent section
-	if Start(v.Chat) {
-		recent = recentSection(v, width, noColor)
-	}
-	return slices.DeleteFunc([]section{recent, modelSection(v, width, noColor), chatSection(v, width, noColor)},
+	return slices.DeleteFunc([]section{modelSection(v, width, noColor), chatSection(v, width, noColor)},
 		func(s section) bool { return len(s) == 0 })
 }
 
@@ -37,63 +32,21 @@ func dogRows(s sides, live, noColor bool) []row {
 	if !s.dog || noColor {
 		return nil
 	}
-	art := brand.Panel()
+	art := smallDog()
 	if !live {
-		art = brand.Off(art, 0x111112) // canvas.Panel
+		art = offDog()
 	}
 	width := s.panel - 2
 	out := make([]row, len(art))
 	for y, cells := range art {
 		from := (len(cells) - width) / 2 // as much is cut at each side
-		out[y] = brandRow(cells, from, from+width)
-	}
-	return out
-}
-
-// brandRow are the cells from one column to another of a row of a drawing of the
-// brand; outside the drawing there is the ground of the panel.
-func brandRow(cells []brand.Cell, from, to int) row {
-	var out row
-	for i := from; i < to; i++ {
-		c := canvas.Cell{Text: " ", Width: 1, Style: canvas.Style{Bg: canvas.Panel}}
-		if i >= 0 && i < len(cells) {
-			c.Text, c.Style.Bg = cells[i].Glyph, canvas.RGB(cells[i].Bg)
-			if c.Text != " " {
-				c.Style.Fg = canvas.RGB(cells[i].Fg)
+		for i := from; i < from+width; i++ {
+			c := canvas.Cell{Text: " ", Width: 1}
+			if i >= 0 && i < len(cells) {
+				c = cells[i]
 			}
+			out[y] = append(out[y], c)
 		}
-		out = append(out, c)
-	}
-	return out
-}
-
-// recentSection are the saved conversations to go on with, each with its number
-// and how long ago it was. With a list open there are none: the keys are its.
-func recentSection(v View, width int, noColor bool) section {
-	if len(v.Recent) == 0 || v.Menu != nil || width <= 0 {
-		return nil
-	}
-	look := looks(noColor)
-	title := canvas.Cells(v.Words.Say("shell.home.title"), look(canvas.Text, canvas.Panel, true))
-	if rule := width - row(title).width() - 1; rule > 0 {
-		title = append(title, canvas.Cells(" "+strings.Repeat("─", rule), look(canvas.Border, canvas.Panel, false))...)
-	}
-	out := section{canvas.Truncate(title, width)}
-	for i, r := range v.Recent {
-		marked := v.Marked == i+1
-		ground, lead := canvas.Panel, "  "
-		if marked {
-			ground, lead = canvas.Card, " >"
-		}
-		number := canvas.Cells(strconv.Itoa(i+1)+lead, look(canvas.Yellow, ground, true))
-		var age []canvas.Cell
-		if said := agoWords(v.Words, v.Now, r.Updated); said != "" {
-			age = canvas.Cells("  "+said, look(canvas.Faint, canvas.Panel, false))
-		}
-		room := max(width-row(number).width()-row(age).width(), 1)
-		line := append(row(number), canvas.Truncate(canvas.Cells(oneLine(r.Title), look(canvas.Text, ground, marked)), room)...)
-		line = append(line, canvas.Cells(strings.Repeat(" ", max(width-line.width()-row(age).width(), 0)), look(canvas.Text, canvas.Panel, false))...)
-		out = append(out, canvas.Truncate(append(line, age...), width))
 	}
 	return out
 }
@@ -147,45 +100,54 @@ func ends(left, right []canvas.Cell, width int) []row {
 	return []row{canvas.Truncate(append(out, right...), width)}
 }
 
-// modelSection is who answers: the model and the effort on their plates, the
-// provider and what was spent.
+// modelName are the provider of who answers and what its model is called, as far
+// as they are known.
+func modelName(v View) (provider, model string) {
+	provider, model, found := strings.Cut(oneLine(v.Chat.Model), "/")
+	if !found {
+		return "", provider
+	}
+	if name := oneLine(v.ModelName); name != "" {
+		model = name
+	}
+	return provider, model
+}
+
+// modelSection is who answers: the model and the effort, the provider and what
+// was spent.
 func modelSection(v View, width int, noColor bool) section {
 	look := looks(noColor)
 	c := v.Chat
-	provider, model, found := strings.Cut(oneLine(c.Model), "/")
-	if !found {
-		provider, model = "", provider
-	} else if name := oneLine(v.ModelName); name != "" {
-		model = name
-	}
-	var plates []canvas.Cell
+	provider, model := modelName(v)
+	var who []canvas.Cell
 	if model != "" {
-		plates = canvas.Cells(" "+model+" ", look(canvas.Yellow, canvas.RGB(0x33280a), true))
+		who = canvas.Cells(model, look(canvas.Text, 0, true))
 	}
-	if effort := oneLine(c.Effort); effort != "" {
-		plates = append(plates, canvas.Cells(" "+effort+" ", look(canvas.Text, canvas.RGB(0x2a2720), false))...)
-	}
+	effort := canvas.Cells(oneLine(c.Effort), look(canvas.Secondary, 0, false))
 	var out section
-	if len(plates) > 0 {
-		hint := canvas.Cells("/"+"model", look(canvas.Faint, canvas.Panel, false))
-		if row(plates).width()+2+row(hint).width() > width {
-			hint = nil
-		}
-		out = section(ends(plates, hint, width))
+	if len(who) > 0 || len(effort) > 0 {
+		out = section(ends(who, effort, width))
 	}
 	said := slices.DeleteFunc([]string{provider, spentWords(v.Words, c.Usage)}, func(s string) bool { return s == "" })
-	if len(said) > 0 {
-		cells := canvas.Cells(strings.Join(said, "   "), look(canvas.Secondary, canvas.Panel, false))
-		out = append(out, canvas.Truncate(cells, width))
+	under := canvas.Cells(strings.Join(said, "   "), look(canvas.Secondary, 0, false))
+	var hint []canvas.Cell
+	if len(out) > 0 {
+		hint = canvas.Cells("/"+"model", look(canvas.Faint, 0, false))
+		if row(under).width()+2+row(hint).width() > width {
+			hint = nil
+		}
+	}
+	if len(under) > 0 || len(hint) > 0 {
+		out = append(out, ends(under, hint, width)...)
 	}
 	return out
 }
 
-// chatSection is the conversation: its title with the line that fills up with
-// the context, since when it goes on and how much is left.
+// chatSection is the conversation: its title with how full the context is, the
+// line that fills up with it, since when it goes on and how much is left.
 func chatSection(v View, width int, noColor bool) section {
 	look := looks(noColor)
-	faint := look(canvas.Faint, canvas.Panel, false)
+	faint := look(canvas.Faint, 0, false)
 	title := oneLine(v.Title)
 	var used, window *int
 	if u := v.Chat.Context; u != nil {
@@ -198,28 +160,25 @@ func chatSection(v View, width int, noColor bool) section {
 		return nil
 	}
 
-	head := canvas.Cells(title, look(canvas.RGB(0xffffff), canvas.Panel, true))
+	head := canvas.Cells(title, look(canvas.RGB(0xffffff), 0, true))
+	var gauge, share []canvas.Cell
 	left, st := "", faint
 	switch {
 	case used != nil && window != nil:
 		percent := int(int64(*used) * 100 / int64(*window))
 		fill := canvas.Gold
 		if percent >= fullFrom {
-			fill, st = canvas.Warning, look(canvas.Warning, canvas.Panel, false)
+			fill, st = canvas.Warning, look(canvas.Warning, 0, false)
 		}
-		said := " " + strconv.Itoa(percent) + "%"
-		// the title leaves the gauge a few cells
-		if len(head) > 0 {
-			head = append(canvas.Truncate(head, max(width-Width(said)-max(width/8, 4)-1, 1)), canvas.Cell{Text: " ", Width: 1})
-		}
-		of := max(width-row(head).width()-Width(said), 0)
-		full := min((of*percent+50)/100, of)
+		share = canvas.Cells(strconv.Itoa(percent)+"%", look(fill, 0, false))
+		// the title leaves it its place
+		head = canvas.Truncate(head, max(width-row(share).width()-2, 1))
+		full := min((width*percent+50)/100, width)
 		if *used > 0 {
-			full = max(full, min(1, of))
+			full = max(full, min(1, width))
 		}
-		head = append(head, canvas.Cells(strings.Repeat("━", full), look(fill, canvas.Panel, false))...)
-		head = append(head, canvas.Cells(strings.Repeat("─", of-full), look(canvas.Border, canvas.Panel, false))...)
-		head = append(head, canvas.Cells(said, look(fill, canvas.Panel, false))...)
+		gauge = canvas.Cells(strings.Repeat("━", full), look(fill, 0, false))
+		gauge = append(gauge, canvas.Cells(strings.Repeat("─", width-full), look(canvas.Border, 0, false))...)
 		left = v.Words.Say("shell.panel.left", "left", tokens(max(*window-*used, 0)))
 	case window != nil:
 		left = v.Words.Say("shell.footer.context_max", "max", tokens(*window))
@@ -227,8 +186,11 @@ func chatSection(v View, width int, noColor bool) section {
 		left = v.Words.Say("shell.footer.context_used", "used", tokens(*used))
 	}
 	var out section
-	if len(head) > 0 {
-		out = section{canvas.Truncate(head, width)}
+	if len(head) > 0 || len(share) > 0 {
+		out = section(ends(head, share, width))
+	}
+	if len(gauge) > 0 {
+		out = append(out, gauge)
 	}
 	since := canvas.Cells(sinceWords(v, v.Chat.Items), faint)
 	rest := canvas.Cells(left, st)

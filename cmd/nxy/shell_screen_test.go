@@ -80,12 +80,12 @@ func TestShellScreen(t *testing.T) {
 	// the chat, with the panel beside
 	w.send("hola\r")
 	w.showing("eco:hola", "falso")
-	paneled := func(screen string) bool { return strings.Contains(screen, "│") || strings.Contains(screen, "┃") }
+	paneled := func(screen string) bool { return strings.Contains(screen, "├") }
 	w.shows("the panel", paneled)
 
 	// a permission
 	w.send("corre:uno\r")
-	w.showing("te espera", "1. ")
+	w.showing("Te pide permiso", "1  ")
 	time.Sleep(time.Second)
 	w.send("1\r")
 	w.showing("fin1:si")
@@ -118,10 +118,10 @@ func TestShellScreen(t *testing.T) {
 		return paneled(screen) && !strings.Contains(screen, "▀") && strings.Contains(screen, last)
 	})
 	w.resize(90, 30)
-	w.shows("no panel", func(screen string) bool { return strings.Contains(screen, "falso · Uno") })
+	w.shows("no panel", func(screen string) bool { return !paneled(screen) && strings.Contains(screen, "Uno") })
 	w.resize(150, 44)
 	w.shows("the panel back", func(screen string) bool {
-		return paneled(screen) && !strings.Contains(screen, "falso · Uno") && strings.Contains(screen, last)
+		return paneled(screen) && strings.Contains(screen, last)
 	})
 
 	// the terminal is lent, and the screen is drawn again

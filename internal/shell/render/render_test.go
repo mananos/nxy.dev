@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,13 +33,25 @@ func (s *screen) write(out string) {
 	}
 }
 
-// text is what scrolled off and what is seen.
+// text is what scrolled off and what is seen, without the margin of the screen
+// nor the sides of the frames.
 func (s *screen) text() string {
 	all := s.Text()
 	if h := s.History(); h != "" {
 		all = h + "\n" + all
 	}
-	return strings.TrimRight(all, "\n")
+	side, _ := margins(s.Size())
+	rows := strings.Split(all, "\n")
+	for i, r := range rows {
+		r = strings.TrimPrefix(r, strings.Repeat(" ", side))
+		if inner, ok := strings.CutPrefix(strings.TrimRight(r, " "), "│"); ok {
+			if inner, ok = strings.CutSuffix(inner, "│"); ok {
+				r = strings.TrimRight(inner, " ")
+			}
+		}
+		rows[i] = r
+	}
+	return strings.Trim(strings.Join(rows, "\n"), "\n")
 }
 
 // unmargined is a text of the screen without the margin of the conversation.
@@ -87,11 +100,13 @@ func TestRender(t *testing.T) {
 	)
 
 	t.Run("screen", func(t *testing.T) {
-		s := newScreen(t, 60, 23)
+		s := newScreen(t, 60, 28)
 		p := &Painter{Words: es}
-		s.write(p.Paint(View{Words: es, Chat: c, Width: 60, Height: 23}))
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 60, Height: 28}))
 		want := `
-▌ hola
+▌
+▌  hola
+▌
 
 Título
 
@@ -111,8 +126,9 @@ bash  ls -la
 
 
 
- nxy  Listo ────────────────────────────────────────────────
+╭─ nxy  Listo ` + strings.Repeat("─", 41) + `╮
   Escribí un mensaje
+╰` + strings.Repeat("─", 54) + `╯
 Enter envía    /help comandos`
 		if got := unmargined(s.text()); got != strings.TrimPrefix(want, "\n") {
 			t.Errorf("got:\n%s", got)
@@ -131,7 +147,7 @@ Enter envía    /help comandos`
 	})
 
 	t.Run("footer", func(t *testing.T) {
-		f := chat.Chat{Model: "casa/otro/chico", Effort: "low",
+		f := chat.Chat{Model: "casa/otro/chico", Effort: "low", Items: underway,
 			Context: &chat.ContextUse{Used: ptr(12000), Window: ptr(200000)},
 			Usage:   chat.Spend{Cost: ptr(0.5)}}
 		draw := func(c chat.Chat) string {
@@ -151,13 +167,13 @@ Enter envía    /help comandos`
 
 	t.Run("the footer says only what is known", func(t *testing.T) {
 		draw := func(noAsk bool, model string, events ...chat.Event) string {
-			c := chat.Chat{Model: model}
+			c := chat.Chat{Model: model, Items: slices.Clone(underway)}
 			apply(&c, events...)
 			s := newScreen(t, 90, 100)
 			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 100, NoAsk: noAsk}))
 			// what is under the box, without its plate and its keys
 			_, under, _ := strings.Cut(s.text(), "/help comandos")
-			return ">" + under
+			return ">" + unmargined(under)
 		}
 		started := chat.Event{Type: chat.TurnStarted}
 		done := chat.Event{Type: chat.TurnEnded, Result: chat.Done}
@@ -266,8 +282,8 @@ Enter envía    /help comandos`
 
 	t.Run("a hint of many lines", func(t *testing.T) {
 		s := newScreen(t, 80, 100)
-		s.write((&Painter{Words: es}).Paint(View{Words: es, Width: 80, Height: 100, Hint: "no anduvo\n\tentrar ya\nprobá de nuevo"}))
-		mustContain(t, s.text(), "no anduvo\nentrar ya\nprobá de nuevo")
+		s.write((&Painter{Words: es}).Paint(View{Words: es, Width: 80, Height: 100, Chat: chat.Chat{Items: underway}, Hint: "no anduvo\n\tentrar ya\nprobá de nuevo"}))
+		mustContain(t, unmargined(s.text()), "no anduvo\nentrar ya\nprobá de nuevo")
 	})
 
 	t.Run("states", func(t *testing.T) {
@@ -286,7 +302,7 @@ Enter envía    /help comandos`
 			Ask: &AskView{ID: "q"}}))
 		mustContain(t, s.text(), "ojo", "Se compactó la charla", "Permiso para edit", "Reintento 2 de 3",
 			"falló el proveedor", "en cola: después esto", "una pista", "  uno\n  dos", "no pide permisos")
-		if row, col := s.Cursor(); strings.TrimRight(s.Row(row), " ") != "  uno" || col != 3 {
+		if row, col := s.Cursor(); !strings.Contains(s.Row(row), "│  uno") || col != 6 {
 			t.Errorf("cursor at %q col %d", s.Row(row), col)
 		}
 		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false), Value: "no quiero"}},
@@ -336,7 +352,7 @@ Enter envía    /help comandos`
 
 		// waiting: the row of its tool says so, and the box asks
 		got := paint(c, "qa")
-		mustContain(t, got, "▌ x\n\nCorre   rm a …\n\nCorre   rm b …", "te espera  ¿Corro este comando? ─", "$ rm a\n", "1. sí")
+		mustContain(t, got, "▌  x\n▌\n\nCorre   rm a …\n\nCorre   rm b …", "Te pide permiso ─", "$ rm a\n", "1  Sí")
 		lacks(t, got, "$ rm b", "Trabajando")
 		if n := strings.Count(got, "$ rm a\n"); n != 1 {
 			t.Errorf("the command is %d times:\n%s", n, got)
@@ -371,7 +387,7 @@ Enter envía    /help comandos`
 	t.Run("a permission without a tool to show", func(t *testing.T) {
 		var c chat.Chat
 		apply(&c, chat.Event{Type: chat.TurnStarted}, permit("qa", "a"))
-		mustContain(t, paint(c, "qa"), "te espera  ¿Corro este comando? ─", "$ rm a")
+		mustContain(t, paint(c, "qa"), "Te pide permiso ─", "$ rm a")
 		apply(&c, answered("qa", chat.Answer{Confirmed: ptr(true)}))
 		mustContain(t, paint(c, ""), "Permiso para bash\n  rm a\n  → sí")
 	})
@@ -450,15 +466,15 @@ func TestRenderAsk(t *testing.T) {
 	}})
 	s := newScreen(t, 30, 200)
 	s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: narrow, Width: 30, Height: 200, Ask: &AskView{ID: "q"}}))
-	mustContain(t, strings.NewReplacer("\n", "", " ", "").Replace(s.text()), "sóloestearchivo,"+file)
+	mustContain(t, strings.NewReplacer("\n", "", " ", "").Replace(s.text()), "siempreestearchivoenestacharla:"+file)
 
 	// nor does its name give the terminal orders or hide part of it
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversFile, File: "/a\x1b]oculto\a.go"}, AskView{})
 	mustContain(t, got, "oculto", ".go")
 	// nor does it draw a row that looks like one more option
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversFile, File: "/tmp/x\n  3. no\t"}, AskView{})
-	mustContain(t, got, `sólo este archivo, "/tmp/x\n  3. no\t"`)
-	if n := strings.Count(got, "\n  3. "); n != 1 {
+	mustContain(t, got, `siempre este archivo en esta charla: "/tmp/x\n  3. no\t"`)
+	if n := strings.Count(got, "\n    3  "); n != 1 {
 		t.Errorf("%d rows look like the third option:\n%s", n, got)
 	}
 
@@ -466,8 +482,8 @@ func TestRenderAsk(t *testing.T) {
 		"Permiso para write", "a.go", "uno\n", "dos\n", "tres", "todas las ediciones", "  borrador")
 	mustContain(t, permission("edit", `{"path":"a.go","edits":[{"oldText":"viejo","newText":"nuevo"}]}`),
 		"a.go", "viejo", "nuevo", "todas las ediciones")
-	mustContain(t, permission("bash", "rm x\nrm y"), "rm x\n", "rm y", "sólo este comando")
-	mustContain(t, permission("otra", `{"n":12345678901234567}`), "12345678901234567", "sólo esta herramienta con esta misma entrada")
+	mustContain(t, permission("bash", "rm x\nrm y"), "rm x\n", "rm y", "siempre este comando")
+	mustContain(t, permission("otra", `{"n":12345678901234567}`), "12345678901234567", "siempre esta herramienta con esta misma entrada")
 
 	// what is going to run is never hidden, and still gives the terminal no order:
 	// the screen of the test fails on any
@@ -481,8 +497,8 @@ func TestRenderAsk(t *testing.T) {
 
 	// a command that names a file with secrets: only yes or no, and it says why
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "cat .env", Covers: chat.CoversOnce, Secret: ".env"}, AskView{})
-	mustContain(t, got, "nombra un archivo con claves: .env", "1. sí", "2. no, y decir por qué")
-	if strings.Contains(got, "en esta charla") || strings.Contains(got, "3. ") {
+	mustContain(t, got, "nombra un archivo con claves: .env", "1  Sí, esta vez", "2  No", "1 2 o ↑↓ y Enter")
+	if strings.Contains(got, "en esta charla") || strings.Contains(got, "3  ") {
 		t.Errorf("offers what cannot be given:\n%s", got)
 	}
 
@@ -502,7 +518,8 @@ func TestRenderAsk(t *testing.T) {
 	// a title too long for the plate is whole in the box
 	title := "Cuál de todas " + strings.Repeat("muy ", 30) + "fin"
 	got = draw(chat.Ask{Kind: chat.AskSelect, Title: title, Options: []string{"alfa"}}, AskView{})
-	mustContain(t, strings.ReplaceAll(got, "\n", " "), " te espera ─", title)
+	mustContain(t, got, " te espera ─")
+	mustContain(t, strings.Join(strings.Fields(got), " "), title)
 
 	// a permission that does not fit is gone through, saying how much is left
 	var command []string
@@ -521,7 +538,7 @@ func TestRenderAsk(t *testing.T) {
 		return l.Text()
 	}
 	got = paint()
-	mustContain(t, got, "te espera  ¿Corro este comando?", "paso 0.", "↓ ", " más", "1. sí", "3. no, y decir por qué", "El número o ↑↓")
+	mustContain(t, got, "Te pide permiso", "paso 0.", "↓ ", " más", "1  Sí", "3  No", "o ↑↓ y Enter")
 	if strings.Contains(got, "paso 29.") {
 		t.Fatalf("it fits after all:\n%s", got)
 	}
@@ -537,7 +554,7 @@ func TestRenderAsk(t *testing.T) {
 			t.Errorf("%q is never seen", step)
 		}
 	}
-	mustContain(t, paint(), "paso 29.", "↓ 0 más", "1. sí")
+	mustContain(t, paint(), "paso 29.", "↓ 0 más", "1  Sí")
 	p.ScrollAsk(-100, 0)
 	mustContain(t, paint(), "paso 0.", "↑ 0 antes")
 	apply(&long, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(true)}},
@@ -556,8 +573,8 @@ func TestRenderAsk(t *testing.T) {
 	mustContain(t, got, "1. alfa", "2. beta", "Elegida: 2. beta")
 	got = draw(chat.Ask{Kind: chat.AskInput, Title: "Nombre"}, AskView{Text: "juan", Cursor: 4})
 	mustContain(t, got, "te espera  Nombre", "Escribí la respuesta y Enter:\n  juan")
-	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Reason: true, Text: "porque no", Cursor: 9})
-	mustContain(t, got, "Motivo", "  porque no")
+	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Selected: 3, Text: "porque no", Cursor: 9})
+	mustContain(t, got, "› 3  No   porque no", "contestar que no")
 	if strings.Contains(got, "borrador") {
 		t.Errorf("the box shows while the reason is written:\n%s", got)
 	}
@@ -590,7 +607,7 @@ func TestPainterInvalidate(t *testing.T) {
 	p.Invalidate()
 	s := newScreen(t, 40, 20)
 	s.write(p.Paint(view))
-	mustContain(t, s.text(), "▌ contá", "a medias", "borrador")
+	mustContain(t, s.text(), "▌  contá", "a medias", "borrador")
 }
 
 func TestPainter(t *testing.T) {
@@ -610,7 +627,7 @@ func TestPainter(t *testing.T) {
 		}
 		// the end of the conversation is what is seen, and the rest does not scroll
 		mustContain(t, s.Text(), "…\n", "renglón 30", "> borrador")
-		if s.History() != "" || strings.Contains(s.Text(), "▌ contá") {
+		if s.History() != "" || strings.Contains(s.Text(), "▌  contá") {
 			t.Fatalf("history %q, screen:\n%s", s.History(), s.Text())
 		}
 		apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
@@ -626,7 +643,7 @@ func TestPainter(t *testing.T) {
 				t.Fatalf("line %d is left %d times:\n%s", i, n, got)
 			}
 		}
-		if strings.Contains(got, "borrador") || !strings.HasPrefix(got, "▌ contá\n") {
+		if strings.Contains(got, "borrador") || !strings.HasPrefix(got, "▌  contá\n") {
 			t.Errorf("left:\n%s", got)
 		}
 	})
@@ -669,7 +686,7 @@ func TestPainter(t *testing.T) {
 			c.Apply(e)
 			p.Note(c)
 		}
-		if got := left(t, p, c, 40); got != "▌ uno\n\nFrenado.\n\n▌ dos" {
+		if got := left(t, p, c, 40); got != "▌  uno\n\nFrenado.\n\n▌  dos" {
 			t.Errorf("left: %q", got)
 		}
 	})
@@ -678,7 +695,7 @@ func TestPainter(t *testing.T) {
 		c := chat.Chat{Items: []chat.Item{{Kind: chat.KindUser, Text: "vieja"}, {Kind: chat.KindUser, Text: "nueva"}}}
 		p := &Painter{Words: es}
 		p.From(1)
-		if got := left(t, p, c, 40); got != "— 1 entrada anterior —\n\n▌ nueva" {
+		if got := left(t, p, c, 40); got != "— 1 entrada anterior —\n\n▌  nueva" {
 			t.Errorf("left: %q", got)
 		}
 	})
@@ -803,17 +820,17 @@ func TestRenderLanguages(t *testing.T) {
 		from   int
 		es, en []string
 	}{
-		{name: "footer", view: View{NoAsk: true, Chat: chat.Chat{Model: "a/b", Effort: "low",
+		{name: "footer", view: View{NoAsk: true, Chat: chat.Chat{Model: "a/b", Effort: "low", Items: said,
 			Context: &chat.ContextUse{Used: ptr(12000), Window: ptr(200000)}, Usage: chat.Spend{Cost: ptr(0.5)}}},
 			es: []string{"no pide permisos · a · b · effort low · contexto 12k/200k (6%) · gasto $0.50"},
 			en: []string{"not asking for permission · a · b · effort low · context 12k/200k (6%) · spent $0.50"}},
-		{name: "window only", view: footer(chat.Chat{Context: &chat.ContextUse{Window: ptr(1000)},
+		{name: "window only", view: footer(chat.Chat{Items: said, Context: &chat.ContextUse{Window: ptr(1000)},
 			Usage: chat.Spend{Cost: ptr(1.0), Partial: true}}),
 			es: []string{"contexto máx. 1k · gasto al menos $1.00"},
 			en: []string{"max context 1k · spent at least $1.00"}},
 		{name: "used unknown", view: footer(chat.Chat{Items: said, Turn: chat.Turn{Result: chat.Done}, Context: &chat.ContextUse{Window: ptr(1000)}}),
 			es: []string{"contexto máx. 1k"}, en: []string{"max context 1k"}},
-		{name: "used only", view: footer(chat.Chat{Context: &chat.ContextUse{Used: ptr(5)}}),
+		{name: "used only", view: footer(chat.Chat{Items: said, Context: &chat.ContextUse{Used: ptr(5)}}),
 			es: []string{"contexto 5"}, en: []string{"context 5"}},
 		{name: "working", view: View{Chat: chatOf(started)}, es: []string{"Trabajando…"}, en: []string{"Working…"}},
 		{name: "compacting and queue", view: View{Chat: chatOf(chat.Event{Type: chat.Compacting},
@@ -850,23 +867,23 @@ func TestRenderLanguages(t *testing.T) {
 		{name: "no with why", view: answered(chat.Answer{Confirmed: ptr(false), Value: "v"}), es: []string{"→ no: v"}, en: []string{"→ no: v"}},
 		{name: "answer cancelled", view: answered(chat.Answer{Cancelled: true}), es: []string{"→ cancelada"}, en: []string{"→ cancelled"}},
 		{name: "project", view: permission(chat.CoversProject, AskView{}),
-			es: []string{"Permiso para edit", "1. sí", "2. sí, en esta charla: todas las ediciones en esta carpeta", "3. no, y decir por qué", "El número o ↑↓, y Enter. Esc frena."},
-			en: []string{"Permission for edit", "1. yes", "2. yes, for this chat: every edit in this folder", "3. no, and say why", "Type the number or use ↑↓, then Enter. Esc stops."}},
+			es: []string{"Te pide permiso", "Permiso para edit", "1  Sí, esta vez", "2  Sí, siempre todas las ediciones en esta carpeta", "3  No   si querés", "1 2 3 o ↑↓ y Enter    Esc frenar"},
+			en: []string{"Asking permission", "Permission for edit", "1  Yes, this time", "2  Yes, always every edit in this folder", "3  No   if you like", "1 2 3 or ↑↓ and Enter    Esc stop"}},
 		{name: "file", view: permission(chat.CoversFile, AskView{}),
-			es: []string{"sólo este archivo, /a.go"}, en: []string{"yes, for this chat: only this file, /a.go"}},
+			es: []string{"siempre este archivo en esta charla: /a.go"}, en: []string{"Yes, always this file for this chat: /a.go"}},
 		{name: "command", view: permission(chat.CoversCommand, AskView{}),
-			es: []string{"sólo este comando"}, en: []string{"yes, for this chat: only this command"}},
+			es: []string{"siempre este comando"}, en: []string{"Yes, always this command for this chat"}},
 		{name: "call", view: permission(chat.CoversCall, AskView{}),
-			es: []string{"sólo esta herramienta con esta misma entrada"}, en: []string{"yes, for this chat: only this tool with this same input"}},
+			es: []string{"siempre esta herramienta con esta misma entrada"}, en: []string{"Yes, always this tool with this same input"}},
 		{name: "once", view: permission(chat.CoversOnce, AskView{}),
-			es: []string{"sí, sólo esta vez: no se puede saber qué abarcaría", "2. no, y decir"},
-			en: []string{"yes, just this once: there is no way to tell what else it would cover", "2. no, and say"}},
+			es: []string{"Sí, sólo esta vez: no se puede saber qué abarcaría", "2  No"},
+			en: []string{"Yes, just this once: there is no way to tell what else it would cover", "2  No"}},
 		{name: "secret of a command", view: asks(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x", Secret: ".env"}, AskView{}),
 			es: []string{"Aviso: el comando nombra un archivo con claves: .env"}, en: []string{"Warning: the command names a file with secrets: .env"}},
 		{name: "secret of a tool", view: asks(chat.Ask{Kind: chat.AskPermission, Title: "read", Message: "{}", Secret: ".env"}, AskView{}),
 			es: []string{"Aviso: la herramienta nombra un archivo con claves: .env"}, en: []string{"Warning: the tool names a file with secrets: .env"}},
-		{name: "reason", view: permission(chat.CoversProject, AskView{Reason: true}),
-			es: []string{"Motivo del no (puede ir vacío) y Enter:"}, en: []string{"Why not (you can leave it empty), then Enter:"}},
+		{name: "reason", view: permission(chat.CoversProject, AskView{Selected: 3}),
+			es: []string{"› 3  No   si querés, escribí qué preferís que haga", "Enter contestar que no"}, en: []string{"› 3  No   if you like", "Enter answer no"}},
 		{name: "message", view: permission(chat.CoversProject, AskView{Message: true}),
 			es: []string{"Enter lo deja en cola; la pregunta sigue abierta. Esc frena."},
 			en: []string{"Enter queues it; the question stays open. Esc stops."}},

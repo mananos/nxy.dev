@@ -42,6 +42,7 @@ type shelf struct {
 }
 
 func (s *shelf) List() ([]session.Entry, error) { return s.entries, nil }
+func (s *shelf) Sent(int) ([]string, error)     { return nil, nil }
 
 func (s *shelf) Switch(id string) (Opened, error) {
 	s.switched <- id
@@ -269,7 +270,7 @@ func TestShellSessions(t *testing.T) {
 		n.refusal <- errors.New("disco lleno")
 		w.type_("/rename otro\r")
 		w.expect("disco lleno")
-		w.type_("/rename\r")
+		w.type_("/rename\r\r") // the first only completes it
 		w.expect("Escribí el nombre: /rename nombre")
 		w.nothingSent()
 	})
@@ -301,6 +302,7 @@ func TestShellSessions(t *testing.T) {
 
 	t.Run("help names the commands of sessions", func(t *testing.T) {
 		w := startWith(t, newEngine(), Config{})
+		w.tall()
 		w.type_("/help\r")
 		for _, text := range []string{"/sessions", "/rename", "/exit", "--continue", "--resume"} {
 			w.expect(text)

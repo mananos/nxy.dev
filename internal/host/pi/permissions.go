@@ -21,9 +21,9 @@ import (
 var extensionSource []byte
 
 const (
-	permissionsCommand = "nxy-permisos" // the extension registers it
-	permissionsTitle   = "nxy:permiso"  // of the input that asks for permission
-	searchTitle        = "nxy:grep"     // of the input that sends what grep found
+	permissionsCommand = "nxy-permissions" // the extension registers it
+	permissionsTitle   = "nxy:permiso"     // of the input that asks for permission
+	searchTitle        = "nxy:grep"        // of the input that sends what grep found
 )
 
 // wordsVar carries to the extension the texts it says by itself.
@@ -83,12 +83,13 @@ func writeExtension(source []byte) (string, error) {
 
 // piCommand is what is read of a command as get_commands describes it.
 type piCommand struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Description string `json:"description"`
 }
 
 func guarded(commands []piCommand) bool {
-	return slices.Contains(commands, piCommand{Name: permissionsCommand, Source: "extension"})
+	return slices.ContainsFunc(commands, func(c piCommand) bool { return c.Name == permissionsCommand && c.Source == "extension" })
 }
 
 // unguarded gives up on a process that runs without the extension: nothing was

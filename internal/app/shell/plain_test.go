@@ -29,7 +29,7 @@ type oneShot struct {
 
 func (o *oneShot) Snapshot() (chat.Chat, int)                        { return o.before, 0 }
 func (o *oneShot) Follow(context.Context, int) <-chan session.Record { return o.records }
-func (o *oneShot) Commands() ([]string, error)                       { return o.names, nil }
+func (o *oneShot) Commands() ([]chat.CommandInfo, error)             { return described(o.names), nil }
 
 func (o *oneShot) Send(text string) error {
 	o.said = append(o.said, text)

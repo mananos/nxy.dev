@@ -25,12 +25,12 @@ func Index(n int) Color { return kindIndex | Color(n&0xff) }
 // The palette of the design.
 var (
 	Background = RGB(0x0a0a0b)
-	Panel      = RGB(0x111112)
+	Me         = RGB(0x161513) // behind what the person said
 	Card       = RGB(0x141414)
-	Border     = RGB(0x33322f)
+	Border     = RGB(0x3a3833)
 	Text       = RGB(0xdad8d2)
 	Secondary  = RGB(0x97948c)
-	Faint      = RGB(0x7a766d)
+	Faint      = RGB(0x6e6a62)
 	Yellow     = RGB(0xfdbf01)
 	Gold       = RGB(0xd9b45c)
 	Good       = RGB(0x86c795)

@@ -126,3 +126,14 @@ func TestShellUpdates(t *testing.T) {
 		t.Error("shell.updates takes a text")
 	}
 }
+
+func TestShellAnimationField(t *testing.T) {
+	for _, v := range []any{true, false, nil} {
+		if ok, why := Validate("shell.animation", v); !ok {
+			t.Errorf("shell.animation=%v: %s", v, why)
+		}
+	}
+	if ok, _ := Validate("shell.animation", "no"); ok {
+		t.Error("shell.animation takes a text")
+	}
+}

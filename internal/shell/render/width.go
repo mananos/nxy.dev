@@ -22,6 +22,7 @@ const (
 	attention // yellow: what asks to be looked at
 	live      // what is running
 	good      // what was searched for
+	mine      // the bar of what the person said
 )
 
 // themes are how each style looks, with and without color: with the numbered
@@ -29,12 +30,13 @@ const (
 var (
 	colored = [...]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
 		code: {Fg: canvas.Gold}, attention: {Fg: canvas.Index(3)},
-		live: {Bold: true, Fg: canvas.Yellow}, good: {Fg: canvas.Good}}
+		live: {Bold: true, Fg: canvas.Yellow}, good: {Fg: canvas.Good},
+		mine: {Fg: canvas.Gold}}
 	colorless = [...]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
-		code: {}, attention: {Bold: true}, live: {Bold: true}, good: {}}
+		code: {}, attention: {Bold: true}, live: {Bold: true}, good: {}, mine: {Bold: true}}
 )
 
-func theme(noColor bool) *[8]canvas.Style {
+func theme(noColor bool) *[9]canvas.Style {
 	if noColor {
 		return &colorless
 	}
@@ -57,9 +59,11 @@ type line struct {
 	lead  int    // cells at the start that are not text: a bar or an indent
 	right []span // at the end of the row, or after the rest if it does not fit
 	fill  bool   // a rule goes on to the end of the row, fading
-	// stripe is the color behind the rows, which fades to the right; the zero
-	// one is none
+	// stripe is the color behind the rows, up to their end; the zero one is none
 	stripe canvas.Color
+	// air is a row that only gives room or draws a line: it is not text
+	air  bool
+	tail int // cells at the end of a card that are not text
 	// card draws the line by itself, in one row, in place of all the rest
 	card func(width int, noColor bool) row
 }
@@ -89,6 +93,7 @@ type piece struct {
 	from, to int    // of cells
 	gap      string // left out between it and the row before
 	joins    bool   // it goes on from the row before
+	air      bool   // nothing of it is copied
 }
 
 // pieces are the rows of wrap, told apart from what goes around the text.
@@ -118,10 +123,13 @@ func pieces(l line, width int, noColor bool) []piece {
 		at += len(gap)
 		from := min(max(indent, l.lead-at+indent), len(r))
 		to := len(r)
+		if l.card != nil {
+			to = max(to-l.tail, from)
+		}
 		if n != math.MaxInt {
 			to = max(min(to, n-at+indent), from)
 		}
-		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0}
+		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0, air: l.air}
 		at += len(r) - indent
 	}
 	return out
@@ -134,19 +142,17 @@ func wrap(l line, width int, noColor bool) []row {
 	return rows
 }
 
-// striped puts the stripe behind rows, from the cell after the bar.
-func striped(rows []row, from canvas.Color, width int) []row {
+// striped puts the stripe behind rows.
+func striped(rows []row, behind canvas.Color, width int) []row {
 	for y, r := range rows {
 		out := slices.Clone(r)
 		for used := out.width(); used < width; used++ {
 			out = append(out, canvas.Cell{Text: " ", Width: 1})
 		}
-		x := 0
 		for i, c := range out {
-			if x > 0 && c.Style.Bg == 0 {
-				out[i].Style.Bg = canvas.Mix(from, canvas.Background, x, width*2/3)
+			if c.Style.Bg == 0 {
+				out[i].Style.Bg = behind
 			}
-			x += c.Width
 		}
 		rows[y] = out
 	}

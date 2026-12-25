@@ -36,7 +36,7 @@ const keywordList = "as async await break case catch chan class const continue d
 
 // cardLine is a line drawn by itself, on the whole width.
 func cardLine(lead int, draw func(width int, noColor bool) row) line {
-	return line{lead: lead, card: draw}
+	return line{lead: lead, tail: 1, card: draw}
 }
 
 // cardLines draws an edit that ended with the lines it changed: a title with the
@@ -49,7 +49,11 @@ func cardLines(w *words.Words, t step) []line {
 	if t.Lines != nil {
 		added, removed = t.Lines.Added, t.Lines.Removed
 	}
-	out := []line{cardLine(2, func(width int, noColor bool) row {
+	// the lines that draw the frame are not text of the card
+	framing := func(draw func(width int, noColor bool) row) line {
+		return line{card: draw, air: true}
+	}
+	out := []line{framing(func(width int, noColor bool) row {
 		return cardTitle(head, what, known, proportion(added, removed, noColor), width, noColor)
 	})}
 
@@ -60,12 +64,14 @@ func cardLines(w *words.Words, t step) []line {
 	shown := t.Changes[:min(len(t.Changes), cardRows)]
 	marks := changedParts(shown)
 	for i, c := range shown {
-		lead := digits + 8 // up to the text of the change
+		lead := digits + 7 // up to the text of the change
 		if c.Sign == chat.ChangeCut {
-			lead = 0
+			lead = 1
 		}
 		mark := marks[i]
-		out = append(out, cardLine(lead, func(width int, noColor bool) row { return changeRow(c, mark, digits, width, noColor) }))
+		out = append(out, cardLine(lead, func(width int, noColor bool) row {
+			return sided(changeRow(c, mark, digits, width-2, noColor), width, edge(false, noColor))
+		}))
 	}
 	// what is left out is counted by what changed: the lines around it that were
 	// not kept or shown are not missed
@@ -80,12 +86,11 @@ func cardLines(w *words.Words, t step) []line {
 	}
 	if left > 0 {
 		said := w.Say("shell.card.more", "n", left)
-		out = append(out, cardLine(2, func(width int, noColor bool) row {
-			return behind(canvas.Cells("  "+said, ink(canvas.Faint, noColor)), canvas.Card, width, noColor)
+		out = append(out, cardLine(3, func(width int, noColor bool) row {
+			return sided(canvas.Cells("  "+said, ink(canvas.Faint, noColor)), width, edge(false, noColor))
 		}))
 	}
-	// a row of air under it
-	return append(out, cardLine(2, func(width int, noColor bool) row { return behind(nil, canvas.Card, width, noColor) }))
+	return append(out, framing(func(width int, noColor bool) row { return frameBottom(width, edge(false, noColor)) }))
 }
 
 // proportion is a line that tells how much of an edit was added and how much
@@ -136,6 +141,7 @@ func changedParts(changes []chat.Change) []part {
 			if n := len(strings.TrimSpace(removed)); n == 0 || 2*kept < n {
 				continue
 			}
+			head, tail = wholeWords(removed, added, head, tail)
 			if kept > best[i] {
 				best[i], out[i] = kept, part{head, len(added) - tail}
 			}
@@ -166,6 +172,30 @@ func common(a, b string) (head, tail int) {
 	return head, tail
 }
 
+// wholeWords takes off what two texts start and end with the part of a word
+// that goes on differently in one of them, so that what changed is told by whole
+// words.
+func wholeWords(a, b string, head, tail int) (int, int) {
+	first := func(s string) bool { r, _ := utf8.DecodeRuneInString(s); return inWord(r) }
+	last := func(s string) bool { r, _ := utf8.DecodeLastRuneInString(s); return inWord(r) }
+	if first(a[head:]) || first(b[head:]) {
+		for head > 0 && last(a[:head]) {
+			_, n := utf8.DecodeLastRuneInString(a[:head])
+			head -= n
+		}
+	}
+	if last(a[:len(a)-tail]) || last(b[:len(b)-tail]) {
+		for tail > 0 && first(a[len(a)-tail:]) {
+			_, n := utf8.DecodeRuneInString(a[len(a)-tail:])
+			tail -= n
+		}
+	}
+	return head, tail
+}
+
+// inWord reports whether a character is of a word.
+func inWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
 // ink is the style of a text of a card, which without color is that of the
 // terminal.
 func ink(fg canvas.Color, noColor bool) canvas.Style {
@@ -178,7 +208,7 @@ func ink(fg canvas.Color, noColor bool) canvas.Style {
 // behind cuts cells to a row and, with color, puts bg behind all of it.
 func behind(cells []canvas.Cell, bg canvas.Color, width int, noColor bool) row {
 	out := row(canvas.Truncate(cells, width))
-	if noColor {
+	if noColor || bg == 0 {
 		return out
 	}
 	for used := out.width(); used < width; used++ {
@@ -192,7 +222,8 @@ func behind(cells []canvas.Cell, bg canvas.Color, width int, noColor bool) row {
 	return painted
 }
 
-// cardTitle is the verb and the file, with what is known of the edit at the end.
+// cardTitle is the line over a card: the verb and the file, with what is known of
+// the edit at the end.
 func cardTitle(head, what string, known []string, bar []canvas.Cell, width int, noColor bool) row {
 	var end []canvas.Cell
 	for i, part := range known {
@@ -213,36 +244,29 @@ func cardTitle(head, what string, known []string, bar []canvas.Cell, width int, 
 			end = append(end, canvas.Cells(word, ink(color, noColor))...)
 		}
 	}
-	if len(bar) > 0 && row(end).width()+len(bar)+Width(head)+Width(what)+8 <= width {
+	if len(bar) > 0 && row(end).width()+len(bar)+Width(head)+Width(what)+11 <= width {
 		end = append(append(end, canvas.Cells("  ", canvas.Style{})...), bar...)
 	}
 	name := ink(canvas.Text, noColor)
 	name.Bold = true
-	cells := append(canvas.Cells("  "+head, ink(canvas.Secondary, noColor)), canvas.Cells(what, name)...)
-	room := width - row(end).width() - 2
-	if room > 0 {
-		cells = canvas.Truncate(cells, room)
-		gap := width - row(cells).width() - row(end).width() - 1
-		cells = append(cells, canvas.Cells(strings.Repeat(" ", gap), canvas.Style{})...)
-		cells = append(cells, end...)
-	}
-	return behind(cells, canvas.Card, width, noColor)
+	cells := append(canvas.Cells(head, ink(canvas.Secondary, noColor)), canvas.Cells(what, name)...)
+	return frameTop(cells, end, width, edge(false, noColor))
 }
 
 // changeRow is a line of an edit: its number, its sign and its text.
 func changeRow(c chat.Change, changed part, digits, width int, noColor bool) row {
-	bg, mark, marked := canvas.Card, canvas.Faint, canvas.Card
+	bg, mark, marked := canvas.Color(0), canvas.Faint, canvas.Color(0)
 	switch c.Sign {
 	case chat.ChangeAdded:
 		bg, mark, marked = addedBehind, canvas.Good, addedMarked
 	case chat.ChangeRemoved:
 		bg, mark, marked = removedBehind, canvas.Bad, removedMarked
 	case chat.ChangeCut:
-		cut := "    " + strings.Repeat(" ", digits-1) + "…"
+		cut := "  " + strings.Repeat(" ", digits-1) + "…"
 		return behind(canvas.Cells(cut, ink(canvas.Faint, noColor)), bg, width, noColor)
 	}
 	number := strconv.Itoa(c.Number)
-	cells := canvas.Cells("    "+strings.Repeat(" ", digits-len(number))+number+" ", ink(canvas.Faint, noColor))
+	cells := canvas.Cells("  "+strings.Repeat(" ", digits-len(number))+number+" ", ink(canvas.Faint, noColor))
 	cells = append(cells, canvas.Cells(string(c.Sign)+"  ", ink(mark, noColor))...)
 	start := len(cells)
 	out := behind(append(cells, codeCells(changeText(c), noColor)...), bg, width, noColor)
@@ -262,7 +286,6 @@ func changeRow(c chat.Change, changed part, digits, width int, noColor bool) row
 // codeCells are the cells of a line of code, with a soft color for key words and for
 // the names of what is called.
 func codeCells(text string, noColor bool) []canvas.Cell {
-	inWord := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 	var out []canvas.Cell
 	for text != "" {
 		end := strings.IndexFunc(text, func(r rune) bool { return !inWord(r) })

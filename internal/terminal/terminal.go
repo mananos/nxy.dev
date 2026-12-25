@@ -49,11 +49,19 @@ const (
 )
 
 // The sequences of the full screen: the other screen (1049), the mouse with its
-// buttons and drags (1002) told in the SGR format (1006), and no cursor. They
-// are undone in the reverse order.
+// buttons and drags (1002) told in the SGR format (1006), no cursor, and the
+// keys with a modifier told apart, as Shift+Enter. They are undone in the
+// reverse order: each screen keeps its own keys.
 const (
-	fullOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l"
-	fullOff = "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+	fullOn  = "\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?25l" + keysOn
+	fullOff = keysOff + "\x1b[?25h\x1b[?1006l\x1b[?1002l\x1b[?1049l"
+)
+
+// Terminals have one of two ways to be asked for those keys, and ignore the
+// other: modifyOtherKeys of xterm and the keyboard protocol of kitty.
+const (
+	keysOn  = "\x1b[>4;2m\x1b[>1u"
+	keysOff = "\x1b[<u\x1b[>4m"
 )
 
 // Check reports, changing nothing, whether Open can work with in and out:
@@ -156,7 +164,8 @@ func (t *Terminal) screen(on bool) error {
 	return err
 }
 
-// Full turns the full screen on or off: another screen, the mouse and no cursor.
+// Full turns the full screen on or off: another screen, the mouse, no cursor and
+// the keys with a modifier.
 // It stays as asked across Lend, and Close leaves it. ErrNotHeld once the
 // terminal is closed or while it is lent.
 func (t *Terminal) Full(on bool) error {

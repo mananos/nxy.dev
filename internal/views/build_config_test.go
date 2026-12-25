@@ -36,7 +36,7 @@ func TestBuildConfig(t *testing.T) {
 	if got := p.Actions[2].Argv; !reflect.DeepEqual(got, []string{"nxy", "config", "set", "roles.planner.model", "{value}", "--repo"}) {
 		t.Errorf("model_repo %v", got)
 	}
-	if len(c.Settings) != 7 || c.Settings[6].ID != "shell.updates" || c.Settings[6].Label != "Buscar versiones nuevas de nxy shell" || len(c.Settings[6].Options) != 2 || c.Settings[5].ID != "shell.lang" || c.Settings[5].Label != "Idioma de nxy shell" || len(c.Settings[5].Options) != 2 || c.Settings[4].ID != "review.engine" || c.Settings[4].Label != "Motor de la review" || len(c.Settings[4].Options) != 2 {
+	if len(c.Settings) != 8 || c.Settings[7].ID != "shell.animation" || c.Settings[7].Label != "Animación de nxy shell" || len(c.Settings[7].Options) != 2 || c.Settings[6].ID != "shell.updates" || c.Settings[6].Label != "Buscar versiones nuevas de nxy shell" || len(c.Settings[6].Options) != 2 || c.Settings[5].ID != "shell.lang" || c.Settings[5].Label != "Idioma de nxy shell" || len(c.Settings[5].Options) != 2 || c.Settings[4].ID != "review.engine" || c.Settings[4].Label != "Motor de la review" || len(c.Settings[4].Options) != 2 {
 		t.Fatalf("review.engine setting %+v", c.Settings)
 	}
 	if c.Settings[3].ID != "branch.propose" || c.Settings[3].Label != "Proponer rama al aprobar" || c.Settings[2].ID != "batches.pause" || c.Settings[2].Label != "Frenar entre lotes" || c.Settings[0].ID != "modules.filter" || c.Settings[0].Source != "env" || c.Settings[0].Value != false {

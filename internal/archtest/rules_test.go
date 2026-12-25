@@ -53,6 +53,7 @@ func TestCheck(t *testing.T) {
 			m("internal/store/sqlite"), m("internal/host/claudecode"), m("internal/runner"),
 			m("internal/tools"), m("internal/update"), m("internal/app"), m("internal/platform"),
 		}}, false},
+		{"cmd/nxy imports programtest", Pkg{ImportPath: m("cmd/nxy"), Imports: []string{m("internal/programtest")}}, true},
 	}
 	for _, c := range cases {
 		got := Check([]Pkg{c.pkg})

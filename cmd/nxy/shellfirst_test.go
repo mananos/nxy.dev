@@ -288,7 +288,7 @@ func TestShellFirst(t *testing.T) {
 		w.start()
 		w.expect(question)
 		w.send("s\r")
-		w.expect("falso")
+		w.expect("Uno")
 		w.quit()
 		w.installed(bothNew...)
 	})
@@ -314,7 +314,7 @@ func TestShellFirst(t *testing.T) {
 		w.expect("Pi: falta")
 		w.expect(question)
 		w.send("s\r")
-		w.expect("falso")
+		w.expect("Uno")
 		w.quit()
 		w.installed(bothNew...)
 		if got := files(t, w.path); !slices.Equal(got, mine) {
@@ -333,7 +333,7 @@ func TestShellFirst(t *testing.T) {
 		w.expect("Pi " + pi.TestedVersion + ": está")
 		w.expect(question)
 		w.send("s\r")
-		w.expect("falso")
+		w.expect("Uno")
 		w.quit()
 		w.installed(onlyNew...)
 		if len(w.calls("npm")) != 0 {
@@ -346,6 +346,7 @@ func TestShellFirst(t *testing.T) {
 		root := filepath.Dir(filepath.Dir(filepath.Dir(os.Getenv("NXY_PI"))))
 		mustWrite(t, filepath.Join(root, "package.json"), `{"version":"`+pi.MinVersion+`"}`)
 		w.open()
+		w.resize(150, 44) // the command is seen in one row
 		w.showing(pi.MinVersion, pi.TestedVersion, "npm i -g")
 		w.quit()
 		if strings.Contains(w.s.Output(), question) {

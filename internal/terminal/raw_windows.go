@@ -14,11 +14,12 @@ import (
 
 const utf8CodePage = 65001
 
-// x/sys does not wrap these two.
+// x/sys does not wrap these.
 var (
 	kernel32          = windows.NewLazySystemDLL("kernel32.dll")
 	readConsoleInput  = kernel32.NewProc("ReadConsoleInputW")
 	numberInputEvents = kernel32.NewProc("GetNumberOfConsoleInputEvents")
+	getAsyncKeyState  = user32.NewProc("GetAsyncKeyState")
 )
 
 // inputRecord is INPUT_RECORD read as a KEY_EVENT_RECORD, its largest member.
@@ -34,8 +35,16 @@ type inputRecord struct {
 }
 
 const (
-	keyEvent = 1
-	vkMenu   = 0x12 // Alt
+	keyEvent  = 1
+	vkReturn  = 0x0d
+	vkShift   = 0x10
+	vkControl = 0x11
+	vkMenu    = 0x12 // Alt
+
+	// of control: the keys held
+	altPressed   = 0x01 | 0x02
+	ctrlPressed  = 0x04 | 0x08
+	shiftPressed = 0x10
 )
 
 // state is what raw mode changes.
@@ -138,7 +147,17 @@ type reader struct {
 	in      *os.File
 	stopped windows.Handle // event set by wake
 	high    rune           // first half of a surrogate pair still alone
+	pasting bool           // between the two marks of a paste
+	tail    []byte         // the last bytes read, where a mark is looked for
 }
+
+// The marks a terminal puts around what is pasted, and Enter with Shift as the
+// terminals that tell it apart send it.
+const (
+	pasteStart = "\x1b[200~"
+	pasteStop  = "\x1b[201~"
+	shiftEnter = "\x1b[13;2u"
+)
 
 func newReader(in *os.File) (*reader, error) {
 	stopped, err := windows.CreateEvent(nil, 1, 0, nil)
@@ -195,10 +214,52 @@ func (r *reader) text(records []inputRecord) []byte {
 				c = utf16.DecodeRune(r.high, c)
 			}
 			r.high = 0
+			// the console gives Enter the same character with Shift held; in a
+			// paste it is left as it comes
+			if c == '\r' && !r.pasting && shifted(rec) {
+				out = append(out, shiftEnter...)
+				continue
+			}
 			out = utf8.AppendRune(out, c)
+			r.mark(byte(min(c, utf8.RuneSelf)))
 		}
 	}
 	return out
+}
+
+// shifted reports whether an Enter was typed with Shift and no other modifier.
+// The console of Windows, asked for VT input, gives the press of Enter without
+// its key nor what was held: the keyboard is asked then.
+func shifted(rec inputRecord) bool {
+	held := rec.control & (shiftPressed | ctrlPressed | altPressed)
+	switch rec.key {
+	case vkReturn:
+		return held == shiftPressed
+	case 0:
+		return held&(ctrlPressed|altPressed) == 0 && keyHeld(vkShift) && !keyHeld(vkControl) && !keyHeld(vkMenu)
+	}
+	return false
+}
+
+// keyHeld reports whether a key is down now. It is a variable for the tests.
+var keyHeld = func(key int) bool {
+	state, _, _ := getAsyncKeyState.Call(uintptr(key))
+	return state&0x8000 != 0
+}
+
+// mark follows what is read to know whether it is a paste. A character that is
+// not ASCII stands for any byte that is in no mark.
+func (r *reader) mark(b byte) {
+	r.tail = append(r.tail, b)
+	if len(r.tail) > len(pasteStart) {
+		r.tail = append(r.tail[:0], r.tail[1:]...)
+	}
+	switch string(r.tail) {
+	case pasteStart:
+		r.pasting = true
+	case pasteStop:
+		r.pasting = false
+	}
 }
 
 func (r *reader) wake() { _ = windows.SetEvent(r.stopped) }

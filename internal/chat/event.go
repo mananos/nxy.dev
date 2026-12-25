@@ -153,6 +153,12 @@ type ModelInfo struct {
 	Efforts []string `json:"efforts,omitempty"`
 }
 
+// CommandInfo is a command the engine takes in a message, without the /.
+type CommandInfo struct {
+	Name  string `json:"name"`
+	About string `json:"about,omitempty"` // what it does; empty if not told
+}
+
 // Provider is a model service of the engine that can be signed in to.
 type Provider struct {
 	ID    string     `json:"id"`

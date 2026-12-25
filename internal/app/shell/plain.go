@@ -137,17 +137,17 @@ func (p *plainRun) command(message string) error {
 	switch {
 	case !ok:
 		return nil
-	case own[name] != nil:
+	case own[name].run != nil:
 		if strings.Contains(message, "\n") { // as in the box, it is a message
 			return nil
 		}
 		return words.NewFault("shell.plain.command", "command", name)
 	}
-	names, err := p.Chat.Commands()
+	commands, err := p.Chat.Commands()
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(names, name) {
+	if !has(commands, name) {
 		return words.NewFault("shell.unknown_command", "command", name)
 	}
 	return nil

@@ -23,14 +23,14 @@ func TestCard(t *testing.T) {
 	draw := func(c chat.Chat, noColor bool) (*screen, string) {
 		s := newScreen(t, width, 100)
 		s.write((&Painter{Words: es, NoColor: noColor}).Paint(View{Words: es, Chat: c, Width: width, Height: 100}))
-		out, _, _ := strings.Cut(s.text(), "\n\n nxy")
+		out, _, _ := strings.Cut(s.text(), "\n\n╭─ nxy")
 		return s, strings.Trim(out, "\n")
 	}
 	rowOf := func(out, has string) int {
 		t.Helper()
 		for i, r := range strings.Split(out, "\n") {
 			if strings.Contains(r, has) {
-				return i
+				return i + 1 // under the margin
 			}
 		}
 		t.Fatalf("no row with %q in:\n%s", has, out)
@@ -48,7 +48,7 @@ func TestCard(t *testing.T) {
 		c := edited(&chat.Lines{Added: 2, Removed: 1}, edit)
 		s, out := draw(c, false)
 		rows := strings.Split(out, "\n")
-		if len(rows) != 6 {
+		if len(rows) != 7 {
 			t.Fatalf("rows:\n%s", out)
 		}
 		mustContain(t, rows[0], "Editó", "a.go", "+2 -1")
@@ -61,8 +61,8 @@ func TestCard(t *testing.T) {
 		// for what is added
 		removed, added := rowOf(out, "32 -"), rowOf(out, "32 +")
 		at := func(row, col int) canvas.Style { return s.Cell(row, col).Style }
-		if at(removed, width-1).Bg == 0 || at(added, width-1).Bg == 0 || at(removed, width-1).Bg == at(added, width-1).Bg {
-			t.Errorf("behind: %+v, %+v", at(removed, width-1), at(added, width-1))
+		if at(removed, width-4).Bg == 0 || at(added, width-4).Bg == 0 || at(removed, width-4).Bg == at(added, width-4).Bg {
+			t.Errorf("behind: %+v, %+v", at(removed, width-4), at(added, width-4))
 		}
 		// key words and names have their own color
 		colorOf := func(row int, word string) canvas.Color {
@@ -85,7 +85,7 @@ func TestCard(t *testing.T) {
 			{Sign: chat.ChangeAdded, Number: 1, Text: "uno"}, {Sign: chat.ChangeAdded, Number: 2, Text: "dos \x1b[2J" + strings.Repeat("x", 100)},
 		}), false)
 		mustContain(t, out, "+2 -0", "1 +  uno", "2 +  dos xxx", "…")
-		if rows := strings.Split(out, "\n"); len(rows) != 3 {
+		if rows := strings.Split(out, "\n"); len(rows) != 4 {
 			t.Errorf("a long line takes one row:\n%s", out)
 		}
 	})
