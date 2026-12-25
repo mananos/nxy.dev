@@ -23,16 +23,21 @@ type View struct {
 	// it is seen as its last block, at work. Empty if there is none.
 	Sent   string
 	SentAt time.Time
-	Width  int    // cells of the terminal
-	Height int    // rows of the terminal
-	NoAsk  bool   // tools run without asking
-	Hint   string // a line of whoever runs the shell, above the box
-	Trial  string // the version in use, if it is not a final one
-	Ask    *AskView
-	Menu   *Menu     // nil if there is none
-	List   *List     // of commands over the box, nil if not open
-	Pane   Pane      // another view in place of the conversation, nil if none
-	Now    time.Time // by which what is running is timed; zero leaves it without
+	// NoRetry: a failed turn is not offered to be tried again.
+	NoRetry bool
+	Width   int    // cells of the terminal
+	Height  int    // rows of the terminal
+	NoAsk   bool   // tools run without asking
+	Hint    string // a line of whoever runs the shell, above the box
+	Trial   string // the version in use, if it is not a final one
+	Ask     *AskView
+	Menu    *Menu     // nil if there is none
+	List    *List     // of commands over the box, nil if not open
+	Pane    Pane      // another view in place of the conversation, nil if none
+	Find    *FindView // the search under way, nil if none
+	// SummingSince is when the summing up under way started, zero if not known
+	SummingSince time.Time
+	Now          time.Time // by which what is running is timed; zero leaves it without
 	// Title is that of the conversation; Project and Branch are where the person
 	// is. Without a Project there is no header, and Branch is empty without git.
 	Title, Project, Branch string
@@ -71,9 +76,21 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	if low := v.Menu == nil && asked(v) != nil && v.Height < compactBelow; low {
 		room = max(v.Height, 1)
 	} else {
-		for _, l := range margined(footerLines(v)) {
+		lines, wide, pad := footerLines(v), v.Width, 0
+		if v.home { // in the column of the box, with its frame
+			wide, pad = boxColumn(v, noColor)
+			wide = v.Width - pad // what does not fit in it goes on to the right
+		} else {
+			lines = margined(lines)
+		}
+		for _, l := range lines {
 			l.cut = true
-			foot = append(foot, wrap(l, v.Width, noColor)...)
+			for _, r := range wrap(l, wide, noColor) {
+				if pad > 0 {
+					r = indented(r, pad)
+				}
+				foot = append(foot, r)
+			}
 		}
 	}
 	if len(foot) >= room {
@@ -85,12 +102,13 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	var box []row
 	plated := true
 	switch q := asked(v); {
+	case v.Find != nil && v.Menu == nil && q == nil:
+		box, cursorRow, cursorCol = findBox(v, max(room-len(above), 1), noColor)
+		plated = v.Height >= compactBelow
 	case v.Menu != nil:
 		wide, pad := v.Width, 0
 		if v.home { // in the column of the box, which it takes the place of
-			wide, _ = homeColumn(v.Width) // wider only for what does not fit in it
-			wide = min(max(wide, menuWidth(v.Words, *v.Menu, noColor)), v.Width)
-			pad = (v.Width - wide) / 2
+			wide, pad = boxColumn(v, noColor)
 		}
 		box, cursorCol = menuRows(v.Words, *v.Menu, wide, max(room-len(above), min(room, 4)), v.Height >= compactBelow, noColor)
 		if pad > 0 {
@@ -128,6 +146,16 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	return out, len(above) + cursorRow, cursorCol, plate, scroll
 }
 
+// boxColumn is the column of the box at the start, or of the list in its place:
+// how wide it is and the cells before it.
+func boxColumn(v View, noColor bool) (wide, pad int) {
+	wide, _ = homeColumn(v.Width)
+	if v.Menu != nil { // wider only for what does not fit in it
+		wide = min(max(wide, menuWidth(v.Words, *v.Menu, noColor)), v.Width)
+	}
+	return wide, (v.Width - wide) / 2
+}
+
 // statusLines is what is going on: retrying, compacting, the queue and the hint.
 func statusLines(v View) []line {
 	c := v.Chat
@@ -135,13 +163,18 @@ func statusLines(v View) []line {
 	if c.Retry != nil {
 		out = append(out, retryLine(v.Words, *c.Retry))
 	}
-	if c.Compacting {
+	// the line of the box of messages says it, where that box is seen
+	if c.Compacting && (c.Retry != nil || waiting(v) || v.Menu != nil || v.Find != nil) {
 		out = append(out, text(v.Words.Say("shell.status.compacting"), dim))
 	}
-	for _, queued := range [][]string{c.Queue.Steering, c.Queue.FollowUp} {
-		for _, m := range queued {
-			out = append(out, line{spans: []span{{v.Words.Say("shell.status.queued", "message", oneLine(m)), dim}}, cut: true})
-		}
+	queued := func(said string) {
+		out = append(out, line{spans: []span{{said, dim}}, cut: true})
+	}
+	for _, m := range c.Queue.Steering {
+		queued(v.Words.Say("shell.status.steering", "message", oneLine(m)))
+	}
+	for _, m := range c.Queue.FollowUp {
+		queued(v.Words.Say("shell.status.follow_up", "message", oneLine(m)))
 	}
 	for _, l := range strings.Split(v.Hint, "\n") {
 		if said := oneLine(strings.TrimPrefix(l, chat.Command)); said != "" {
@@ -240,8 +273,12 @@ func footerLines(v View) []line {
 	if v.home {
 		// the line of the box says who answers
 	} else if !v.paneled && headerModel(v, false) != nil { // the header says the rest
-		if spent := spentWords(v.Words, c.Usage); spent != "" {
-			said = []string{spent}
+		// the spend goes there, or nowhere if it does not fit; only a header
+		// without a place for any of it leaves it here
+		if _, answers := header(v, false); !answers {
+			if spent := spentWords(v.Words, c.Usage); spent != "" {
+				said = []string{spent}
+			}
 		}
 	} else if !v.paneled {
 		provider, model, found := strings.Cut(oneLine(c.Model), "/")
@@ -267,7 +304,12 @@ func footerLines(v View) []line {
 		warnings = append(warnings, v.Words.Say("shell.trial", "version", oneLine(v.Trial)))
 	}
 	var out []line
-	if len(warnings) == 2 && row(canvas.Cells(strings.Join(warnings, " · "), canvas.Style{})).width() >= v.Width-talkMargin {
+	room := v.Width - talkMargin
+	if v.home { // it starts where the box does
+		_, pad := homeColumn(v.Width)
+		room = v.Width - pad
+	}
+	if len(warnings) == 2 && row(canvas.Cells(strings.Join(warnings, " · "), canvas.Style{})).width() >= room {
 		out, warnings = []line{{spans: []span{{warnings[0], attention}}}}, warnings[1:]
 	}
 	var l line
@@ -294,18 +336,28 @@ func contextWords(w *words.Words, u *chat.ContextUse) string {
 	case u == nil || u.Used == nil && u.Window == nil:
 		return ""
 	case u.Used == nil:
-		return w.Say("shell.footer.context_max", "max", tokens(*u.Window))
+		return w.Say("shell.footer.context_max", "max", tokens(w, *u.Window))
 	case u.Window == nil || *u.Window <= 0:
-		return w.Say("shell.footer.context_used", "used", tokens(*u.Used))
+		return w.Say("shell.footer.context_used", "used", tokens(w, *u.Used))
 	}
-	return w.Say("shell.footer.context_of", "used", tokens(*u.Used), "window", tokens(*u.Window), "percent", *u.Used*100 / *u.Window)
+	return w.Say("shell.footer.context_of", "used", tokens(w, *u.Used), "window", tokens(w, *u.Window), "percent", *u.Used*100 / *u.Window)
 }
 
-func tokens(n int) string {
-	short := func(f float64) string { return strings.TrimSuffix(strconv.FormatFloat(f, 'f', 1, 64), ".0") }
+// tokens says a count of them short, with a decimal under 100k and from a
+// million, as the language writes it.
+func tokens(w *words.Words, n int) string {
+	short := func(f float64) string {
+		whole, tenth, _ := strings.Cut(strconv.FormatFloat(f, 'f', 1, 64), ".")
+		if tenth == "0" {
+			return whole
+		}
+		return w.Say("shell.number.tenths", "whole", whole, "tenth", tenth)
+	}
 	switch {
-	case n >= 1_000_000:
+	case n >= 999_500:
 		return short(float64(n)/1e6) + "M"
+	case n >= 99_950:
+		return strconv.Itoa((n+500)/1000) + "k"
 	case n >= 1000:
 		return short(float64(n)/1e3) + "k"
 	}

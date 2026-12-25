@@ -186,6 +186,8 @@ type fakeEntry struct {
 	Value     *string `json:"value,omitempty"`
 	Confirmed *bool   `json:"confirmed,omitempty"`
 	Cancelled bool    `json:"cancelled,omitempty"`
+	// of compact
+	CustomInstructions string `json:"customInstructions,omitempty"`
 }
 
 func fakeLog(e fakeEntry) {
@@ -278,11 +280,42 @@ func fakePi() {
 	// stopping is the scenario of the turn that waits to be stopped, and
 	// prompt the id of its message.
 	stopping, prompt := "", ""
+	muted := false                                 // the mute read of the providers went by
 	unanswered := 0                                // questions of a turn that settles once all are answered
 	runningCall := ""                              // tool call that ends once its permission is answered
 	if os.Getenv(fakeModeVar) == "sin programas" { // as the extension says it
 		say(`{"type":"extension_ui_request","id":"p1","method":"setStatus","statusKey":"nxy:faltan","statusText":"[\"rg\",\"fd\"]"}`)
 	}
+	// threshold says, as the extension does, when Pi would sum up with the
+	// chosen model, in the modes that start with "umbral".
+	threshold := func() {
+		mode := os.Getenv(fakeModeVar)
+		if !strings.HasPrefix(mode, "umbral") || chosen >= len(models) {
+			return
+		}
+		m := models[chosen]
+		reserve := 16384
+		if m.ID == "sonnet" {
+			reserve = 20000
+		}
+		if mode == "umbral enorme" {
+			reserve = 300000
+		}
+		of := m.Provider + "/" + m.ID
+		if mode == "umbral ajeno" {
+			of = "lejos/otro"
+		}
+		text, _ := json.Marshal(map[string]any{"model": of, "reserve": reserve, "enabled": mode != "umbral apagado"})
+		if mode == "umbral roto" {
+			text = []byte("roto")
+		}
+		status, _ := json.Marshal(map[string]any{
+			"type": "extension_ui_request", "id": "um", "method": "setStatus",
+			"statusKey": "nxy:compaction", "statusText": string(text),
+		})
+		say(string(status))
+	}
+	threshold()
 	// The limit of a scanner is far above what the tests send.
 	in := json.NewDecoder(os.Stdin)
 	for {
@@ -332,6 +365,7 @@ func fakePi() {
 				level = own
 				say(`{"type":"thinking_level_changed","level":"` + level + `"}`)
 			}
+			threshold()
 			respond(c.ID, models[chosen])
 			continue
 		case "set_thinking_level":
@@ -346,6 +380,22 @@ func fakePi() {
 			continue
 		case "get_session_stats":
 			respond(c.ID, map[string]any{"contextUsage": usage})
+			continue
+		}
+		if c.Type == "compact" {
+			const began = `{"type":"compaction_start","reason":"manual"}`
+			switch c.CustomInstructions {
+			case "nada":
+				const why = "Nothing to compact (session too small)"
+				say(began, `{"type":"compaction_end","reason":"manual","aborted":false,"errorMessage":"Compaction failed: `+why+`"}`,
+					`{"type":"response","id":"`+c.ID+`","success":false,"error":"`+why+`"}`)
+			case "frenado":
+				say(began)
+				stopping, prompt = "resumiendo", c.ID
+			default:
+				say(began, `{"type":"compaction_end","reason":"manual","aborted":false,"result":{"summary":"resumen"}}`)
+				respond(c.ID, map[string]any{"summary": "resumen"})
+			}
 			continue
 		}
 		if c.Type == "clear_queue" || c.Type == "abort" {
@@ -376,7 +426,11 @@ func fakePi() {
 		if running { // a message during a turn is queued and then delivered
 			quoted, _ := json.Marshal(c.Message)
 			disposition(c.ID, "queued")
-			say(`{"type":"queue_update","steering":[`+string(quoted)+`],"followUp":[]}`,
+			steering, followUp := string(quoted), ""
+			if c.StreamingMode == "followUp" || c.Type == "follow_up" {
+				steering, followUp = followUp, steering
+			}
+			say(`{"type":"queue_update","steering":[`+steering+`],"followUp":[`+followUp+`]}`,
 				`{"type":"queue_update","steering":[],"followUp":[]}`,
 				userMessage(c.Message), message, delta("visto"), settled)
 			running = false
@@ -481,7 +535,17 @@ func fakePi() {
 					"type": "extension_ui_request", "id": "pv", "method": "setStatus",
 					"statusKey": "nxy:providers", "statusText": string(list),
 				})
+				if os.Getenv(fakeModeVar) == "proveedores mudo" && !muted {
+					muted = true
+					continue // the first one gets no answer
+				}
 				say(string(status))
+			}
+			// as Pi runs a command that waits: the next one is taken meanwhile
+			if os.Getenv(fakeModeVar) == "proveedores juntos" {
+				id := c.ID
+				time.AfterFunc(300*time.Millisecond, func() { disposition(id, "handled") })
+				continue
 			}
 			disposition(c.ID, "handled")
 		case strings.HasPrefix(text, "/"):
@@ -569,13 +633,18 @@ func fakeStop(scenario, prompt string, c fakeEntry) string {
 			os.Exit(1)
 		}
 	case c.Type == "clear_queue":
-		if scenario == "tardío" {
+		if scenario == "tardío" || scenario == "resumiendo" {
 			queue["steering"] = []string{}
 		}
 		say(`{"type":"queue_update","steering":[],"followUp":[]}`)
 		respond(c.ID, queue)
 	case scenario == "con herramienta" && c.Type == "abort": // ends it failed
 		say(`{"type":"tool_execution_end","toolCallId":"h1","result":{"content":"cortada"},"isError":true}`, aborted)
+		respond(c.ID, nil)
+		return ""
+	case scenario == "resumiendo":
+		say(`{"type":"compaction_end","reason":"manual","aborted":true}`,
+			`{"type":"response","id":"`+prompt+`","success":false,"error":"Compaction cancelled"}`)
 		respond(c.ID, nil)
 		return ""
 	case scenario == "obediente":

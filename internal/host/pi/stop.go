@@ -23,7 +23,8 @@ type stopping struct {
 // Stop ends the running turn and the message being sent, and returns what was
 // waiting in the queue. It takes a few seconds at most: a Pi that does not
 // settle is killed, and the next Send launches it again in the same session.
-// Without a turn or a message on its way it does nothing.
+// A compaction is cut too, and Stop returns once Pi closed it. Without any of
+// those it does nothing.
 func (s *Session) Stop() chat.Pending {
 	reply := make(chan chat.Pending, 1)
 	select {
@@ -40,10 +41,11 @@ func (s *Session) stop(reply chan chat.Pending) {
 		req.reply <- ErrStopped
 	}
 	s.held = nil
+	s.dropSummaries()
 	switch {
 	case s.stopping != nil:
 		s.stopping.replies = append(s.stopping.replies, reply)
-	case !s.running && len(s.pending) == 0:
+	case !s.running && len(s.pending) == 0 && !s.compacting && !s.summingUp():
 		reply <- chat.Pending{}
 	default:
 		s.stopping = &stopping{
@@ -67,7 +69,7 @@ func (s *Session) cleared(r envelope) {
 
 // stopIfDone ends the stop once Pi has nothing left going.
 func (s *Session) stopIfDone() {
-	if st := s.stopping; st != nil && st.cleared && !s.running && len(s.pending) == 0 {
+	if st := s.stopping; st != nil && st.cleared && !s.running && len(s.pending) == 0 && !s.compacting && !s.summingUp() {
 		s.finishStop()
 	}
 }

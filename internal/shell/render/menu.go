@@ -136,7 +136,7 @@ func levelLines(w *words.Words, name line, e MenuEntry, width int, noColor bool)
 		return out
 	}
 	drawn := func(cells row) line {
-		return line{card: func(width int, _ bool) row { return canvas.Truncate(cells, width) }}
+		return line{card: func(width int, _ bool) []row { return []row{canvas.Truncate(cells, width)} }}
 	}
 	under := chips(e.Levels, e.Level)
 	var beside row

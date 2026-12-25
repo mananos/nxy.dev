@@ -64,7 +64,6 @@ func extensionProblems(src string) []string {
 // notTexts are the literals with letters that nobody reads as a text, each with
 // why it is here. One that is no longer in the code is to be removed.
 var notTexts = map[string]string{
-	"as async await break case catch chan class const continue def default defer delete do elif else enum export extends false final finally fn for from func function go if impl import in interface is let map match mod mut new nil None not null or package pub range return select self static struct super switch this throw trait true True False try type use var void while with yield": "key words of the code of an edit, to color them",
 	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
 	"node_modules":  "name of a folder",
@@ -129,6 +128,7 @@ var notTexts = map[string]string{
 	"h":                             "name of an option",
 	"shell":                         "section of the config",
 	"animation":                     "key of the config",
+	"sound":                         "key of the config",
 	"updates":                       "key of the config",
 	"nxy shell: %s\n":               "name of the command before what it says",
 	"pi":                            "name of the engine, saved with the chat",
@@ -141,6 +141,7 @@ var notTexts = map[string]string{
 	"kernel32.dll":                  "library of Windows",
 	"ReadConsoleInputW":             "function of Windows",
 	"GetNumberOfConsoleInputEvents": "function of Windows",
+	"compact":                       "name of a command",
 	"copy":                          "name of a command",
 	"SSH_TTY":                       "variable of the environment",
 	"SSH_CONNECTION":                "variable of the environment",
@@ -164,11 +165,23 @@ var notTexts = map[string]string{
 	"GlobalUnlock":                  "function of Windows",
 	"RtlMoveMemory":                 "function of Windows",
 	"GetAsyncKeyState":              "function of Windows",
+	"GetConsoleTitleW":              "function of Windows",
+	"SetConsoleTitleW":              "function of Windows",
+	"winmm.dll":                     "library of Windows",
+	"PlaySoundW":                    "function of Windows",
+	"RIFF":                          "mark of a WAV file",
+	"WAVEfmt ":                      "mark of a WAV file",
+	"data":                          "mark of a WAV file",
 
 	`^#{1,6}\s+(.*)$`:           "pattern of markdown",
 	`^(\s*)[-*+]\s+(.*)$`:       "pattern of markdown",
 	`^(\s*\d{1,9}[.)]\s+)(.*)$`: "pattern of markdown",
 	"^\\s*(```|~~~)":            "pattern of markdown",
+	`^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$`: "pattern of markdown",
+	`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`:          "pattern of markdown",
+	"http://":  "start of a web address",
+	"https://": "start of a web address",
+	"mailto:":  "start of a mail address",
 
 	`^\\(msys|cygwin)-[0-9a-f]+-pty[0-9]+-(from|to)-master$`: "name of the pipe of a terminal of Git Bash",
 

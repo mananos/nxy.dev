@@ -11,9 +11,36 @@ type stream struct {
 	width int
 	text  string // the whole lines already cut, as they came
 	begun bool   // something other than empty lines is in them
-	fence string // of the block of code left open after them
+	open  block  // of code, left open after them
 	rows  []row  // of them
 	tall  int    // the rows of the item on the last cut
+}
+
+// closed are the bytes of some whole lines that can be cut for good: up to the
+// last one that no table that goes on can take. mark is the fence of the block
+// of code open before them.
+func closed(s, mark string) int {
+	n, at := 0, 0
+	for _, l := range strings.SplitAfter(s, "\n") {
+		if l == "" {
+			continue
+		}
+		at += len(l)
+		l = Clean(strings.TrimSuffix(l, "\n"))
+		inCode := mark != ""
+		if m := fence.FindStringSubmatch(l); m != nil && (mark == "" || mark == m[1]) {
+			if mark == "" {
+				mark = m[1]
+			} else {
+				mark = ""
+			}
+			inCode = true
+		}
+		if inCode || !strings.Contains(l, "|") {
+			n = at
+		}
+	}
+	return n
 }
 
 // streaming are the rows of item i, a text that may still grow.
@@ -39,16 +66,20 @@ func (t *talk) streaming(i, width int) []row {
 			end = k
 			continue
 		}
-		part := Clean(rest[:k+1])
+		n := closed(rest[:k+1], s.open.mark)
+		if n == 0 {
+			break
+		}
+		part := Clean(rest[:n])
 		if !s.begun {
 			part = strings.TrimLeft(part, "\n")
 		}
 		if part != "" {
 			s.begun = true
-			lines := markdownFrom(strings.TrimSuffix(part, "\n"), &s.fence)
+			lines := markdownFrom(strings.TrimSuffix(part, "\n"), &s.open)
 			s.rows = append(s.rows, wrapAll(margined(lines), width, t.noColor)...)
 		}
-		s.text, rest = text[:len(s.text)+k+1], rest[k+1:]
+		s.text, rest = text[:len(s.text)+n], rest[n:]
 		break
 	}
 	out := slices.Clip(s.rows)
@@ -57,8 +88,8 @@ func (t *talk) streaming(i, width int) []row {
 		tail = strings.TrimLeft(tail, "\n")
 	}
 	if tail != "" {
-		fence := s.fence
-		out = append(out, wrapAll(margined(markdownFrom(tail, &fence)), width, t.noColor)...)
+		open := s.open
+		out = append(out, wrapAll(margined(markdownFrom(tail, &open)), width, t.noColor)...)
 	}
 	if i > 0 && len(out) > 0 { // the room before it
 		out = append(wrapAll([]line{{}}, width, t.noColor), out...)

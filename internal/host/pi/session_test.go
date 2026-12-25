@@ -412,3 +412,58 @@ func TestSession(t *testing.T) {
 		}
 	})
 }
+
+func TestSendLater(t *testing.T) {
+	// what Pi got of the messages: the command and how it was to be taken
+	got := func(c *client) (out []string) {
+		for _, e := range c.received() {
+			if e.Message != "" {
+				out = append(out, e.Type+" "+e.StreamingMode+" "+e.Message)
+			}
+		}
+		return out
+	}
+	later := func(c *client, text string) {
+		c.t.Helper()
+		if err := c.s.SendLater(text); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+
+	t.Run("during a turn it follows up", func(t *testing.T) {
+		c := open(t, Options{})
+		c.send("largo")
+		c.until(func(e chat.Event) bool { return e.Delta != "" })
+		later(c, "y después")
+		c.until(func(e chat.Event) bool { return e.Type == chat.Queue })
+		if !reflect.DeepEqual(c.chat.Queue.FollowUp, []string{"y después"}) || len(c.chat.Queue.Steering) != 0 {
+			t.Errorf("queue = %+v", c.chat.Queue)
+		}
+		c.until(ofType(chat.TurnEnded))
+		want := []string{"prompt steer largo", "prompt followUp y después"}
+		if sent := got(c); !reflect.DeepEqual(sent, want) {
+			t.Errorf("commands = %q", sent)
+		}
+	})
+
+	t.Run("at rest it is a prompt", func(t *testing.T) {
+		c := open(t, Options{})
+		later(c, "hola")
+		c.until(ofType(chat.TurnEnded))
+		if sent := got(c); !reflect.DeepEqual(sent, []string{"prompt followUp hola"}) {
+			t.Errorf("commands = %q", sent)
+		}
+	})
+
+	t.Run("while compacting it is a follow_up", func(t *testing.T) {
+		c := open(t, Options{})
+		c.send("compactando")
+		c.until(ofType(chat.Compacting))
+		later(c, "mientras")
+		c.until(ofType(chat.TurnEnded))
+		want := []string{"prompt steer compactando", "follow_up  mientras"}
+		if sent := got(c); !reflect.DeepEqual(sent, want) {
+			t.Errorf("commands = %q", sent)
+		}
+	})
+}

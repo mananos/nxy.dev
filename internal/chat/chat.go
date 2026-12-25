@@ -47,7 +47,8 @@ type Item struct {
 	Question  *Ask            `json:"question,omitempty"`
 	Answer    *Answer         `json:"answer,omitempty"`
 	// Began is when the item appeared, and Ended when a tool or a question was
-	// closed. Zero if not known: what was cut has no end. They come from the
+	// closed, or when the last of what was thought came. Zero if not known: what
+	// was cut has no end. They come from the
 	// time of the records, so they are not part of the JSON.
 	Began time.Time `json:"-"`
 	Ended time.Time `json:"-"`
@@ -124,9 +125,9 @@ func (c *Chat) apply(e Event, at time.Time) int {
 	case User:
 		return c.add(Item{Kind: KindUser, ID: e.ID, Text: e.Text})
 	case Text:
-		return c.write(KindText, e)
+		return c.write(KindText, e, at)
 	case Thinking:
-		return c.write(KindThinking, e)
+		return c.write(KindThinking, e, at)
 	case ToolStarted, ToolOutput, ToolEnded:
 		return c.tool(e, at)
 	case Question:
@@ -191,7 +192,7 @@ func (it *Item) put(e Event) bool {
 	return it.Text != old
 }
 
-func (c *Chat) write(kind Kind, e Event) int {
+func (c *Chat) write(kind Kind, e Event, at time.Time) int {
 	if !c.Turn.Running {
 		return len(c.Items)
 	}
@@ -199,10 +200,16 @@ func (c *Chat) write(kind Kind, e Event) int {
 	if i < 0 {
 		it := Item{Kind: kind, ID: e.ID, Open: true}
 		it.put(e)
+		if kind == KindThinking {
+			it.Ended = at
+		}
 		return c.add(it)
 	}
 	if !c.Items[i].put(e) {
 		return len(c.Items)
+	}
+	if kind == KindThinking {
+		c.Items[i].Ended = at
 	}
 	return i
 }

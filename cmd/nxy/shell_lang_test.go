@@ -130,7 +130,7 @@ func TestShellLang(t *testing.T) {
 			}
 
 			w.open("--lang", l.lang)
-			w.resize(150, 44) // the whole of the help is to be seen
+			w.resize(150, 54) // the whole of the help is to be seen
 			w.send("hola\r")
 			w.expect("eco:hola")
 			w.send("corre:uno\r")
@@ -139,8 +139,8 @@ func TestShellLang(t *testing.T) {
 			w.send("1\r")
 			w.expect("fin1:si")
 			w.send("/help\r")
-			w.expect(l.keys)
-			w.expect("--lang es|en")
+			// whole, from its title to its last line
+			w.showing(l.keys, "Ctrl+Q", "Ctrl+R", "Ctrl+O", "Ctrl+T", "Ctrl+F", "/compact", "--lang es|en", "--continue")
 			time.Sleep(time.Second)
 			w.send("\x1b")
 			time.Sleep(time.Second)

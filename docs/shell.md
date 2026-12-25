@@ -73,6 +73,10 @@ Si decís que no:
 | Elegir un comando | Escribí `/`: aparece la lista con su descripción y se achica con cada letra, aunque no sean seguidas. También completa modelos, esfuerzos, charlas y proveedores |
 | Nombrar un archivo del proyecto | Escribí `@` y parte de su nombre. La ruta queda escrita en el mensaje; los archivos con claves no se ofrecen |
 | Moverte en la lista | `↑↓` eligen, Tab completa, Enter usa y Esc cierra |
+| Decirle algo mientras trabaja | Enter se lo dice ahora, dentro del turno en curso |
+| Dejarlo para después | Ctrl+Q lo manda cuando termine. En reposo, Enter y Ctrl+Q envían igual |
+| Recuperar lo que espera | Esc frena y devuelve a la caja, en orden, lo que todavía no se usó |
+| Reintentar lo que falló | Si el último turno falló, Ctrl+R manda otra vez tu último mensaje, una sola vez y sin tocar lo que estés escribiendo. Un mensaje que no llegó a salir vuelve a la caja y se manda con Enter |
 | Otro renglón sin enviar | Shift+Enter donde la terminal lo distinga; en todas, Ctrl+J, Alt+Enter o `\` al final y Enter |
 | Deshacer | Ctrl+Z o Ctrl+_ |
 | Borrar lo escrito | Ctrl+C. Con la caja vacía, dos veces sale |
@@ -83,6 +87,49 @@ Un pegado grande (más de 10 renglones o 1000 letras) se ve resumido en la caja 
 **Shift+Enter** anda en cmd, en Windows Terminal, en Git Bash y en las terminales de Linux que distinguen las teclas con Shift (por ejemplo kitty, WezTerm, foot o xterm). En cmd y Windows Terminal, si la consola no dice junto con el Enter que Shift está apretado, nxy se lo pregunta al teclado. Donde Shift+Enter envía el mensaje (GNOME Terminal, por ejemplo), usá Ctrl+J. En Windows conviene usar Windows Terminal.
 
 La animación de mientras trabaja se apaga con `nxy config set shell.animation false`; con `NO_COLOR` tampoco hay.
+
+## El aviso
+
+El título de la terminal dice siempre cómo va, con el nombre del proyecto: trabajando, te espera, terminó o falló. Al salir, o mientras la terminal está con el programa de un proveedor, vuelve el título de antes.
+
+Además suena una vez cuando termina un turno o te hace una pregunta, sólo si hace 10 segundos que no tocás una tecla: un tono bajo y corto en Windows y la campana de la terminal en el resto. Lo que frenaste vos no suena. Se apaga con `nxy config set shell.sound false`.
+
+## Leer
+
+Los pasos siguen a la vista al terminar el turno, cada uno con hasta 3 renglones de lo que dijo y cuántos faltan (si falta uno solo, se muestra ese renglón):
+
+| Paso | Qué queda a la vista |
+| --- | --- |
+| Comando u otra herramienta | Los últimos 3 renglones de su salida |
+| Búsqueda | Los primeros 3 renglones de lo que encontró |
+| Lectura | El archivo, sin su contenido; las seguidas van juntas |
+| Paso que falló | El final de su error |
+| Edición | Mientras el turno sigue, la tarjeta con hasta 20 renglones; al terminar, el título con `+N -N` y hasta 3 renglones cambiados |
+| Lo que pensó el modelo | Un renglón con cuánto tardó (mientras piensa, su último renglón) |
+
+**Ctrl+O** abre todo lo largo de la charla, entero, y lo vuelve a plegar. **Ctrl+T** hace lo mismo con lo que pensó. Las dos sirven también con un permiso a la vista y en una charla retomada.
+
+Si al terminar el turno estás leyendo más arriba o marcando con el mouse, las ediciones se achican recién cuando volvés al final.
+
+## Buscar y saltar entre mensajes
+
+**Ctrl+F** busca en toda la charla, también en lo plegado y en lo anterior que no se muestra al retomar, sin distinguir mayúsculas ni acentos (la ñ es una letra aparte). Empieza por lo último, marca todo lo hallado (distinto lo actual) y dice cuál es, por ejemplo «3 de 12».
+
+| Tecla | Qué hace |
+| --- | --- |
+| `↑` o Enter | Va a lo anterior |
+| `↓` | Va a lo siguiente |
+| Esc | Cierra la búsqueda y la charla queda ahí. No frena lo que está haciendo |
+
+Si lo hallado está plegado, se abre. Una pregunta o un permiso cierran la búsqueda, y lo que tenías escrito en la caja sigue ahí. Con Ctrl+F para buscar, el cursor se mueve a la derecha con `→`.
+
+**Ctrl o Alt con `↑↓`** lleva al mensaje tuyo anterior o siguiente; después del último vuelve al final.
+
+## Resumir la charla
+
+`/compact` resume la charla para liberar contexto; con `/compact cuidá los nombres` el resumen tiene en cuenta eso. Lo que ya estaba sigue en pantalla y queda un renglón que dice que se resumió; Ctrl+O muestra lo resumido.
+
+Mientras resume, la caja dice «Resumiendo la charla» con cuánto lleva; lo que escribas espera a que termine y Esc lo frena y lo devuelve a la caja. Con un turno en curso no corre: esperá a que termine o frenalo antes. Si falla, el motivo se dice una vez.
 
 ## Sacarla
 

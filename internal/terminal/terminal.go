@@ -25,8 +25,10 @@ type Terminal struct {
 	shut    func() // closes input, once
 	before  state
 	control io.StringWriter // where the modes of the terminal are asked for: out
+	window  window          // its title and its sound
 
-	mu     sync.Mutex // guards lease, closed, full and shown
+	mu     sync.Mutex // guards lease, closed, full, shown and titled
+	titled bool       // another title than the one of before is set
 	lease  *reading   // nil while lent or closed
 	closed bool
 	full   bool // the full screen was asked for
@@ -79,6 +81,7 @@ func Open(in, out *os.File) (*Terminal, error) {
 		return nil, err
 	}
 	t := &Terminal{in: in, out: out, input: make(chan []byte), before: before, control: out}
+	t.window = newWindow(t)
 	t.shut = sync.OnceFunc(func() { close(t.input) })
 	if err := t.take(); err != nil {
 		return nil, err
@@ -144,6 +147,7 @@ func (t *Terminal) leave() error {
 		l.reader.close()
 		t.lease = nil
 	}
+	t.untitle()
 	// these fail only if the terminal is gone
 	if t.shown {
 		_ = t.screen(false)

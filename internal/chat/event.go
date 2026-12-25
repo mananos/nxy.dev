@@ -141,6 +141,9 @@ type Event struct {
 type ContextUse struct {
 	Used   *int `json:"used,omitempty"`
 	Window *int `json:"window,omitempty"` // the most the model takes
+	// Limit is from how many the engine sums up the conversation by itself; nil
+	// if it is not known or it does not.
+	Limit *int `json:"limit,omitempty"`
 }
 
 // ModelInfo is a model the engine has configured.

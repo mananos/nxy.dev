@@ -114,6 +114,12 @@ func TestSteps(t *testing.T) {
 		run(&c, 0, 300*time.Millisecond, start("1", chat.ActionRead, "read", `{"path":"a.go"}`), chat.Event{Count: ptr(3)})
 		apply(&c, chat.Event{Type: chat.Thinking, ID: "1.0", Text: "a ver"})
 		run(&c, 0, 100*time.Millisecond, start("2", chat.ActionRead, "read", `{"path":"b.go"}`), chat.Event{Count: ptr(4)})
+		// what it thought is seen, so it parts them
+		exactly(t, draw(es, c, time.Time{}),
+			sides("Miró    a.go", "3 líneas   0,3 s"), "", "Lo que pensó · Ctrl+T para leerlo", "", sides("Miró    b.go", "4 líneas   0,1 s"))
+		c = turn()
+		run(&c, 0, 300*time.Millisecond, start("1", chat.ActionRead, "read", `{"path":"a.go"}`), chat.Event{Count: ptr(3)})
+		run(&c, 0, 100*time.Millisecond, start("2", chat.ActionRead, "read", `{"path":"b.go"}`), chat.Event{Count: ptr(4)})
 		exactly(t, draw(es, c, time.Time{}), sides("Miró    a.go  b.go", "0,4 s"))
 		run(&c, 0, 200*time.Millisecond, start("3", chat.ActionSearch, "grep", `{"pattern":"x"}`), chat.Event{Count: ptr(4)})
 		run(&c, 0, 100*time.Millisecond, start("4", chat.ActionSearch, "grep", `{"pattern":"y"}`), chat.Event{Count: ptr(2)})
@@ -126,6 +132,21 @@ func TestSteps(t *testing.T) {
 			"",
 			sides("Corrió  cd a", "1,0 s"),
 			sides("        cd b", "1,0 s"))
+
+		// a search with something found is by itself, and one without joins
+		c = turn()
+		run(&c, 0, time.Second, start("1", chat.ActionSearch, "grep", `{"pattern":"x"}`), chat.Event{Count: ptr(0), Text: "No matches found"})
+		run(&c, 0, time.Second, start("2", chat.ActionSearch, "grep", `{"pattern":"y"}`), chat.Event{Count: ptr(0)})
+		run(&c, 0, time.Second, start("3", chat.ActionSearch, "grep", `{"pattern":"z"}`), chat.Event{Count: ptr(1), Text: "a.go:1: z"})
+		run(&c, 0, time.Second, start("4", chat.ActionSearch, "grep", `{"pattern":"w"}`), chat.Event{Count: ptr(0)})
+		exactly(t, draw(es, c, time.Time{}),
+			sides("Buscó   \"x\"", "0 resultados   1,0 s"),
+			sides("        \"y\"", "0 resultados   1,0 s"),
+			"",
+			sides("Buscó   \"z\"", "1 resultado   1,0 s"),
+			"  a.go:1: z",
+			"",
+			sides("Buscó   \"w\"", "0 resultados   1,0 s"))
 
 		// one that says something of its own, or did not end well, is by itself
 		c = turn()
@@ -173,8 +194,8 @@ func TestSteps(t *testing.T) {
 		c.ApplyAt(start("t", chat.ActionRun, "bash", `{"command":"go test"}`), began)
 		c.Apply(chat.Event{Type: chat.ToolOutput, ID: "t", Text: "1\n2\n3\n4\n5\n6\n7"})
 		exactly(t, draw(es, c, after(6*time.Second)),
-			sides("▌ Corre   go test", "6 s"), "▌         … 2 líneas antes",
-			"▌         3", "▌         4", "▌         5", "▌         6", "▌         7")
+			sides("▌ Corre   go test", "6 s"), "▌         … 4 líneas antes · Ctrl+O",
+			"▌         5", "▌         6", "▌         7")
 		// lit: in yellow, and without color still told apart
 		for noColor, want := range map[bool]string{false: "\x1b[1;38;2;253;191;1m▌", true: "\x1b[1m▌ Corre"} {
 			got := (&Painter{Words: es, NoColor: noColor}).Paint(View{Words: es, Chat: c, Width: width, Height: 100})

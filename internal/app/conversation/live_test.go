@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -17,7 +18,13 @@ type fakeEngine struct {
 	events chan chat.Event
 	stops  chan struct{}
 	sent   []string
+	later  []string // given to SendLater
 	once   sync.Once
+}
+
+func (e *fakeEngine) SendLater(text string) error {
+	e.later = append(e.later, text)
+	return nil
 }
 
 func newEngine() *fakeEngine {
@@ -34,6 +41,10 @@ func (e *fakeEngine) Efforts() ([]string, error)            { return nil, nil }
 func (e *fakeEngine) Commands() ([]chat.CommandInfo, error) { return nil, nil }
 func (e *fakeEngine) SetEffort(string) error                { return nil }
 func (e *fakeEngine) Restart() error                        { return nil }
+func (e *fakeEngine) Compact(notes string) error {
+	e.sent = append(e.sent, "compact "+notes)
+	return nil
+}
 func (e *fakeEngine) Providers(refresh string) ([]chat.Provider, error) {
 	return []chat.Provider{{ID: refresh}}, nil
 }
@@ -163,6 +174,22 @@ func next(t *testing.T, ch <-chan session.Record) (session.Record, bool) {
 func text(delta string) chat.Event { return chat.Event{Type: chat.Text, ID: "b", Delta: delta} }
 
 var turn = chat.Event{Type: chat.TurnStarted}
+
+func TestSendLater(t *testing.T) {
+	l, engine, log := start(t)
+	ch := l.Follow(t.Context(), 0)
+	if err := l.SendLater("después"); err != nil || !reflect.DeepEqual(engine.later, []string{"después"}) || engine.sent != nil {
+		t.Fatalf("later %q, sent %q, %v", engine.later, engine.sent, err)
+	}
+	log.breakWith(errors.New("disco lleno"))
+	engine.emit(chat.Event{Type: chat.User, Text: "hola"})
+	if r, ok := next(t, ch); ok {
+		t.Fatalf("got %+v", r)
+	}
+	if err := l.SendLater("otro"); err == nil || len(engine.later) != 1 {
+		t.Fatalf("later %q, %v", engine.later, err)
+	}
+}
 
 func TestLive(t *testing.T) {
 	t.Run("pending pieces are joined and written in time", func(t *testing.T) {
@@ -455,5 +482,20 @@ func TestLiveTitle(t *testing.T) {
 	defer again.Close()
 	if got, _ := again.Snapshot(); !reflect.DeepEqual(got, live) || again.Title() != "A mano" {
 		t.Fatalf("resumed %q %+v", again.Title(), got)
+	}
+}
+
+func TestCompact(t *testing.T) {
+	engine := newEngine()
+	l := &Live{engine: engine}
+	if err := l.Compact("los nombres"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(engine.sent, []string{"compact los nombres"}) {
+		t.Errorf("sent = %q", engine.sent)
+	}
+	l.failed = errors.New("no se guarda")
+	if err := l.Compact(""); err == nil || len(engine.sent) != 1 {
+		t.Errorf("err = %v, sent = %q", err, engine.sent)
 	}
 }

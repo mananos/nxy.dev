@@ -61,7 +61,12 @@ func (s step) running() bool { return s.Open && !s.waiting && s.ran() }
 // known, it ended well and has nothing of its own to show.
 func (s step) joins() bool {
 	return s.Action != "" && !s.Open && !s.waiting && !s.Failed && s.ran() && !s.card() &&
-		(s.Action != chat.ActionRun || len(lines(s.Text)) == 0)
+		(s.Action != chat.ActionRun || len(lines(s.Text)) == 0) && !s.found()
+}
+
+// found reports whether it is a search with something to show.
+func (s step) found() bool {
+	return s.Action == chat.ActionSearch && (s.Count == nil || *s.Count != 0) && len(lines(s.Text)) > 0
 }
 
 // card reports whether it is an edit that is shown with the lines it changed.
@@ -105,7 +110,7 @@ func silent(c chat.Chat, i int) bool {
 	case chat.KindText:
 		return strings.Trim(Clean(it.Text), "\n") == ""
 	case chat.KindThinking:
-		return final(c, i)
+		return blankThought(it)
 	case chat.KindQuestion:
 		return it.Question != nil && it.Question.Kind == chat.AskPermission && toolOf(c, i) >= 0
 	}
@@ -204,7 +209,7 @@ func stepLines(s scene, i int) []line {
 		group = append(group, stepOf(s.chat, k))
 	}
 	if len(group) == 1 {
-		return oneStep(s, group[0])
+		return oneStep(s, i, group[0])
 	}
 	w, first := s.words, group[0]
 	col := column(w)
@@ -233,11 +238,11 @@ func stepLines(s scene, i int) []line {
 	return out
 }
 
-// oneStep draws a tool by itself: lit while it runs.
-func oneStep(s scene, t step) []line {
-	w := s.words
+// oneStep draws the tool at i by itself: lit while it runs.
+func oneStep(s scene, i int, t step) []line {
+	w, open := s.words, s.open.unfolded(i)
 	if t.card() {
-		return cardLines(w, t)
+		return cardLines(w, t, i >= s.live, open, s.closing)
 	}
 	col, head, what := column(w), "", ""
 	if verb, ok := verbs[t.Action]; ok {
@@ -292,13 +297,17 @@ func oneStep(s scene, t step) []line {
 
 	// what a tool that never ran says is for the model
 	var printed []string
+	first := false // the start of it is what is shown, not the end
 	switch {
 	case t.denied:
 		printed = lines(t.answer.Value)
 	case t.answer.Cancelled:
 	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionEdit:
-		if t.Failed || t.Blocked && !t.cancelled {
+		switch {
+		case t.Failed || t.Blocked && !t.cancelled:
 			printed = lines(t.Text)
+		case !t.Open && t.ran() && t.found():
+			printed, first = lines(t.Text), true
 		}
 	default:
 		printed = lines(t.Text)
@@ -310,14 +319,25 @@ func oneStep(s scene, t step) []line {
 		}
 		out = append(out, line{spans: []span{{"  " + l, dim}}, hang: 2, lead: 2, cut: cut})
 	}
-	if hidden := len(printed) - outputLines; hidden > 0 && !t.denied {
-		add(w.Say("shell.tool.earlier", "n", hidden), false)
+	// why it did not run is read whole, and so is what was opened
+	hidden, whole := len(printed)-outputLines, t.denied || t.Blocked || open
+	if t.denied || open || hidden == 1 { // one left takes the row of its notice
+		hidden = 0
+	}
+	more := func(said string) { add(s.long(said), false) }
+	switch {
+	case hidden <= 0:
+	case first:
+		printed = printed[:outputLines]
+	default:
+		more(w.Say("shell.tool.earlier", "n", hidden))
 		printed = printed[hidden:]
 	}
-	// why it did not run is read whole
-	whole := t.denied || t.Blocked
 	for _, l := range printed {
 		add(l, !whole)
+	}
+	if first && hidden > 0 {
+		more(w.Say("shell.tool.more", "n", hidden))
 	}
 	return out
 }

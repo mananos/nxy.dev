@@ -137,3 +137,14 @@ func TestShellAnimationField(t *testing.T) {
 		t.Error("shell.animation takes a text")
 	}
 }
+
+func TestShellSoundField(t *testing.T) {
+	for _, v := range []any{true, false, nil} {
+		if ok, why := Validate("shell.sound", v); !ok {
+			t.Errorf("shell.sound=%v: %s", v, why)
+		}
+	}
+	if ok, _ := Validate("shell.sound", "no"); ok {
+		t.Error("shell.sound takes a text")
+	}
+}

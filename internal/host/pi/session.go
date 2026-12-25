@@ -93,9 +93,12 @@ type Session struct {
 	// Of the controls of the providers that have their own. closed ends with
 	// Close; atOpen are the ones started by Open, which alone writes it and
 	// stopControls, and is nil without CheckLogin.
-	closed       context.Context
-	cancel       context.CancelFunc
-	controls     sync.WaitGroup
+	closed   context.Context
+	cancel   context.CancelFunc
+	controls sync.WaitGroup
+	// reading is held by the read of the providers under way: Pi says the list
+	// apart from its response, so two at once would take each other's.
+	reading      sync.Mutex
 	atOpen       map[string]*signInCheck
 	stopControls context.CancelFunc
 
@@ -121,6 +124,8 @@ type Session struct {
 	home     string // folder of nxy
 	provider string // of the last Model event
 	listed   string // the providers Pi told, until the response of who asked
+	// compaction is the last one the extension told; zero if none
+	compaction compaction
 
 	// Of the preparation of the process, and what waits for its end.
 	preparing bool
@@ -153,6 +158,7 @@ type incoming struct {
 }
 
 type sendRequest struct {
+	later bool // it waits for the running turn to end
 	text  string
 	reply chan error
 }
@@ -172,6 +178,8 @@ type command struct {
 	Provider          string `json:"provider,omitempty"`
 	ModelID           string `json:"modelId,omitempty"`
 	Level             string `json:"level,omitempty"`
+	// CustomInstructions is what a summary is to take care of.
+	CustomInstructions string `json:"customInstructions,omitempty"`
 }
 
 // envelope is what is read of the records that are not events of the chat.
@@ -294,8 +302,16 @@ func (s *Session) Events() <-chan chat.Event { return s.events }
 
 // Send gives Pi a message: it starts a turn, or is queued in the running one.
 // It waits for Pi to be ready and returns once Pi accepted or rejected it.
-func (s *Session) Send(text string) error {
-	req := sendRequest{text: text, reply: make(chan error, 1)}
+func (s *Session) Send(text string) error { return s.give(sendRequest{text: text}) }
+
+// SendLater is Send for a message that waits for the running turn to end instead
+// of going into it; with no turn it starts one all the same.
+func (s *Session) SendLater(text string) error {
+	return s.give(sendRequest{text: text, later: true})
+}
+
+func (s *Session) give(req sendRequest) error {
+	req.reply = make(chan error, 1)
 	select {
 	case s.sends <- req:
 	case <-s.quit:
@@ -306,8 +322,8 @@ func (s *Session) Send(text string) error {
 	return <-req.reply // the loop answers every request it took
 }
 
-// Close asks Pi to leave, kills it if it does not, and waits for it. It can be
-// repeated.
+// Close asks Pi to leave, kills it if it does not, and waits for it and for the
+// controls of the providers. It can be repeated.
 func (s *Session) Close() error {
 	s.closing.Do(func() {
 		close(s.quit)
@@ -315,6 +331,9 @@ func (s *Session) Close() error {
 	})
 	<-s.done
 	s.controls.Wait()
+	// the control of a read of the providers runs in the goroutine of who asked
+	s.reading.Lock()
+	defer s.reading.Unlock()
 	return nil
 }
 
@@ -478,9 +497,13 @@ func (s *Session) send(req sendRequest) {
 		req.reply <- s.missing
 		return
 	}
-	c := command{Type: "prompt", Message: req.text, StreamingBehavior: "steer"}
+	behavior, held := "steer", "steer" // of a turn going on, and of a compaction
+	if req.later {
+		behavior, held = "followUp", "follow_up"
+	}
+	c := command{Type: "prompt", Message: req.text, StreamingBehavior: behavior}
 	if s.compacting {
-		c = command{Type: "steer", Message: req.text}
+		c = command{Type: held, Message: req.text}
 	}
 	id := s.write(c)
 	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id)}
@@ -568,8 +591,8 @@ func (s *Session) receive(in incoming, closing bool) {
 			if ended { // the context changed
 				p.stats = s.write(command{Type: "get_session_stats"})
 			}
-			// a turn that starts after the abort has to be told again
-			if s.stopping != nil && r.Type == "agent_start" {
+			// a turn or a summary that starts after the abort has to be told again
+			if s.stopping != nil && (r.Type == "agent_start" || r.Type == "compaction_start") {
 				s.write(command{Type: "abort"})
 			}
 		}
@@ -663,6 +686,9 @@ func (s *Session) emit(e chat.Event) {
 		for _, p := range s.pending { // the answer gets its whole time again
 			p.timer.Reset(s.opts.timeout)
 		}
+		for _, c := range s.calls {
+			c.timer.Reset(s.opts.timeout)
+		}
 	case chat.Queue:
 		s.queue = chat.Pending{}
 		if e.Queue != nil {
@@ -727,7 +753,9 @@ func (s *Session) drop(end chat.Event, err error) {
 	}
 	s.cancelAsked() // there may be no turn to end
 	s.emit(end)
-	s.compacting = false
+	if s.compacting { // without a turn, its end did not close it
+		s.emit(chat.Event{Type: chat.Compacted, Failed: true})
+	}
 	for id := range s.pending {
 		s.resolve(id, err)
 	}

@@ -179,11 +179,11 @@ func chatSection(v View, width int, noColor bool) section {
 		}
 		gauge = canvas.Cells(strings.Repeat("━", full), look(fill, 0, false))
 		gauge = append(gauge, canvas.Cells(strings.Repeat("─", width-full), look(canvas.Border, 0, false))...)
-		left = v.Words.Say("shell.panel.left", "left", tokens(max(*window-*used, 0)))
+		left = leftWords(v.Words, v.Chat.Context)
 	case window != nil:
-		left = v.Words.Say("shell.footer.context_max", "max", tokens(*window))
+		left = v.Words.Say("shell.footer.context_max", "max", tokens(v.Words, *window))
 	case used != nil:
-		left = v.Words.Say("shell.footer.context_used", "used", tokens(*used))
+		left = v.Words.Say("shell.footer.context_used", "used", tokens(v.Words, *used))
 	}
 	var out section
 	if len(head) > 0 || len(share) > 0 {
@@ -198,6 +198,21 @@ func chatSection(v View, width int, noColor bool) section {
 		out = append(out, ends(since, rest, width)...)
 	}
 	return out
+}
+
+// leftWords says how much is left until the engine sums up the conversation or,
+// if that is not known, how much context is left. It is "" without what is used
+// or anything to take it from.
+func leftWords(w *words.Words, u *chat.ContextUse) string {
+	switch {
+	case u == nil || u.Used == nil:
+		return ""
+	case u.Limit != nil:
+		return w.Say("shell.panel.until_summary", "left", tokens(w, max(*u.Limit-*u.Used, 0)))
+	case u.Window == nil || *u.Window <= 0:
+		return ""
+	}
+	return w.Say("shell.panel.left", "left", tokens(w, max(*u.Window-*u.Used, 0)))
 }
 
 // sinceWords says since when the conversation goes on, if it is known.

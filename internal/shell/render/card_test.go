@@ -80,6 +80,18 @@ func TestCard(t *testing.T) {
 		}
 	})
 
+	t.Run("the same edit with its turn going on and ended", func(t *testing.T) {
+		c := edited(&chat.Lines{Added: 2, Removed: 1}, edit)
+		_, going := draw(c, false)
+		mustContain(t, going, "func total", "140 +  // fin")
+		apply(&c, chat.Event{Type: chat.TurnEnded, Result: chat.Done})
+		_, ended := draw(c, false)
+		mustContain(t, ended, "Editó", "+2 -1", "32 -", "32 +", "140 +  // fin")
+		if strings.Contains(ended, "func total") || strings.Contains(ended, "…") {
+			t.Errorf("got:\n%s", ended)
+		}
+	})
+
 	t.Run("a new file", func(t *testing.T) {
 		_, out := draw(edited(&chat.Lines{Added: 2}, []chat.Change{
 			{Sign: chat.ChangeAdded, Number: 1, Text: "uno"}, {Sign: chat.ChangeAdded, Number: 2, Text: "dos \x1b[2J" + strings.Repeat("x", 100)},
@@ -99,6 +111,18 @@ func TestCard(t *testing.T) {
 		mustContain(t, out, "l20", "… 280 líneas cambiadas más")
 		if strings.Contains(out, "l21") {
 			t.Errorf("too long:\n%s", out)
+		}
+	})
+
+	t.Run("a long one with a single one left shows it", func(t *testing.T) {
+		var changes []chat.Change
+		for i := range cardRows + 1 {
+			changes = append(changes, chat.Change{Sign: chat.ChangeAdded, Number: i + 1, Text: "l" + strconv.Itoa(i+1)})
+		}
+		_, out := draw(edited(&chat.Lines{Added: cardRows + 1}, changes), false)
+		mustContain(t, out, "l"+strconv.Itoa(cardRows+1))
+		if strings.Contains(out, "…") {
+			t.Errorf("got:\n%s", out)
 		}
 	})
 

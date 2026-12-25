@@ -38,11 +38,11 @@ func (t *talk) pieces(b, width int) []piece {
 	case b < 2*t.from:
 		lines = []line{t.earlier()}
 	case b%2 == 1:
-		lines = itemLines(scene{t.words, t.chat, t.current, t.from, t.now}, i)
+		lines = itemLines(t.scene(), i)
 	default:
-		for _, end := range t.ends {
+		for e, end := range t.ends {
 			if end.at == i || i == len(t.chat.Items) && end.at > i {
-				lines = append(lines, end.lines...)
+				lines = append(lines, t.endsAt(e)...)
 			}
 		}
 	}

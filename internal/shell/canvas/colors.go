@@ -38,6 +38,9 @@ var (
 	Warning    = RGB(0xff9f43)
 	Keyword    = RGB(0xc39bd6)
 	Name       = RGB(0x8ab4dc)
+	CodeBg     = RGB(0x111112) // behind a block of code
+	Number     = Warning       // of code
+	Literal    = Good          // a text of code
 )
 
 // Mix is the color at num of den of the way from a to b, both of 24 bits.

@@ -206,6 +206,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	}
 	config.Trial = trialVersion()
 	config.NoAnimation = !shellAnimation(dir)
+	config.NoSound = !shellSound(dir)
 	config.Install = installLine(runtime.GOOS)
 	if at, ok := installedShell(); ok && plain == nil {
 		config.Updates = shellUpdates{dir: at, news: newsAllowed(defaults, ofRepo), words: said}
@@ -288,6 +289,13 @@ func showShell(out *os.File, config shell.Config) (err error) {
 func shellAnimation(dir string) bool {
 	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
 	return section["animation"] != false
+}
+
+// shellSound reports whether shell.sound of the config, of the user or of the
+// repo of dir, lets the shell sound.
+func shellSound(dir string) bool {
+	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
+	return section["sound"] != false
 }
 
 // shellColors is how much color the terminal of system is given, by what the

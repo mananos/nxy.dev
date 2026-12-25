@@ -243,7 +243,11 @@ func shortNames(models []chat.ModelInfo) map[string]string {
 // that has none. Without them it goes by its id.
 func (s *shell) readName() {
 	model := s.chat.Model
-	if model == "" || model == s.asked || s.noProvider {
+	if model == "" || s.noProvider {
+		return
+	}
+	s.readProviders()
+	if model == s.asked {
 		return
 	}
 	s.asked = model
@@ -259,6 +263,25 @@ func (s *shell) readName() {
 		select {
 		case s.named <- shortNames(models):
 		case <-s.gone:
+		}
+	})
+}
+
+// readProviders asks apart, once and at rest, what the providers are called: the
+// list of models opened in the middle of a turn does not ask for them.
+func (s *shell) readProviders() {
+	if s.providersRead || s.Login == nil || s.busy() {
+		return
+	}
+	s.providersRead = true
+	engine, called := s.Chat, &s.providerNames
+	s.aside(func() {
+		providers, err := engine.Providers("")
+		if err != nil {
+			return
+		}
+		for _, p := range providers {
+			called.Store(p.ID, p.Name)
 		}
 	})
 }

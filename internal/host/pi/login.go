@@ -206,8 +206,10 @@ func (s *Session) control(provider string) (ready, known bool) {
 
 // Providers lists the providers that can be signed in to. With the id of one in
 // refresh, the running Pi reads it again first, and Models then has what it
-// offers.
+// offers. Two asked at once are read one after the other.
 func (s *Session) Providers(refresh string) ([]chat.Provider, error) {
+	s.reading.Lock()
+	defer s.reading.Unlock()
 	message := "/" + providersCommand
 	if refresh != "" {
 		message += " " + refresh

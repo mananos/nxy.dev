@@ -58,6 +58,11 @@ type Config struct {
 	NoColor bool // the terminal is given no color
 	// NoAnimation: nothing moves on the screen; nor does it with NoColor.
 	NoAnimation bool
+	// NoSound: the end of a turn and a question do not sound.
+	NoSound bool
+	// Away is how long without a key it takes for them to sound; 0 for the usual
+	// time, less for none.
+	Away time.Duration
 	// Color256: it is given those of the table of 256, not of 24 bits.
 	Color256 bool
 	Choose   bool // the list of models opens at the start
@@ -101,9 +106,11 @@ type Config struct {
 	Install string
 }
 
-// message is one given to Send, which has not returned yet.
+// message is one that waits to be given to the engine, or was, and Send has not
+// returned yet.
 type message struct {
 	text    string
+	later   bool // it waits for the running turn to end
 	items   int  // of the conversation when it was given
 	stopped bool // a stop was asked for afterwards
 	at      time.Time
@@ -140,16 +147,21 @@ type shell struct {
 	gone      <-chan struct{}      // closed once Run returns
 
 	// the messages go one at a time, so that they arrive in order
-	waiting []string
+	waiting []message
 	sending *message
 	sent    chan error // what Send returned
+	// summing is the compaction under way, if any, and summed what it returned
+	summing *summary
+	summed  chan error
+	// summingSince is when what sums up, asked here or not, was first seen
+	summingSince time.Time
 	// coming is the message seen before the engine has it in the conversation,
 	// and givenUp when it is no longer waited for, once taken
 	coming  *message
 	givenUp <-chan time.Time
 
 	stopping bool
-	held     []string          // what waited here when the stop was asked for
+	held     []message         // what waited here when the stop was asked for
 	stops    chan chat.Pending // what Stop returned
 	stopped  *chat.Pending     // the same, once taken
 
@@ -174,8 +186,10 @@ type shell struct {
 	// providerNames are what the providers are called, by id: written and read
 	// apart
 	providerNames sync.Map
+	providersRead bool        // they were asked for, at rest
 	stale         atomic.Bool // something was installed that the engine has not loaded
 
+	find      *input.Box    // what is searched, nil while nothing is
 	menu      *picker       // the list that takes the keys, if any
 	pane      render.Pane   // the view in place of the conversation, if any
 	changes   chan change   // what came of the requests about the model
@@ -196,6 +210,10 @@ type shell struct {
 	panics    chan any              // of what runs apart
 	quitting  bool                  // /exit was asked for
 
+	// retried: the failure was tried again, or a message went back to the box
+	// since, until a turn starts or ends
+	retried  bool
+	alerts   alerts // the title of the window and the sounds
 	rejected string // the message refused for lack of a login, until one is made
 	unusable bool   // the model of the conversation cannot be used
 	fatal    error  // the terminal was not taken back: the shell ends
@@ -216,8 +234,10 @@ func Run(ctx context.Context, c Config) (err error) {
 		c.Guard = askGuard
 	}
 	c.InfoFor, c.ErrorFor = cmp.Or(c.InfoFor, infoFor), cmp.Or(c.ErrorFor, errorFor)
-	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1), named: make(chan map[string]string),
+	c.Away = max(0, cmp.Or(c.Away, awayAfter))
+	s := &shell{Config: c, sent: make(chan error, 1), summed: make(chan error, 1), stops: make(chan chat.Pending, 1), named: make(chan map[string]string),
 		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), found: make(chan found), downloaded: make(chan taken), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
+	s.alerts.touched = time.Now()
 	s.supplies = make(chan supplied)
 	s.list.read = make(chan engineCommands, 1)
 	s.files.read = make(chan []string, 1)
@@ -270,6 +290,7 @@ func Run(ctx context.Context, c Config) (err error) {
 	case c.Choose:
 		s.models("")
 	}
+	s.notify()
 	if err := s.paint(); err != nil {
 		return err
 	}
@@ -340,6 +361,9 @@ func Run(ctx context.Context, c Config) (err error) {
 				s.heading = s.Chat.Title()
 			}
 			if r.Event != nil {
+				if r.Event.Type == chat.TurnStarted || r.Event.Type == chat.TurnEnded {
+					s.retried = false
+				}
 				s.chat.ApplyAt(*r.Event, r.At)
 				s.painter.Note(s.chat)
 				if r.Event.Type == chat.ToolEnded { // it may have changed branch
@@ -357,6 +381,8 @@ func Run(ctx context.Context, c Config) (err error) {
 			}
 		case err := <-s.sent:
 			s.delivered(err)
+		case err := <-s.summed:
+			s.summedUp(err)
 		case o := <-s.offers:
 			s.checked(o)
 		case c := <-s.list.read:
@@ -419,6 +445,10 @@ func Run(ctx context.Context, c Config) (err error) {
 		s.dispatch()
 		s.land()
 		s.readName()
+		if keyed {
+			s.alerts.touched = time.Now()
+		}
+		s.notify()
 		s.hush() // before what it goes by changes again
 		if !keyed {
 			if due != nil {
@@ -470,10 +500,11 @@ func (s *shell) readBranch() {
 
 // dispatch gives the engine the next message, if none is on its way.
 func (s *shell) dispatch() {
-	if s.stopping || s.sending != nil || s.changing > 0 || len(s.waiting) == 0 {
+	if s.stopping || s.summing != nil || s.sending != nil || s.changing > 0 || len(s.waiting) == 0 {
 		return
 	}
-	m := &message{text: s.waiting[0], items: len(s.chat.Items), at: time.Now()}
+	m := &s.waiting[0]
+	m.items, m.at = len(s.chat.Items), time.Now()
 	s.waiting, s.sending = s.waiting[1:], m
 	s.expect(m)
 	engine := s.Chat
@@ -484,7 +515,7 @@ func (s *shell) dispatch() {
 		})
 		return
 	}
-	s.aside(func() { s.sent <- engine.Send(m.text) })
+	s.aside(func() { s.sent <- give(engine, m) })
 }
 
 // delivered takes what Send returned. A message that did not get there goes back
@@ -500,11 +531,12 @@ func (s *shell) delivered(err error) {
 		s.rejected = ""
 		s.taken(m)
 	case m.stopped: // not a failure: the stop gives it back with the rest
-		s.held = append([]string{m.text}, s.held...)
+		s.held = append([]message{*m}, s.held...)
 	default:
+		s.retried = true // it goes with Enter, from the box
 		var p *chat.Problem
 		if errors.As(err, &p) && p.Trouble == chat.TroubleLogin { // as it goes back to the box
-			s.rejected = strings.Join(append([]string{m.text}, s.waiting...), "\n")
+			s.rejected = strings.Join(append([]string{m.text}, texts(s.waiting)...), "\n")
 		}
 		s.failed(err, s.restore(m.text))
 	}
@@ -565,7 +597,7 @@ func (s *shell) unsaved() {
 
 // timing reports whether something is running, whose time is to be drawn again.
 func (s *shell) timing() bool {
-	return s.coming != nil || s.chat.Turn.Running && (!s.chat.Turn.Began.IsZero() ||
+	return s.coming != nil || s.summing != nil || s.chat.Compacting || s.chat.Turn.Running && (!s.chat.Turn.Began.IsZero() ||
 		slices.ContainsFunc(s.chat.Items[s.chat.Turn.Start:], func(it chat.Item) bool {
 			return it.Kind == chat.KindTool && it.Open
 		}))
@@ -574,7 +606,7 @@ func (s *shell) timing() bool {
 // animates reports whether something moves on the screen: there is a turn that
 // does not wait for the person, and the terminal is given colors.
 func (s *shell) animates() bool {
-	return !s.NoAnimation && !s.NoColor && s.ask == nil && (s.coming != nil || s.chat.Turn.Running)
+	return !s.NoAnimation && !s.NoColor && s.ask == nil && (s.coming != nil || s.chat.Turn.Running || s.chat.Compacting || s.summing != nil)
 }
 
 // readNews asks apart whether there is a new version.
@@ -616,13 +648,25 @@ func (s *shell) measure() bool {
 func (s *shell) view() render.View {
 	now := time.Now()
 	c := s.paced(s.chat, now)
-	var here []string
+	c.Compacting = c.Compacting || s.summing != nil // also before the engine says so
+	switch {
+	case !c.Compacting:
+		s.summingSince = time.Time{}
+	case s.summingSince.IsZero():
+		s.summingSince = now
+	}
+	var here []message
 	if m := s.sending; m != nil && m != s.coming && !m.stopped && !s.arrived(m) {
-		here = append(here, m.text)
+		here = append(here, *m)
 	}
 	here = append(append(here, s.held...), s.waiting...)
-	if len(here) > 0 {
-		c.Queue.FollowUp = append(slices.Clone(c.Queue.FollowUp), here...)
+	c.Queue.Steering, c.Queue.FollowUp = slices.Clip(c.Queue.Steering), slices.Clip(c.Queue.FollowUp)
+	for _, m := range here {
+		if m.later {
+			c.Queue.FollowUp = append(c.Queue.FollowUp, m.text)
+		} else {
+			c.Queue.Steering = append(c.Queue.Steering, m.text)
+		}
 	}
 	hint := s.hint
 	if hint == "" {
@@ -638,9 +682,11 @@ func (s *shell) view() render.View {
 	typed, cursor := s.box.Shown()
 	v := render.View{
 		ModelName: s.names[s.chat.Model],
+		Find:      s.findView(),
 		Words:     s.Words, Chat: c, Text: typed, Cursor: cursor,
 		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Trial: s.Trial, Hint: hint, Ask: s.askView(), Menu: s.menuView(), List: s.listView(), Pane: s.paneView(),
 		Now: now, Title: s.heading, Project: s.Project, Branch: s.branch, Animate: s.animates(),
+		NoRetry: s.noRetry(), SummingSince: s.summingSince,
 	}
 	if m := s.coming; m != nil && !s.arrived(m) {
 		v.Sent, v.SentAt = m.text, m.at
