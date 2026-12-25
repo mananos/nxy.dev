@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/kit"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/terminal"
 )
@@ -49,6 +51,11 @@ const (
 	fakeClaudeMark = "claude-started"
 	fakePiMark     = "pi-started"
 	fakeClaudeLock = "claude.lock"
+	// fakeNPMVar makes the fake npm "fail" or "wait", leaving fakeNPMMark;
+	// fakeSumVar is "name sum" of the fake archive of Node.
+	fakeNPMVar  = "NXY_SHELL_TEST_NPM"
+	fakeNPMMark = "npm-started"
+	fakeSumVar  = "NXY_SHELL_TEST_SUM"
 )
 
 // fakeAppears waits for the file of the store, and says if it showed up.
@@ -90,6 +97,9 @@ type fakeCall struct {
 func fakeStore(name string) string { return filepath.Join(os.Getenv(fakeStoreVar), name) }
 
 func fakeCalled(program string, args []string) {
+	if os.Getenv(fakeStoreVar) == "" {
+		return // nobody reads it
+	}
 	dir, _ := os.Getwd()
 	b, _ := json.Marshal(fakeCall{program, args, dir, os.Getenv("CLAUDE_CONFIG_DIR")})
 	f, err := os.OpenFile(fakeStore(fakeCallsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -177,6 +187,25 @@ func shellTestWanted() bool { return os.Getenv(shellTestVar) != "" }
 func shellTestMain() {
 	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "claude" {
 		os.Exit(fakeClaudeProgram(os.Args[1:]))
+	}
+	// the node of a machine without one, and the one nxy installs there
+	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	if name == "node" && len(os.Args) == 2 && os.Args[1] == "--version" {
+		os.Exit(fakeNodeVersion())
+	}
+	if len(os.Args) > 2 && strings.HasSuffix(os.Args[1], "npm-cli.js") {
+		os.Exit(fakeNPM(os.Args[2:]))
+	}
+	if len(os.Args) == 3 && strings.HasSuffix(os.Args[1], "cli.js") && os.Args[2] == "--version" {
+		os.Exit(0)
+	}
+	// the sum of the fake archive of Node, instead of the one written in nxy
+	if archive, sum, ok := strings.Cut(os.Getenv(fakeSumVar), " "); ok {
+		shellKit = func(dir string) kit.Kit {
+			k := kit.FromEnv(dir)
+			k.Sums = map[string]string{archive: sum}
+			return k
+		}
 	}
 	if len(os.Args) > 1 && strings.HasSuffix(os.Args[1], "cli.js") {
 		// pi auth login <provider> [flag]
@@ -302,11 +331,16 @@ func fakeShellPi() {
 	if os.Getenv(fakeBridgeVar) == fakeBridgeOnly {
 		models = models[:1]
 	}
+	// the bridge of nxy was given to it as an extension
+	loaded := slices.ContainsFunc(os.Args, func(a string) bool { return strings.Contains(a, "pi-claude-bridge") })
 	var model map[string]any
 	if os.Getenv(fakeNoModelsVar) != "" {
 		models = []map[string]any{}
 	} else {
 		model = models[0]
+	}
+	if loaded {
+		models = append(models, map[string]any{"provider": "claude-bridge", "id": "puenteado", "name": "Puenteado", "contextWindow": 1000})
 	}
 	added := false // the model of "nuevo"
 	level := "off"
@@ -398,7 +432,7 @@ func fakeShellPi() {
 					{"id": "falso", "name": "Falso", "ready": os.Getenv(fakeNoModelsVar) == "", "key": true},
 					{"id": "nuevo", "name": "Nuevo", "ready": added, "account": true, "key": true},
 				}
-				if os.Getenv(fakeBridgeVar) != "" {
+				if loaded || os.Getenv(fakeBridgeVar) != "" {
 					list = append(list, map[string]any{"id": "claude-bridge", "name": "claude-bridge", "ready": true, "account": true})
 				}
 				b, _ := json.Marshal(list)

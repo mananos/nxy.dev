@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,72 @@ type providerTraits struct {
 	program        string
 	signIn, status []string
 	install        string
+	// addon is the package without which Pi does not have the provider.
+	addon *Addon
+}
+
+// Addon is a package of npm a provider needs, which Pi loads as an extension.
+type Addon struct {
+	Program       string // its folder among the copies of nxy
+	Name, Version string // in the registry; the version is exact
+	Entry         string // the file of the package Pi loads
+	Size          int    // MB on disk, to tell before installing
+	ByHand        string // the command that puts it in the Pi of the person
+	Notice        string // the key of what to know before installing it
+	// binaries are where the copy of program the package brings may be, from its
+	// node_modules, the likeliest first.
+	binaries func(goos, goarch string, musl bool) []string
+}
+
+// ProviderName is how the provider is shown; its id if it has no name of ours.
+func ProviderName(provider string) string {
+	return cmp.Or(providers[provider].name, provider)
+}
+
+// AddonOf is the package the provider needs, if it needs one.
+func AddonOf(provider string) (Addon, bool) {
+	if a := providers[provider].addon; a != nil {
+		return *a, true
+	}
+	return Addon{}, false
+}
+
+// Bridge is the provider of Claude, which needs a bridge installed.
+const Bridge = "claude-bridge"
+
+const bridgeVersion = "0.13.4"
+
+// bridge is what Pi needs to reach Claude; it brings its own copy of claude.
+var bridge = Addon{
+	Program:  "claude-bridge",
+	Name:     "pi-claude-bridge",
+	Version:  bridgeVersion,
+	Entry:    "src/index.ts",
+	Size:     360,
+	ByHand:   "pi install npm:pi-claude-bridge@" + bridgeVersion,
+	Notice:   "pi.bridge.notice",
+	binaries: claudeBinaries,
+}
+
+// claudeBinaries is where the SDK of the bridge has claude: one package for each
+// system, and on Linux one for each C library, of which npm installs the one
+// that serves.
+func claudeBinaries(goos, goarch string, musl bool) []string {
+	system, file := goos, "claude"
+	if goos == "windows" {
+		system, file = "win32", "claude.exe"
+	}
+	if goarch == "amd64" {
+		goarch = "x64"
+	}
+	name := "@anthropic-ai/claude-agent-sdk-" + system + "-" + goarch
+	switch {
+	case goos != "linux":
+		return []string{name + "/" + file}
+	case musl:
+		return []string{name + "-musl/" + file, name + "/" + file}
+	}
+	return []string{name + "/" + file, name + "-musl/" + file}
 }
 
 var providers = map[string]providerTraits{
@@ -50,6 +117,7 @@ var providers = map[string]providerTraits{
 		signIn:  []string{"auth", "login"},
 		status:  []string{"auth", "status"},
 		install: "pi.fix.no_claude",
+		addon:   &bridge,
 	},
 }
 
@@ -69,6 +137,11 @@ func loginWays(name string, account, key bool) []chat.LoginWay {
 		out = append(out, chat.LoginKey)
 	}
 	return out
+}
+
+// Bridged says if one of the models goes through the bridge of Claude.
+func Bridged(models []chat.ModelInfo) bool {
+	return slices.ContainsFunc(models, func(m chat.ModelInfo) bool { return m.Provider == "claude-bridge" })
 }
 
 // providerOf is the provider of a model written as provider/id.

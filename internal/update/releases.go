@@ -3,7 +3,6 @@ package update
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/download"
 	"github.com/mananos/nxy.dev/v2/internal/version"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
@@ -115,7 +115,7 @@ func (s Source) get(ctx context.Context) ([]byte, error) {
 	if limit == 0 {
 		limit = timeout
 	}
-	client := &http.Client{Timeout: limit, Transport: s.Transport, CheckRedirect: safeRedirect}
+	client := &http.Client{Timeout: limit, Transport: s.Transport, CheckRedirect: download.SafeRedirect}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, words.NewFault("update.offline").Because(err)
@@ -142,14 +142,4 @@ func (s Source) get(ctx context.Context) ([]byte, error) {
 		return nil, words.NewFault("update.reply").Because(fmt.Errorf("> %d", maxReply))
 	}
 	return body, nil
-}
-
-// safeRedirect never goes from https down to http, and says nothing of where
-// the request comes from.
-func safeRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 || via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
-		return errors.New(req.URL.Redacted())
-	}
-	req.Header.Del("Referer")
-	return nil
 }

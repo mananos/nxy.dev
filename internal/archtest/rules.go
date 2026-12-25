@@ -33,9 +33,9 @@ var (
 	pure = set("internal/domain", "internal/flow", "internal/plan", "internal/review", "internal/gate", "internal/filter", "internal/version", "internal/affected", "internal/design", "internal/pricing", "internal/jscompat", "internal/metrics", "internal/format", "internal/report", "internal/promptcache", "internal/searchscope", "internal/textdiff", "internal/repomap", "internal/setup", "internal/configedit", "internal/scout", "internal/worktree", "internal/repos", "internal/docs", "internal/ask", "internal/memory", "internal/legacy", "internal/route", "internal/sessionlog", "internal/chat", "internal/session", "internal/shell/input", "internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/brand", "internal/words")
 	// agnostic packages: pure and also free of any host package.
 	agnostic = set("internal/memory")
-	adapters = set("internal/store/sqlite", "internal/store/sessions", "internal/host/claudecode", "internal/host/claudecode/transcript", "internal/host/pi", "internal/runner", "internal/terminal", "internal/tools", "internal/update")
+	adapters = set("internal/store/sqlite", "internal/store/sessions", "internal/host/claudecode", "internal/host/claudecode/transcript", "internal/host/pi", "internal/runner", "internal/terminal", "internal/tools", "internal/update", "internal/kit")
 	// support packages: may not import adapters, may only be imported by adapters and cmd.
-	support = set("internal/platform", "internal/views")
+	support = set("internal/platform", "internal/views", "internal/download")
 	// forbidden for pure packages and app, anywhere in their dependency tree.
 	forbiddenStd = []string{"os/exec", "net", "net/http", "database/sql"}
 )

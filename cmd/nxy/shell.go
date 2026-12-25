@@ -40,9 +40,6 @@ func runShell(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	tell := func(err error) { fmt.Fprintf(stderr, "nxy shell: %s\n", said.Error(err)) }
 	if wrong != nil {
 		switch wrong.Key {
-		case "shell.open.options":
-			fmt.Fprintln(stderr, said.Say("shell.open.usage"))
-			fmt.Fprintln(stderr, said.Error(wrong))
 		case "shell.open.usage":
 			fmt.Fprintln(stderr, said.Error(wrong))
 		default:
@@ -51,7 +48,19 @@ func runShell(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	if err := converse(stdin, stdout, stderr, f, said); err != nil {
+	if f.help {
+		fmt.Fprintln(stdout, said.Say("shell.open.usage"))
+		fmt.Fprintln(stdout, said.Say("shell.open.options"))
+		return 0
+	}
+	var err error
+	if f.check {
+		out, isFile := stdout.(*os.File)
+		err = checkShell(stdin, stdout, said, isFile && terminal.Is(os.Stdin) && terminal.Is(out))
+	} else {
+		err = converse(stdin, stdout, stderr, f, said)
+	}
+	if err != nil {
 		if !errors.Is(err, errSaid) {
 			tell(err)
 		}
@@ -66,11 +75,13 @@ type shellFlags struct {
 	noAsk         bool
 	last, resume  bool   // --continue and --resume
 	id            string // of --resume; empty to choose from the list
+	help          bool   // -h and --help: say it and do not open
+	check         bool   // --check: look at what is needed and do not open
 }
 
 // shellArgs reads what the shell was opened with. lang is what --lang asks for,
 // read wherever it is, so that what is wrong is said in it. wrong is the first
-// thing that keeps the shell from opening, asking for the help included.
+// thing that keeps the shell from opening.
 func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 	fail := func(fault *words.Fault) {
 		if wrong == nil {
@@ -104,8 +115,10 @@ func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 			on = &f.resume
 		case "no-ask":
 			on = &f.noAsk
+		case "check":
+			on = &f.check
 		case "h", "help":
-			fail(words.NewFault("shell.open.options"))
+			f.help = true
 			continue
 		default:
 			fail(words.NewFault("shell.open.unknown", "option", option))
@@ -168,8 +181,13 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if err != nil {
 		return err
 	}
+	// found once, before anything: what is missing is installed now or not at all
+	install, err := readyPi(stdin, stdout, said, plain == nil)
+	if err != nil {
+		return err
+	}
 	held := &shellSessions{
-		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said,
+		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said, install: &install,
 	}
 	root, ok := platform.GitRoot(dir)
 	if !ok {
@@ -179,6 +197,9 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		branch, _ := platform.GitBranch(dir)
 		return branch
 	}}
+	if install.Older {
+		config.Warning = strings.TrimPrefix(config.Warning+"\n"+olderPi(said, install.Version, install.OwnPi), "\n")
+	}
 	defaults, ofRepo, err := configFilePaths(dir) // defaults are the one of the user
 	if err != nil {
 		return err
@@ -246,6 +267,7 @@ func showShell(out *os.File, config shell.Config) (err error) {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	config.Screen = term
+	config.Supply = shellSupply(config.Words)
 	colors := shellColors(os.Getenv, runtime.GOOS)
 	config.NoColor, config.Color256 = colors == canvas.NoColor, colors == canvas.Color256
 	// the program of a provider has the terminal to itself while it runs
@@ -275,11 +297,12 @@ func shellColors(getenv func(string) string, system string) canvas.Level {
 
 // shellSessions are the saved sessions of the folder, and the one going on.
 type shellSessions struct {
-	store *sessions.Store
-	dir   string
-	noAsk bool
-	told  *pi.Told // said once while the shell is open
-	words *words.Words
+	store   *sessions.Store
+	dir     string
+	noAsk   bool
+	told    *pi.Told // said once while the shell is open
+	words   *words.Words
+	install *pi.Install // the Pi it was opened with
 
 	mu            sync.Mutex // held while the one going on changes
 	model, effort string     // asked for the next one resumed
@@ -294,7 +317,7 @@ func (s *shellSessions) config(id, model, effort string, lack *lacking) conversa
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, s.told, s.words, lack),
+		Launch: launchPi(s.noAsk, s.install, s.told, s.words, lack),
 		Model:  model,
 		Effort: effort,
 	}
@@ -374,9 +397,9 @@ func (s *shellSessions) end() (string, error) {
 // with some provider. A model that cannot be used leaves it open, without taking
 // messages, and so does the lack of a provider, to sign in to one: both are said
 // in lack.
-func launchPi(noAsk bool, told *pi.Told, said *words.Words, lack *lacking) conversation.Launch {
+func launchPi(noAsk bool, install *pi.Install, told *pi.Told, said *words.Words, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices, CheckLogin: true})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices, CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

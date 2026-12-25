@@ -139,6 +139,8 @@ func (e *engine) SetEffort(string) error            { return nil }
 func (e *engine) Commands() ([]string, error)       { return nil, nil }
 func (e *engine) Rename(string) error               { return nil }
 func (e *engine) Title() string                     { return "" }
+func (e *engine) Restart() error                    { return nil }
+
 func (e *engine) Providers(string) ([]chat.Provider, error) {
 	return nil, nil
 }

@@ -110,6 +110,7 @@ func TestPiLanguages(t *testing.T) {
 			}
 			t.Setenv("NXY_PI", "")
 			t.Setenv("PATH", dir)
+			t.Setenv("NXY_HOME", t.TempDir())
 			lookPath = func(name string) (string, error) {
 				if name != "node" {
 					return exec.LookPath(name)

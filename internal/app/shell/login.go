@@ -28,23 +28,30 @@ func (s *shell) login(arg string) {
 		s.hint = s.Words.Say("shell.login.busy")
 		return
 	}
-	said, engine := s.Words, s.Chat
+	said, engine, reload := s.Words, s.Chat, s.reload()
 	s.open(render.MenuLogin, said.Say("shell.menu.login"), arg, func() ([]option, error) {
+		if err := reload(); err != nil {
+			return nil, err
+		}
 		providers, err := engine.Providers("")
 		providers = slices.Clone(providers)
-		slices.SortStableFunc(providers, func(a, b chat.Provider) int { // the ready ones first
+		// the ready ones first, and last those that have something to be installed
+		rank := func(p chat.Provider) int {
 			switch {
-			case a.Ready == b.Ready:
+			case p.Install:
+				return 2
+			case p.Ready:
 				return 0
-			case a.Ready:
-				return -1
 			}
 			return 1
-		})
+		}
+		slices.SortStableFunc(providers, func(a, b chat.Provider) int { return cmp.Compare(rank(a), rank(b)) })
 		var out []option
 		for _, p := range providers {
 			group := said.Say("shell.login.missing")
-			if p.Ready {
+			if p.Install {
+				group = said.Say("shell.supply.group")
+			} else if p.Ready {
 				group = said.Say("shell.login.ready")
 			}
 			name := cmp.Or(p.Name, p.ID)
@@ -54,7 +61,7 @@ func (s *shell) login(arg string) {
 			out = append(out, option{
 				entry: render.MenuEntry{Group: group, Text: name},
 				value: p.ID,
-				then:  func(s *shell) { s.ways(p) },
+				then:  func(s *shell) { s.signInTo(p) },
 			})
 		}
 		return out, err

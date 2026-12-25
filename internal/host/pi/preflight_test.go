@@ -24,6 +24,7 @@ func TestPreflight(t *testing.T) {
 		}
 		t.Setenv("NXY_PI", "")
 		t.Setenv("PATH", dir)
+		t.Setenv("NXY_HOME", t.TempDir())
 		lookPath = func(name string) (string, error) {
 			if name != "node" {
 				return exec.LookPath(name)
@@ -62,7 +63,7 @@ func TestPreflight(t *testing.T) {
 		says                    []string
 	}{
 		{"no Pi", "", "v22.19.0", ErrNoPi, []string{"npm i -g @earendil-works/pi-coding-agent"}},
-		{"old Pi", pkgJSON("1.9.9"), "v22.19.0", ErrOldPi, []string{"1.9.9", "npm i -g @earendil-works/pi-coding-agent@latest"}},
+		{"old Pi", pkgJSON("1.9.9"), "v22.19.0", ErrOldPi, []string{"1.9.9", "npm i -g @earendil-works/pi-coding-agent@1.11.0"}},
 		{"no node", engines, "", ErrNoNode, []string{"https://nodejs.org", "node --version"}},
 		{"old node", engines, "v20.11.1", ErrOldNode, []string{"20.11.1", "22.19.0", "https://nodejs.org"}},
 	} {
@@ -90,7 +91,7 @@ func TestPreflight(t *testing.T) {
 	})
 
 	t.Run("no permissions", func(t *testing.T) {
-		says(t, noPermissions(errors.New("no cargó")), ErrNoPermissions, "no cargó", "npm i -g @earendil-works/pi-coding-agent@latest")
+		says(t, noPermissions(errors.New("no cargó")), ErrNoPermissions, "no cargó", "npm i -g @earendil-works/pi-coding-agent@1.11.0")
 	})
 
 	t.Run("no session file", func(t *testing.T) {

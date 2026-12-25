@@ -41,6 +41,7 @@ Un cambio de config aplica «al próximo agente que se lance» y, para el filtro
 | `NXY_HOME` | Mueve `~/.nxy` a otra carpeta |
 | `NXY_BIN` | Ruta a un binario de nxy para que el lanzador (`bin/nxy.cmd`) corra ése en vez de bajar el de la versión. Para desarrollo: un `NXY_BIN` olvidado corre un build viejo sin avisar |
 | `NXY_RELEASE_URL` | Carpeta de la que el lanzador baja el binario y `checksums.txt` (por defecto, el release de GitHub de la versión) |
+| `NXY_NODE_URL` | Otro origen para el Node que instala `nxy shell` (por defecto, `https://nodejs.org/dist`); la suma se comprueba igual. Lo instalado (Node, Pi y el puente de Claude) queda en `~/.nxy/shell/tools`. Ver [La shell instalada](shell.md) |
 | `NXY_UPDATE_URL` | Otro origen (esquema y host) para la lista de versiones que consulta `nxy update` (por defecto, `https://api.github.com`). Ver [La shell instalada](shell.md) |
 
 Las variables que usan los tests por dentro (`NXY_WRITE_GOLDEN`, …) no son para vos.

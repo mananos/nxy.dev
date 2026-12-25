@@ -144,7 +144,14 @@ func (s *shell) models(arg string) {
 	current, effort, engine, said := s.chat.Model, s.chat.Effort, s.Chat, s.Words
 	// signing in is refused while something is going on
 	signIn := arg == "" && s.Login != nil && !s.busy()
+	reload := func() error { return nil }
+	if signIn {
+		reload = s.reload()
+	}
 	s.open(render.MenuModel, s.Words.Say("shell.menu.model"), arg, func() ([]option, error) {
+		if err := reload(); err != nil {
+			return nil, err
+		}
 		models, err := engine.Models()
 		models = slices.Clone(models)
 		slices.SortStableFunc(models, func(a, b chat.ModelInfo) int { return cmp.Compare(a.Provider, b.Provider) })
@@ -252,11 +259,15 @@ func signedOut(said *words.Words, engine Chat, models []chat.ModelInfo) []option
 		if p.Ready || slices.ContainsFunc(models, func(m chat.ModelInfo) bool { return m.Provider == p.ID }) {
 			continue
 		}
+		name := cmp.Or(p.Name, p.ID)
+		group, text := said.Say("shell.login.missing"), said.Say("shell.model.sign_in", "provider", name)
+		if p.Install {
+			group, text = said.Say("shell.supply.group"), said.Say("shell.model.install", "provider", name)
+		}
 		out = append(out, option{
-			entry: render.MenuEntry{Group: said.Say("shell.login.missing"),
-				Text: said.Say("shell.model.sign_in", "provider", cmp.Or(p.Name, p.ID))},
+			entry: render.MenuEntry{Group: group, Text: text},
 			value: p.ID,
-			then:  func(s *shell) { s.ways(p) },
+			then:  func(s *shell) { s.signInTo(p) },
 		})
 	}
 	return out
@@ -411,9 +422,9 @@ func (s *shell) menuKey(k input.Key) bool {
 	return true
 }
 
-// The yes or no of /update is not filtered: typing leaves it on no, its last.
+// A yes or no is not filtered: typing leaves it on no, its last.
 func (p *picker) narrow(filter string) {
-	if p.kind == render.MenuUpdate {
+	if p.kind == render.MenuUpdate || p.kind == render.MenuSupply {
 		p.selected = max(len(p.options)-1, 0)
 		return
 	}
@@ -433,7 +444,7 @@ func (s *shell) menuView() *render.Menu {
 	case len(p.options) == 0:
 		m.Empty = s.Words.Say("shell.menu.empty")
 	}
-	if p.kind == render.MenuUpdate {
+	if p.kind == render.MenuUpdate || p.kind == render.MenuSupply {
 		m.Help = s.Words.Say("shell.update.keys")
 	}
 	if slices.ContainsFunc(p.options, func(o option) bool { return o.model }) {

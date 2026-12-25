@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/mananos/nxy.dev/v2/internal/kit"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -65,6 +67,7 @@ func TestLocate(t *testing.T) {
 		t.Helper()
 		t.Setenv("NXY_PI", nxyPi)
 		t.Setenv("PATH", path)
+		t.Setenv("NXY_HOME", t.TempDir())
 		lookPath = func(name string) (string, error) {
 			if name == "node" {
 				return node, nil
@@ -72,6 +75,54 @@ func TestLocate(t *testing.T) {
 			return exec.LookPath(name)
 		}
 		t.Cleanup(func() { lookPath = exec.LookPath })
+	}
+	// noNode is a PATH without node.
+	noNode := func() {
+		lookPath = func(name string) (string, error) {
+			if name == "node" {
+				return "", exec.ErrNotFound
+			}
+			return exec.LookPath(name)
+		}
+	}
+	// versions swaps node --version and counts the times it was run.
+	versions := func(t *testing.T, v string) *int {
+		runs := 0
+		nodeVersion = func(string) (string, error) { runs++; return v, nil }
+		t.Cleanup(func() { nodeVersion = realNodeVersion })
+		return &runs
+	}
+	tools := func(t *testing.T) string {
+		t.Helper()
+		dir, err := ToolsDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	ownPi := func(t *testing.T, v, packageJSON string) string {
+		t.Helper()
+		return writePackage(t, filepath.Join(tools(t), "pi", v), packageJSON)
+	}
+	ownNode := func(t *testing.T, v string) string {
+		t.Helper()
+		exe := filepath.Join(tools(t), "node", v, "bin", "node")
+		if runtime.GOOS == "windows" {
+			exe = filepath.Join(tools(t), "node", v, "node.exe")
+		}
+		writeFile(t, exe, "node")
+		return exe
+	}
+	locate := func(t *testing.T) Install {
+		t.Helper()
+		got, err := Locate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	engines := func(v string) string {
+		return `{"version":"` + v + `","engines":{"node":">=22.19.0"}}`
 	}
 	found := func(t *testing.T, cli, v string) {
 		t.Helper()
@@ -102,6 +153,170 @@ func TestLocate(t *testing.T) {
 		}
 	}
 
+	t.Run("what is pinned", func(t *testing.T) {
+		if TestedVersion != "1.11.0" || MinVersion != "1.10.0" {
+			t.Fatal(TestedVersion, MinVersion)
+		}
+		t.Setenv("NXY_HOME", t.TempDir())
+		if want := filepath.Join(os.Getenv("NXY_HOME"), "shell", "tools"); tools(t) != want {
+			t.Fatalf("tools = %s, want %s", tools(t), want)
+		}
+	})
+	t.Run("the person's wins over nxy's", func(t *testing.T) {
+		dir, cli := npmDir(t, pkgJSON("1.11.0"))
+		setup(t, "", dir)
+		ownPi(t, "1.11.0", pkgJSON("1.11.0"))
+		ownNode(t, kit.NodeVersion)
+		got := locate(t)
+		sameFile(t, got.CLI, cli)
+		if got.OwnPi || got.OwnNode || got.Older || got.Node != node {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	for name, onPath := range map[string]string{"absent": "", "old": "1.9.9"} {
+		t.Run("an "+name+" Pi is replaced by the highest whole copy", func(t *testing.T) {
+			dir := t.TempDir()
+			if onPath != "" {
+				dir, _ = npmDir(t, pkgJSON(onPath))
+			}
+			setup(t, "", dir)
+			ownPi(t, "1.10.0", pkgJSON("1.10.0"))
+			cli := ownPi(t, "1.11.0", pkgJSON("1.11.0"))
+			// one without its cli.js, and one with another version inside
+			if err := os.Remove(ownPi(t, "1.12.0", pkgJSON("1.12.0"))); err != nil {
+				t.Fatal(err)
+			}
+			ownPi(t, "1.13.0", pkgJSON("1.10.0"))
+			got := locate(t)
+			sameFile(t, got.CLI, cli)
+			if !got.OwnPi || got.Version != "1.11.0" || got.Older {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+	t.Run("an incomplete copy does not count", func(t *testing.T) {
+		setup(t, "", t.TempDir())
+		if err := os.Remove(ownPi(t, "1.11.0", pkgJSON("1.11.0"))); err != nil {
+			t.Fatal(err)
+		}
+		fails(t, ErrNoPi)
+		dir, _ := npmDir(t, pkgJSON("1.9.9"))
+		t.Setenv("PATH", dir)
+		fails(t, ErrOldPi, "1.9.9")
+	})
+	t.Run("a broken or old NXY_PI is not replaced", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "cli.js")
+		setup(t, missing, "")
+		ownPi(t, "1.11.0", pkgJSON("1.11.0"))
+		fails(t, ErrNoPi, missing)
+		t.Setenv("NXY_PI", writePackage(t, t.TempDir(), pkgJSON("1.9.9")))
+		fails(t, ErrOldPi, "1.9.9")
+	})
+	t.Run("one below the tested one is said", func(t *testing.T) {
+		dir, _ := npmDir(t, pkgJSON("1.10.0"))
+		setup(t, "", dir)
+		if got := locate(t); !got.Older || got.OwnPi {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	t.Run("without a node, nxy's", func(t *testing.T) {
+		dir, _ := npmDir(t, engines("1.11.0"))
+		setup(t, "", dir)
+		noNode()
+		runs := versions(t, "v1.0.0")
+		ownNode(t, "22.19.0")
+		exe := ownNode(t, kit.NodeVersion)
+		if err := os.MkdirAll(filepath.Join(tools(t), "node", "25.0.0"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := locate(t); !got.OwnNode || got.Node != exe || *runs != 0 {
+			t.Fatalf("got %+v, %d runs", got, *runs)
+		}
+	})
+	t.Run("an old node, nxy's", func(t *testing.T) {
+		dir, _ := npmDir(t, engines("1.11.0"))
+		setup(t, "", dir)
+		runs := versions(t, "v20.11.1")
+		exe := ownNode(t, kit.NodeVersion)
+		if got := locate(t); !got.OwnNode || got.Node != exe || *runs != 1 {
+			t.Fatalf("got %+v, %d runs", got, *runs)
+		}
+	})
+	t.Run("a copy of node that is old or incomplete does not count", func(t *testing.T) {
+		dir, _ := npmDir(t, engines("1.11.0"))
+		setup(t, "", dir)
+		noNode()
+		ownNode(t, "20.11.1")
+		if err := os.MkdirAll(filepath.Join(tools(t), "node", kit.NodeVersion), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fails(t, ErrNoNode)
+	})
+	t.Run("without Pi, nxy's node is not said to be missing", func(t *testing.T) {
+		setup(t, "", t.TempDir())
+		noNode()
+		ownNode(t, kit.NodeVersion)
+		if _, err := Missing(); !errors.Is(err, ErrNoPi) || errors.Is(err, ErrNoNode) {
+			t.Fatal(err)
+		}
+	})
+	t.Run("nothing is there", func(t *testing.T) {
+		setup(t, "", t.TempDir())
+		noNode()
+		got, err := Missing()
+		if !errors.Is(err, ErrNoPi) || !errors.Is(err, ErrNoNode) ||
+			!errors.Is(got.Pi.Err, ErrNoPi) || !errors.Is(got.Node.Err, ErrNoNode) ||
+			got.Pi.Path != "" || got.Node.Path != "" {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+	})
+	t.Run("an old Pi is there, and node", func(t *testing.T) {
+		dir, cli := npmDir(t, engines("1.9.9"))
+		setup(t, "", dir)
+		runs := versions(t, "v22.19.0\n")
+		got, err := Missing()
+		if !errors.Is(err, ErrOldPi) || !errors.Is(got.Pi.Err, ErrOldPi) || got.Pi.Version != "1.9.9" {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+		sameFile(t, got.Pi.Path, cli)
+		if got.Node != (Part{Version: "22.19.0", Path: node}) || *runs != 1 {
+			t.Fatalf("node = %+v, %d runs", got.Node, *runs)
+		}
+	})
+	t.Run("an old node is there", func(t *testing.T) {
+		dir, _ := npmDir(t, engines("1.11.0"))
+		setup(t, "", dir)
+		versions(t, "v20.11.1")
+		got, err := Missing()
+		if !errors.Is(err, ErrOldNode) || got.Pi.Err != nil || !errors.Is(got.Node.Err, ErrOldNode) ||
+			got.Node.Version != "20.11.1" || got.Node.Path != node {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+	})
+	t.Run("nxy's are there", func(t *testing.T) {
+		setup(t, "", t.TempDir())
+		noNode()
+		cli := ownPi(t, "1.11.0", engines("1.11.0"))
+		exe := ownNode(t, kit.NodeVersion)
+		got, err := Missing()
+		if err != nil || got.Node != (Part{Version: kit.NodeVersion, Path: exe, Own: true}) ||
+			!got.Pi.Own || got.Pi.Version != "1.11.0" || got.Pi.Err != nil {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+		sameFile(t, got.Pi.Path, cli)
+	})
+	t.Run("Open does not look again for what was found", func(t *testing.T) {
+		setup(t, "", t.TempDir())
+		// the test binary is the fake Pi
+		env := []string{fakeVar + "=1", fakeLogVar + "=" + filepath.Join(t.TempDir(), "log")}
+		s, err := Open(Options{Dir: t.TempDir(), Env: env, Install: &Install{Node: os.Args[0], CLI: "cli.js"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(s.Ready(), s.Close()); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("NXY_PI with cli.js wins over PATH", func(t *testing.T) {
 		onPath, _ := npmDir(t, pkgJSON("1.10.0"))
 		cli := writePackage(t, t.TempDir(), pkgJSON("1.11.2"))

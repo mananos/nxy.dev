@@ -23,12 +23,13 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
-      # Pi asks for Node 22.19 or newer.
+      # Pi asks for Node 22.19 or newer. The version of Pi is the one the code
+      # pins (TestedVersion in internal/host/pi); a test of archtest compares them.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: install Pi
-        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.10.0
+        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
       # The grep of Pi runs ripgrep and its find runs fd, and with PI_OFFLINE Pi
       # does not download them. apt names fd "fdfind".
       - name: install ripgrep and fd
@@ -45,6 +46,14 @@ jobs:
           NXY_PI_TREE: "1"
         run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels' -count=1 -v
       - name: the shell holds a conversation with the real Pi
+        timeout-minutes: 10
+        env:
+          NXY_PI_TREE: "1"
+        run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
+      # the oldest Pi the shell accepts (MinVersion)
+      - name: install the oldest Pi accepted
+        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.10.0
+      - name: the shell holds a conversation with the oldest Pi accepted
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
@@ -137,6 +146,32 @@ jobs:
             if ($out) { Write-Error "expected no output, got: $out (for: $p)"; exit 1 }
             if ((Test-Path $errFile) -and (Select-String -Path $errFile -Pattern '^nxy:' -Quiet)) { Write-Error "the shim reported a failure: $(Get-Content $errFile -Raw)"; exit 1 }
           }
+
+  # A machine without Pi nor Claude Code: nxy shell installs Node, Pi and the
+  # bridge for real, lists the providers and signs in to none. The test takes Node
+  # out of its own PATH.
+  fresh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: there is no Pi nor Claude Code
+        shell: bash
+        run: |
+          for p in pi claude; do
+            if command -v "$p"; then echo "$p is in the PATH: this machine is not a fresh one"; exit 1; fi
+          done
+      - name: install Node, Pi and the bridge, and see the providers
+        timeout-minutes: 30
+        env:
+          NXY_FRESH_REAL: "1"
+        run: go test ./cmd/nxy/ -run '^TestShellFresh$' -count=1 -v -timeout 25m
 
   goreleaser:
     runs-on: ubuntu-latest

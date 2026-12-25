@@ -90,7 +90,7 @@ func TestLoginProgram(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 		for _, w := range []*words.Words{es, words.New("en")} {
-			if got := w.Error(err); !strings.Contains(got, "claude") || !strings.Contains(got, "npm i -g @anthropic-ai/claude-code") {
+			if got := w.Error(err); !strings.Contains(got, "claude") || !strings.Contains(got, "nxy shell --check") {
 				t.Errorf("%s: %q", w.Lang(), got)
 			}
 		}

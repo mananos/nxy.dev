@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -59,6 +61,9 @@ type Config struct {
 	// Login runs the program that signs in to a provider, with the terminal it
 	// is lent; nil if there is no way to sign in.
 	Login func(provider string, way chat.LoginWay) (Entered, error)
+	// Supply is what has to be installed before provider can be used, asked for
+	// those that say so; nil if nothing can be installed.
+	Supply func(provider string) (Supply, bool)
 	// KeepDefaults saves the model and the effort, empty if not known, that new
 	// chats start with; nil if there is no way to.
 	KeepDefaults func(model, effort string) error
@@ -130,6 +135,11 @@ type shell struct {
 	found       chan found // what looking for a new version gave
 	downloaded  chan taken // how a download ended
 
+	installing string // the provider whose missing part is being installed, if one is
+	supplies   chan supplied
+	supplying  sync.WaitGroup // the install under way
+	stale      atomic.Bool    // something was installed that the engine has not loaded
+
 	menu      *picker       // the list that takes the keys, if any
 	pane      render.Pane   // the view in place of the conversation, if any
 	changes   chan change   // what came of the requests about the model
@@ -169,6 +179,12 @@ func Run(ctx context.Context, c Config) (err error) {
 	}
 	s := &shell{Config: c, sent: make(chan error, 1), stops: make(chan chat.Pending, 1), named: make(chan map[string]string),
 		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), found: make(chan found), downloaded: make(chan taken), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
+	s.supplies = make(chan supplied)
+	// after the terminal is back
+	defer func() {
+		cancel()
+		s.waitInstall()
+	}()
 	s.painter.Words, s.painter.NoColor, s.painter.Color256 = c.Words, c.NoColor, c.Color256
 	snapshot, last := c.Chat.Snapshot()
 	s.chat, s.last, s.heading = snapshot, last, c.Chat.Title()
@@ -271,6 +287,8 @@ func Run(ctx context.Context, c Config) (err error) {
 		case s.newer = <-s.news:
 		case f := <-s.found:
 			s.offer(f)
+		case t := <-s.supplies:
+			s.installEnded(t)
 		case t := <-s.downloaded:
 			s.installed(t)
 		case c := <-s.changes:
