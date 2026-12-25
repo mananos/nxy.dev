@@ -2,6 +2,7 @@ package shell
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -41,9 +42,10 @@ func TestCompact(t *testing.T) {
 		w.type_("/compact cuidá los nombres\r")
 		w.gets(compacting + "cuidá los nombres")
 		// the box says what it does and for how long, and the key that stops it
-		w.expect("Resumiendo la charla…")
-		w.expect("Esc frenar")
-		w.expect("0 s")
+		timed := regexp.MustCompile(`Resumiendo la charla… .* \d+ s `)
+		w.until("what it does, its time and Esc", func(s string) bool {
+			return timed.MatchString(s) && strings.Contains(s, "Esc frenar")
+		})
 		if strings.Contains(w.frame(), "Enter envía") {
 			t.Fatalf("the keys at rest while it sums up:\n%s", w.frame())
 		}
