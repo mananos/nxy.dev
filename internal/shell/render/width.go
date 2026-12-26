@@ -93,6 +93,8 @@ type line struct {
 	tail  int // cells at the end of a card that are not text
 	// said is the text of a card, by which it is found
 	said string
+	// apart: its rows are not one text that was cut, and are copied each alone
+	apart bool
 	// card draws the line by itself, in the rows it takes, in place of all the
 	// rest
 	card func(width int, noColor bool) []row
@@ -169,7 +171,7 @@ func pieces(l line, width int, noColor bool) []piece {
 		if n != math.MaxInt {
 			to = max(min(to, n-at+indent), from)
 		}
-		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0 && l.table == nil, air: l.air || l.aside}
+		out[i] = piece{cells: r, from: from, to: to, gap: gap, joins: i > 0 && l.table == nil && !l.apart, air: l.air || l.aside}
 		at += len(r) - indent
 	}
 	if l.stripe != 0 && !noColor {

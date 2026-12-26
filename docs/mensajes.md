@@ -170,6 +170,28 @@ Salen en el idioma elegido, no en las palabras del proveedor, y una sola vez: si
 | `Faltan créditos` y `El proveedor pide créditos o uso extra para usar este modelo.` | Ese modelo no entra en tu plan o no queda saldo | Elegí otro modelo con `/model` |
 | `El pedido se cobró como uso extra sin haber llegado a un límite: …` | Claude cobró aparte; puede que el modelo pida créditos | Revisá el uso de tu cuenta o elegí otro modelo con `/model` |
 
+### `nxy shell`: las imágenes
+
+Más en [La shell instalada](shell.md#imágenes).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `<modelo> no ve imágenes: cambiá con /model o sacala.` · `el modelo en uso no ve imágenes: elegí otro con /model` | El modelo en uso sólo toma texto; no se envió nada y la caja queda como estaba | Elegí con `/model` uno que las vea, o sacala con Retroceso |
+| `falta wl-clipboard para leer el portapapeles: …` · `falta xclip para leer el portapapeles: …` | En Linux falta el programa que lee el portapapeles de tu sesión (Wayland o X11) | Instalá el que nombra, o sumá la imagen con `@` |
+| `no encontré con qué leer el portapapeles: …` | No hay sesión gráfica ni programa con qué leerlo | Pegá con las teclas de tu terminal |
+| `por SSH no se lee el portapapeles de tu máquina: …` | El portapapeles a mano es el de la otra máquina | Pegá el texto con las teclas de tu terminal; una imagen, copiá el archivo allá y sumalo con `@` |
+| `la imagen es demasiado grande para pegarla: más de <n> MB` · `es demasiado largo para pegarlo: más de 1 MB` | Lo del portapapeles pasa el tope | Guardala en un archivo más chico, o pegá en partes |
+| `La imagen es demasiado grande: <ancho> x <alto>, más de <n> megapíxeles.` | No se achica algo tan grande | Achicala antes de sumarla |
+| `La imagen WebP es demasiado grande y no se puede achicar: …` | nxy no achica WebP | Guardala como PNG o JPEG |
+| `No se puede leer la imagen: está incompleta, dañada o en una variante que no se lee.` | El archivo no se puede decodificar | Volvé a guardarla |
+| `No es una imagen de un formato que se acepte: PNG, JPEG, GIF, WebP o BMP.` | El contenido no es de ninguno de esos, diga lo que diga el nombre | Convertila |
+| `Quedó como texto. <motivo>` | La ruta pegada o arrastrada no se pudo sumar y quedó escrita | Mirá el motivo |
+| `No entra otra imagen: un mensaje lleva hasta <n> MB.` | La suma de las imágenes pasa el tope del mensaje | Mandala en otro mensaje |
+| `No se puede sumar: el archivo tiene claves.` · `No se puede sumar: no es un archivo de la carpeta del proyecto.` · `No se puede sumar: el archivo pesa más de <n> MB.` | Con `@` sólo se leen archivos comunes de la carpeta, sin claves y de hasta 64 MB | Para una de afuera, arrastrala a la terminal |
+| `Acá no se puede sumar una imagen.` | Hay una pregunta, una lista o una ventana sobre la caja | Cerrala y pegá de nuevo |
+| `/<comando> no lleva imágenes: sacala para usarlo.` | Los comandos de nxy sólo toman texto | Sacala con Retroceso |
+| `Por SSH no se puede abrir la imagen: …` · `No se puede abrir la imagen: no hay pantalla.` · `No se puede abrir la imagen: falta <programa>.` · `No se pudo abrir la imagen: <causa>` | Ctrl+G no pudo abrir el visor; la imagen sigue en la caja y se manda igual | Instalá el programa que nombra (`xdg-utils`), o mandala sin verla |
+
 ### `nxy shell`: la confianza en la carpeta
 
 Más en [La shell instalada](shell.md#la-confianza-en-la-carpeta).

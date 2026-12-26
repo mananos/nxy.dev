@@ -153,6 +153,9 @@ func itemLines(s scene, i int) []line {
 		for _, l := range lines(it.Text) {
 			out = append(out, line{spans: []span{{"▌  ", mine}, {l, bold}}, hang: 3, lead: 3, stripe: canvas.Me})
 		}
+		if len(it.Images) > 0 {
+			out = append(out, sentImages(w, it.Images))
+		}
 		if len(out) > 0 {
 			if !it.Began.IsZero() {
 				out[0].right = []span{{it.Began.Local().Format("15:04"), dim}, {"  ", plain}}

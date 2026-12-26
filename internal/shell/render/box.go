@@ -194,33 +194,34 @@ func capped(v View, box []row, at, avail, width int, noColor bool) ([]row, int) 
 	return append(slices.Clip(shown), note), in
 }
 
-// writeBox is the box of the message being written, in at most room rows if it
-// can, of which over are taken by what is above it.
-func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, cursorCol int) {
-	framed := v.Height >= compactBelow
-	pad := 0 // at the start the box is narrower, in the middle
-	if v.home {
-		v.Width, pad = homeColumn(v.Width)
+// unseen reports whether there are images that the model in use does not see.
+func unseen(v View) bool { return len(v.Images) > 0 && v.Images[0].Unseen }
+
+// imageKeys are the keys under a box with images, which name the one that pastes
+// in that terminal.
+func imageKeys(v View) string {
+	if v.Images[0].CtrlVTaken {
+		return v.Words.Say("shell.box.keys_image_alt")
 	}
-	// a low box has no frame, so it goes with its sign
-	input, at, col := boxRows(v.Text, v.Cursor, textWidth(v.Width, framed), noColor || !framed)
-	if !framed {
-		input, at = capped(v, input, at, max(room-over, min(room, 3), 1), v.Width, noColor)
-		if said := doing(v); len(said) > 0 && room > len(input) {
-			top := wrap(line{spans: said, cut: true}, v.Width, noColor)[0]
-			return append([]row{top}, input...), at + 1, col
-		}
-		return input, at, col
+	return v.Words.Say("shell.box.keys_image")
+}
+
+// boxKeys are the keys under the box of messages, and the key of what it says
+// while it is empty.
+func boxKeys(v View) (keys, hint string) {
+	keys = v.Words.Say("shell.box.keys")
+	if len(v.Images) > 0 {
+		keys = imageKeys(v)
 	}
-	inner := max(v.Width-2, 1)
-	input, at = capped(v, input, at, max(room-over-3, min(room-2, 3), 1), inner, noColor)
-	keys := v.Words.Say("shell.box.keys")
-	hint := "shell.box.hint.next"
+	hint = "shell.box.hint.next"
 	if Start(v.Chat) {
 		hint = "shell.box.hint.start"
 	}
 	if _, ok := Retryable(v.Chat); ok && !v.NoRetry {
 		keys = v.Words.Say("shell.box.keys_failed")
+	}
+	if unseen(v) {
+		keys = v.Words.Say("shell.box.keys_blind")
 	}
 	switch {
 	case v.Chat.Turn.Running:
@@ -235,6 +236,37 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 	if v.List != nil {
 		keys = v.Words.Say("shell.list.keys")
 	}
+	return keys, hint
+}
+
+// writeBox is the box of the message being written, in at most room rows if it
+// can, of which over are taken by what is above it.
+func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, cursorCol int) {
+	framed := v.Height >= compactBelow
+	pad := 0 // at the start the box is narrower, in the middle
+	if v.home {
+		v.Width, pad = homeColumn(v.Width)
+	}
+	// a low box has no frame, so it goes with its sign
+	input, at, col := boxRows(v.Text, v.Cursor, textWidth(v.Width, framed), noColor || !framed, tagMarks(v, noColor)...)
+	if !framed {
+		var images []row // in a low window they take one row
+		if len(v.Images) > 0 && room > 1 {
+			images = []row{imagesRow(v, v.Width, noColor)}
+		}
+		input, at = capped(v, input, at, max(max(room-over, min(room, 3))-len(images), 1), v.Width, noColor)
+		input, at = append(images, input...), at+len(images)
+		if said := doing(v); len(said) > 0 && room > len(input) {
+			top := wrap(line{spans: said, cut: true}, v.Width, noColor)[0]
+			return append([]row{top}, input...), at + 1, col
+		}
+		return input, at, col
+	}
+	inner := max(v.Width-2, 1)
+	most := max(room-over-3, min(room-2, 3), 1)
+	images := boxImages(v, inner, most, noColor)
+	input, at = capped(v, input, at, max(most-len(images), 1), inner, noColor)
+	keys, hint := boxKeys(v)
 	if v.Text == "" && len(input) > 0 {
 		said := canvas.Cells("  "+v.Words.Say(hint), theme(noColor)[dim])
 		input[0] = canvas.Truncate(append(slices.Clip(input[0]), said...), inner)
@@ -254,7 +286,7 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 		title, took = homeTitle(v, noColor)
 	}
 	out = []row{frameTop(title, took, v.Width, st)}
-	for _, r := range input {
+	for _, r := range append(images, input...) {
 		out = append(out, sided(r, v.Width, st))
 	}
 	out = append(out, frameBottom(v.Width, st))
@@ -271,7 +303,7 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 			out[i] = indented(out[i], pad)
 		}
 	}
-	return out, at + 1, col + 1 + pad
+	return out, at + 1 + len(images), col + 1 + pad
 }
 
 // findBox is the box of the search, in at most room rows if it can: what is

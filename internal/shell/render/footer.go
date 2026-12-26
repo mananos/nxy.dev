@@ -19,10 +19,11 @@ type View struct {
 	Chat   chat.Chat
 	Text   string // of the box
 	Cursor int    // byte of Text the cursor is before
-	// Sent is a message on its way that Chat does not have yet, given at SentAt:
-	// it is seen as its last block, at work. Empty if there is none.
-	Sent   string
-	SentAt time.Time
+	// Images are those of the box, each placed in Text.
+	Images []input.Placed
+	// Sent is a message on its way that Chat does not have yet: it is seen as its
+	// last block, at work.
+	Sent Sending
 	// NoRetry: a failed turn is not offered to be tried again.
 	NoRetry bool
 	Width   int    // cells of the terminal
@@ -131,9 +132,23 @@ func footRows(v View, noColor bool) (foot []row, room int) {
 	return foot, room - len(foot)
 }
 
+// statusRows are what is said over the box, at the start from where its frame
+// does.
+func statusRows(v View, noColor bool) []row {
+	if !v.home {
+		return wrapAll(margined(statusLines(v)), v.Width, noColor)
+	}
+	_, pad := homeColumn(v.Width)
+	out := wrapAll(statusLines(v), v.Width-pad, noColor)
+	for i := range out {
+		out[i] = indented(out[i], pad)
+	}
+	return out
+}
+
 // areaOfBox draws what takes the place of the box, for room rows.
 func areaOfBox(v View, room int, noColor bool) boxArea {
-	a := boxArea{above: append([]row{{}}, wrapAll(margined(statusLines(v)), v.Width, noColor)...), plated: true}
+	a := boxArea{above: append([]row{{}}, statusRows(v, noColor)...), plated: true}
 	switch q := asked(v); {
 	case v.Find != nil && v.Menu == nil && v.Pane == nil && q == nil:
 		a.box, a.cursorRow, a.cursorCol = findBox(v, max(room-len(a.above), 1), noColor)
@@ -303,7 +318,7 @@ func textWidth(width int, framed bool) int {
 
 // boxRows draws the message being written, and finds the cursor in it. Its rows
 // are those the cursor moves by.
-func boxRows(s string, cursor, inner int, noColor bool) (out []row, cursorRow, cursorCol int) {
+func boxRows(s string, cursor, inner int, noColor bool, marks ...mark) (out []row, cursorRow, cursorCol int) {
 	cursor = min(max(cursor, 0), len(s))
 	styles := theme(noColor)
 	clean := Clean(s)
@@ -312,7 +327,11 @@ func boxRows(s string, cursor, inner int, noColor bool) (out []row, cursorRow, c
 	if noColor { // without the ground of the box, a sign says where it is written
 		lead = "> "
 	}
-	rows := input.Lay(clean, inner)
+	var whole []input.Line // the tags of the images
+	for _, m := range marks {
+		whole = append(whole, input.Line{Start: m.from, End: m.to})
+	}
+	rows := input.Lay(clean, inner, whole...)
 	for i, l := range rows {
 		cur, used := row{{Text: lead, Width: 2, Style: styles[bold]}}, 0
 		lead = "  "
@@ -323,9 +342,15 @@ func boxRows(s string, cursor, inner int, noColor bool) (out []row, cursorRow, c
 			if here && j == at {
 				cursorRow, cursorCol = len(out), min(used, inner-1)+2
 			}
+			cell := canvas.Cell{Text: g, Width: w}
+			for _, m := range marks {
+				if j >= m.from && j < m.to {
+					cell.Style = m.style
+				}
+			}
 			j += len(g)
 			if used+w <= inner { // the spaces a row ends with are not seen
-				cur, used = append(cur, canvas.Cell{Text: g, Width: w}), used+w
+				cur, used = append(cur, cell), used+w
 			} else {
 				used = inner
 			}

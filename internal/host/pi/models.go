@@ -15,6 +15,10 @@ import (
 // cannot be used: Pi would answer with another one. SetModel gets out of it.
 var ErrNoModel = words.NewFault("pi.no_model")
 
+// ErrNoImages is why a message with images is not taken: the model in use does
+// not see them.
+var ErrNoImages = words.NewFault("pi.no_images")
+
 // piModel is what is read of a model as Pi describes it.
 type piModel struct {
 	Provider      string `json:"provider"`
@@ -25,6 +29,24 @@ type piModel struct {
 	// ThinkingLevelMap a null level is one it does not have.
 	Reasoning        *bool          `json:"reasoning"`
 	ThinkingLevelMap map[string]any `json:"thinkingLevelMap"`
+	// Input is what it takes, "text" or "image"; nil if not told.
+	Input []string `json:"input"`
+}
+
+// seesImages says if the model takes images; nil if not told.
+func (m piModel) seesImages() *bool {
+	if m.Input == nil {
+		return nil
+	}
+	sees := slices.Contains(m.Input, imageBlock)
+	return &sees
+}
+
+// learn remembers if a model sees images, when Pi says it.
+func (s *Session) learn(m piModel) {
+	if sees := m.seesImages(); sees != nil {
+		s.sees[m.Provider+"/"+m.ID] = *sees
+	}
 }
 
 // thinkingLevels are the ones Pi knows, lowest first.
@@ -75,7 +97,7 @@ func (s *Session) Models() ([]chat.ModelInfo, error) {
 	}
 	var out []chat.ModelInfo
 	for _, m := range r.Data.Models {
-		info := chat.ModelInfo{Provider: m.Provider, ID: m.ID, Name: m.Name, Efforts: m.levels()}
+		info := chat.ModelInfo{Provider: m.Provider, ID: m.ID, Name: m.Name, Efforts: m.levels(), Images: m.seesImages()}
 		if m.ContextWindow > 0 {
 			info.Window = &m.ContextWindow
 		}
@@ -196,6 +218,7 @@ func (s *Session) answered(c *call, r envelope) {
 	}
 	if c.cmd.Type == "set_model" {
 		s.opts.Model = c.cmd.Provider + "/" + c.cmd.ModelID
+		s.learn(piModel{Provider: c.cmd.Provider, ID: c.cmd.ModelID, Input: r.Data.Input})
 		if s.missing != nil { // nothing of the state was reported: ask for it whole
 			s.missing = nil
 			if s.opts.Effort != "" { // it was not set on a model that was not to be used

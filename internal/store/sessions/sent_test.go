@@ -45,6 +45,14 @@ func TestSent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// one that had images is not offered: their data are not kept
+	l := create(t, s, "imagenes", dir)
+	var live chat.Chat
+	write(t, l, &live, chat.Event{Type: chat.User, ID: "i", Text: "mirá [imagen 1]", Images: []chat.Picture{{Width: 1, Height: 1}}})
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	got, err := s.Sent(dir, 100)
 	if want := []string{"a", "b", "repetido", "d", "c"}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("Sent = %q, %v; want %q", got, err, want)

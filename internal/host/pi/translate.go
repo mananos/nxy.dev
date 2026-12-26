@@ -2,6 +2,7 @@ package pi
 
 import (
 	"cmp"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -60,6 +61,17 @@ type block struct {
 	Type     string `json:"type"`
 	Text     string `json:"text"`
 	Thinking string `json:"thinking"`
+	Data     string `json:"data"` // of an image, in base64
+}
+
+// imageBlock is how Pi names an image, in a block and in what a model takes.
+const imageBlock = "image"
+
+// sentMessage is a message with images that Pi was given and did not deliver
+// yet: what it delivers has neither their names nor their sizes.
+type sentMessage struct {
+	text   string
+	images []chat.Image
 }
 
 type result struct {
@@ -88,6 +100,69 @@ type translator struct {
 	messages int
 	// stopReason and failure are those of the last assistant message.
 	stopReason, failure string
+	// sent are the messages with images that wait to be delivered.
+	sent []*sentMessage
+}
+
+// expect keeps a message with images until Pi delivers it.
+func (t *translator) expect(text string, images []chat.Image) *sentMessage {
+	m := &sentMessage{text, images}
+	t.sent = append(t.sent, m)
+	return m
+}
+
+// forget drops a message that will not be delivered; nil is none.
+func (t *translator) forget(m *sentMessage) {
+	t.sent = slices.DeleteFunc(t.sent, func(o *sentMessage) bool { return o == m })
+}
+
+// shrunkNotes is what Pi adds at the end of a message whose images it shrank.
+var shrunkNotes = regexp.MustCompile(`\n(\n\[Image: original \d+x\d+, displayed at \d+x\d+\. Multiply coordinates by [\d.]+ to map to original image\.\])+$`)
+
+// person is the message of the person Pi delivers. One with images has what is
+// saved of those that were sent, and not the notes Pi adds about them.
+func (t *translator) person(content json.RawMessage) chat.Event {
+	e := chat.Event{Type: chat.User, Text: textOf(content)}
+	var data []string
+	for _, b := range blocks(content) {
+		if b.Type == imageBlock {
+			data = append(data, b.Data)
+		}
+	}
+	if len(data) == 0 {
+		return e
+	}
+	bare := shrunkNotes.ReplaceAllString(e.Text, "")
+	// among those of the same text, that of the same data: Pi changes the data
+	// of the ones it shrinks, and then it is the oldest one
+	var found *sentMessage
+	for _, m := range t.sent {
+		if m.text != e.Text && m.text != bare {
+			continue
+		}
+		same := slices.EqualFunc(m.images, data, func(i chat.Image, d string) bool {
+			return base64.StdEncoding.EncodeToString(i.Data) == d
+		})
+		if found == nil || same {
+			found = m
+		}
+		if same {
+			break
+		}
+	}
+	if found == nil { // Pi changed the text, as with a template
+		i := slices.IndexFunc(t.sent, func(m *sentMessage) bool { return len(m.images) == len(data) })
+		if i < 0 {
+			return e
+		}
+		found = t.sent[i]
+	}
+	t.forget(found)
+	e.Text = bare
+	for _, i := range found.images {
+		e.Images = append(e.Images, i.Picture)
+	}
+	return e
 }
 
 // translate returns the events of one record. What it does not know, or cannot
@@ -267,7 +342,7 @@ func (t *translator) started(m *piMessage) []chat.Event {
 	case m.Role == "assistant":
 		t.messages++
 	case m.Role == "user":
-		return one(chat.Event{Type: chat.User, Text: textOf(m.Content)})
+		return one(t.person(m.Content))
 	}
 	return nil
 }

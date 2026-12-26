@@ -36,7 +36,7 @@ func untouched(c chat.Chat) bool {
 // homed reports whether the screen is laid out as the start, which stays under
 // a list or another view: in a low window it is that of a conversation.
 func homed(v View) bool {
-	return v.Height >= compactBelow && v.Sent == "" && untouched(v.Chat) && asked(v) == nil
+	return v.Height >= compactBelow && v.Sent.Text == "" && untouched(v.Chat) && asked(v) == nil
 }
 
 // AtHome reports whether the start has the screen, and its keys with it.
@@ -250,6 +250,10 @@ func homeKeys(v View) string {
 	switch {
 	case v.Marked > 0:
 		return v.Words.Say("shell.home.keys.marked")
+	case unseen(v):
+		return v.Words.Say("shell.box.keys_blind")
+	case len(v.Images) > 0:
+		return imageKeys(v)
 	case v.Text != "":
 		return v.Words.Say("shell.box.keys")
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,10 +20,12 @@ type fakeEngine struct {
 	stops  chan struct{}
 	sent   []string
 	later  []string // given to SendLater
+	images []chat.Image
 	once   sync.Once
 }
 
-func (e *fakeEngine) SendLater(text string) error {
+func (e *fakeEngine) SendLater(text string, images ...chat.Image) error {
+	e.images = append(e.images, images...)
 	e.later = append(e.later, text)
 	return nil
 }
@@ -31,8 +34,11 @@ func newEngine() *fakeEngine {
 	return &fakeEngine{events: make(chan chat.Event), stops: make(chan struct{}, 8)}
 }
 
-func (e *fakeEngine) Events() <-chan chat.Event             { return e.events }
-func (e *fakeEngine) Send(text string) error                { e.sent = append(e.sent, text); return nil }
+func (e *fakeEngine) Events() <-chan chat.Event { return e.events }
+func (e *fakeEngine) Send(text string, images ...chat.Image) error {
+	e.sent, e.images = append(e.sent, text), append(e.images, images...)
+	return nil
+}
 func (e *fakeEngine) Stop() chat.Pending                    { e.stops <- struct{}{}; return chat.Pending{} }
 func (e *fakeEngine) Answer(string, chat.Answer) error      { return nil }
 func (e *fakeEngine) Models() ([]chat.ModelInfo, error)     { return nil, nil }
@@ -174,6 +180,44 @@ func next(t *testing.T, ch <-chan session.Record) (session.Record, bool) {
 func text(delta string) chat.Event { return chat.Event{Type: chat.Text, ID: "b", Delta: delta} }
 
 var turn = chat.Event{Type: chat.TurnStarted}
+
+func TestImages(t *testing.T) {
+	l, engine, log := start(t)
+	ch := l.Follow(t.Context(), 0)
+	picture := chat.Picture{Name: "captura.png", Width: 800, Height: 600}
+	image := chat.Image{Picture: picture, Type: "image/png", Data: []byte("los datos")}
+	other := chat.Image{Picture: chat.Picture{Width: 2, Height: 3}, Type: "image/jpeg", Data: []byte("otros")}
+	if err := l.Send("[imagen 1] [imagen 2]", image, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SendLater("[imagen 1]", other); err != nil {
+		t.Fatal(err)
+	}
+	if want := []chat.Image{image, other, other}; !reflect.DeepEqual(engine.images, want) {
+		t.Fatalf("images = %+v", engine.images)
+	}
+	engine.emit(chat.Event{Type: chat.User, Text: "[imagen 1] [imagen 2]", Images: []chat.Picture{picture, other.Picture}})
+	next(t, ch)
+	want := []chat.Picture{picture, other.Picture}
+	if c, _ := l.Snapshot(); len(c.Items) != 1 || !reflect.DeepEqual(c.Items[0].Images, want) {
+		t.Fatalf("items = %+v", c.Items)
+	}
+	if saved := log.replay(t).Chat; len(saved.Items) != 1 || !reflect.DeepEqual(saved.Items[0].Images, want) {
+		t.Fatalf("resumed = %+v", saved.Items)
+	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	line := string(log.data)
+	for _, has := range []string{`"captura.png"`, `"width":800`, `"height":600`} {
+		if !strings.Contains(line, has) {
+			t.Errorf("%s is not saved: %s", has, line)
+		}
+	}
+	// the data would go in base64
+	if strings.Contains(line, "bG9zIGRhdG9z") || strings.Contains(line, "image/png") {
+		t.Errorf("the data are saved: %s", line)
+	}
+}
 
 func TestSendLater(t *testing.T) {
 	l, engine, log := start(t)

@@ -179,19 +179,23 @@ func (l *Live) err() error {
 	return l.failed
 }
 
-// Send gives the engine a message. It fails once the conversation could not be
-// saved.
-func (l *Live) Send(text string) error { return l.give(l.engine.Send, text) }
+// Send gives the engine a message, with its images. It fails once the
+// conversation could not be saved.
+func (l *Live) Send(text string, images ...chat.Image) error {
+	return l.give(l.engine.Send, text, images)
+}
 
 // SendLater is Send for a message that waits for the running turn to end.
-func (l *Live) SendLater(text string) error { return l.give(l.engine.SendLater, text) }
+func (l *Live) SendLater(text string, images ...chat.Image) error {
+	return l.give(l.engine.SendLater, text, images)
+}
 
 // give is a send, with the conversation saved before and after it.
-func (l *Live) give(send func(string) error, text string) error {
+func (l *Live) give(send func(string, ...chat.Image) error, text string, images []chat.Image) error {
 	if err := l.err(); err != nil {
 		return err
 	}
-	err := send(text)
+	err := send(text, images...)
 	if failed := l.err(); failed != nil {
 		return failed
 	}

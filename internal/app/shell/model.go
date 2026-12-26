@@ -27,6 +27,7 @@ type change struct {
 	opened   *Opened      // the conversation switched to
 	switched bool         // it is what came of a switch
 	then     func(*shell) // what is left to do, which the loop runs
+	model    string       // the one that was chosen, by "provider/id"
 }
 
 // apart runs a request about the model after the ones before it, so that the
@@ -175,6 +176,8 @@ func shortNames(models []chat.ModelInfo) map[string]string {
 // already asked for to know it.
 type modelNames struct {
 	shown         map[string]string // of the models, by "provider/id"
+	blind         map[string]bool   // those known not to see images
+	chosen        string            // one chosen that the conversation has not told yet
 	asked         string            // the last model its name was looked for
 	providersRead bool              // the providers were asked for, at rest
 	// providers are what they are called, by id, kept from the last time they
@@ -187,6 +190,14 @@ func (n *modelNames) of(model string) string { return n.shown[model] }
 
 // read takes the names of the models.
 func (n *modelNames) read(names map[string]string) { n.shown = names }
+
+// learnSight takes which of the models do not see images.
+func (n *modelNames) learnSight(models []chat.ModelInfo) {
+	n.blind = map[string]bool{}
+	for _, m := range models {
+		n.blind[m.Provider+"/"+m.ID] = m.Images != nil && !*m.Images
+	}
+}
 
 // wants reports whether the names are to be asked for because of model, which is
 // once for each one in use that has none.
@@ -240,7 +251,10 @@ func (s *shell) readName() {
 			return
 		}
 		names := shortNames(models)
-		back(drawn(func(s *shell) { s.names.read(names) }))
+		back(drawn(func(s *shell) {
+			s.names.read(names)
+			s.names.learnSight(models)
+		}))
 	})
 }
 
@@ -302,10 +316,13 @@ func (s *shell) take(o option, keep bool) {
 // it is said where it was left.
 func (s *shell) applier() func(option, bool) change {
 	save, has, said := s.KeepDefaults, s.HasDefaults, s.Words
-	return func(o option, keep bool) change {
+	return func(o option, keep bool) (c change) {
 		level := o.effort.level()
 		if err := o.set(); err != nil {
 			return change{err: err}
+		}
+		if o.model { // also if what follows fails
+			defer func() { c.model = o.value }()
 		}
 		if level != "" {
 			if err := o.effort.set(level); err != nil {
@@ -367,6 +384,10 @@ func (s *shell) changed(c change) {
 		return
 	}
 	s.changing--
+	// the conversation may tell it later, and what waited goes by it now
+	if c.model != "" {
+		s.names.chosen = c.model
+	}
 	if c.switched {
 		s.entered(c)
 		return

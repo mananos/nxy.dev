@@ -66,6 +66,7 @@ func TestKeys(t *testing.T) {
 		{"invalid bytes are dropped", "a\xff\xc3b", r("ab")},
 		{"page up and down", "\x1b[5~\x1b[6~\x1b[5;5~\x1b[6;2~", k(PageUp, PageDown, PageUp, PageDown)},
 		{"ctrl+s", "\x13", k(CtrlS)},
+		{"ctrl+g", "\x07\x1b[103;5u\x1b[27;5;103~", k(CtrlG, CtrlG, CtrlG)},
 		{"ctrl+o and ctrl+t", "\x0f\x14\x1b[111;5u\x1b[27;5;116~", k(CtrlO, CtrlT, CtrlO, CtrlT)},
 		{"wheel", "\x1b[<64;10;5M\x1b[<65;1;1M\x1b[<80;2;3M", []Key{at(WheelUp, 9, 4), at(WheelDown, 0, 0), at(WheelUp, 1, 2)}},
 		{"press, drag and release", "\x1b[<0;3;2M\x1b[<32;300;120M\x1b[<0;300;120m", []Key{at(MousePress, 2, 1), at(MouseDrag, 299, 119), at(MouseRelease, 299, 119)}},
@@ -144,6 +145,7 @@ func TestPaste(t *testing.T) {
 		want []Key
 	}{
 		{"\x16\x1b[118;5u\x1b[27;5;118~", k(PasteKey, PasteKey, PasteKey)},
+		{"\x1bv\x1b[118;3u\x1b[27;3;118~", k(PasteKey, PasteKey, PasteKey)}, // Alt+V
 		{"\x1b[<2;4;2M\x1b[<2;4;2m", []Key{at(RightPress, 3, 1)}},
 		{"\x1b[<1;4;2M\x1b[<1;4;2m", []Key{at(MiddlePress, 3, 1)}},
 		{"\x1b[200~a\x1b[31mb\x1b]0;t\x07c\x1b[201~", paste("abc")},

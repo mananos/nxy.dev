@@ -155,7 +155,7 @@ Una pregunta nueva no toma teclas hasta medio segundo después de aparecer, y ca
 | Para | Qué hacer |
 | --- | --- |
 | Elegir un comando | Escribí `/`: aparece la lista con su descripción y se achica con cada letra, aunque no sean seguidas. También completa modelos, esfuerzos, charlas y proveedores |
-| Nombrar un archivo del proyecto | Escribí `@` y parte de su nombre. La ruta queda escrita en el mensaje; los archivos con claves no se ofrecen |
+| Nombrar un archivo del proyecto | Escribí `@` y parte de su nombre. La ruta queda escrita en el mensaje; los archivos con claves no se ofrecen. Si es una imagen, se suma (ver [Imágenes](#imágenes)) |
 | Moverte en la lista | `↑↓` eligen, Tab completa, Enter usa y Esc cierra |
 | Decirle algo mientras trabaja | Enter se lo dice ahora, dentro del turno en curso |
 | Dejarlo para después | Ctrl+Q lo manda cuando termine. En reposo, Enter y Ctrl+Q envían igual |
@@ -163,6 +163,7 @@ Una pregunta nueva no toma teclas hasta medio segundo después de aparecer, y ca
 | Reintentar lo que falló | Si el último turno falló, Ctrl+R manda otra vez tu último mensaje, una sola vez y sin tocar lo que estés escribiendo. Un mensaje que no llegó a salir vuelve a la caja y se manda con Enter |
 | Otro renglón sin enviar | Shift+Enter donde la terminal lo distinga; en todas, Ctrl+J, Alt+Enter o `\` al final y Enter |
 | Deshacer | Ctrl+Z o Ctrl+_ |
+| Ver una imagen de la caja | Ctrl+G abre en tu visor la que toca el cursor o, si no toca ninguna, la última (ver [Imágenes](#imágenes)) |
 | Borrar lo escrito | Ctrl+C. Con la caja vacía, dos veces sale |
 | Volver a un mensaje anterior | `↑` con el cursor en el primer renglón: recorre los últimos 100 del proyecto, también los de antes de cerrar |
 
@@ -179,11 +180,48 @@ Lo pegado entra a la caja con todos sus renglones y no se envía hasta que apret
 | macOS | Ctrl+V o Cmd+V |
 | Por SSH, en cualquiera | Sólo las teclas de la terminal: nxy no lee el portapapeles de la otra máquina, y lo avisa |
 
-En Linux, Ctrl+V y el botón del medio necesitan `wl-paste` (Wayland) o `xclip` (X11); sin ellos, nxy lo avisa y quedan las teclas de la terminal. Se pega hasta 1 MB por vez. El clic derecho de la terminal (su menú) queda con Shift.
+En Linux, Ctrl+V, Alt+V y el botón del medio necesitan un programa que lea el portapapeles; sin él, nxy dice cuál falta y quedan las teclas de la terminal (una imagen se puede sumar con `@`):
+
+| Sesión | Qué instalar |
+| --- | --- |
+| Wayland | `wl-clipboard` (trae `wl-paste`) |
+| X11 | `xclip` |
+
+Si en el portapapeles no hay texto sino una imagen, se suma como imagen. Windows Terminal se queda con Ctrl+V y no pega nada cuando sólo hay una imagen: ahí usá Alt+V.
+
+Alt+V hace lo mismo que Ctrl+V. Se pega hasta 1 MB de texto por vez. El clic derecho de la terminal (su menú) queda con Shift.
 
 **Shift+Enter** anda en cmd, en Windows Terminal, en Git Bash y en las terminales de Linux que distinguen las teclas con Shift (por ejemplo kitty, WezTerm, foot o xterm). En cmd y Windows Terminal, si la consola no dice junto con el Enter que Shift está apretado, nxy se lo pregunta al teclado. Donde Shift+Enter envía el mensaje (GNOME Terminal, por ejemplo), usá Ctrl+J. En Windows conviene usar Windows Terminal.
 
 La animación de mientras trabaja se apaga con `nxy config set shell.animation false`; con `NO_COLOR` tampoco hay.
+
+### Imágenes
+
+Un mensaje puede llevar imágenes (PNG, JPEG, GIF o WebP; del portapapeles también BMP):
+
+| Para sumar una | Qué hacer |
+| --- | --- |
+| Del portapapeles | Ctrl+V o Alt+V (en Windows, también el clic derecho) |
+| Del proyecto | Escribí `@`, parte de su nombre y elegila. No se leen archivos con claves ni de afuera de la carpeta |
+| De cualquier carpeta | Arrastrala a la terminal, o pegá su ruta |
+
+En macOS no se lee la imagen del portapapeles (Ctrl+V pega sólo texto): sumala con `@` o arrastrándola.
+
+**Arrastrar o pegar la ruta.** Se suma si lo que entra son sólo rutas completas de imágenes PNG, JPEG, GIF o WebP que existen: una o varias, entre comillas, con los espacios escapados, como `file://`, desde `~` o como las escribe Git Bash (`/c/...`). También de afuera del proyecto. Si una no se puede sumar, entra todo como texto: porque hay algo más que rutas, no existe o tiene claves; y si es demasiado grande o no se puede leer, además lo dice. Las de una carpeta de red (`\\servidor`) quedan siempre como texto, sin mirarlas.
+
+Recién sumadas así, Ctrl+Z cambia la etiqueta por la ruta escrita y otro Ctrl+Z la saca.
+
+En cmd la ruta puede llegar como si la escribieras: en Windows, una que entra entera de golpe se toma por arrastrada. Si la consola la entrega de a partes muy separadas, queda como texto; una escrita a mano no se toca.
+
+Cada una es una etiqueta `[imagen N]` en el texto, donde estaba el cursor, y un renglón sobre la caja con su tamaño y su nombre. La etiqueta se mueve y se borra entera, como una letra: con Retroceso o Suprimir sale también del renglón de arriba y no se envía; Ctrl+Z la trae de vuelta. N es su lugar en el mensaje, así que cambia al sumar o borrar otra, y en ese orden le llegan al modelo. Un mensaje puede ser sólo una etiqueta. Un `[imagen 1]` escrito a mano es texto.
+
+Pueden ir varias, hasta 6 MB por mensaje. Una de más de 2000 px de lado o 3 MB se achica y dice el tamaño que tenía. Se rechaza, diciendo por qué, la de más de 50 megapíxeles, la que no se puede leer y la WebP que pasa el tope. Un archivo de más de 64 MB no se lee. Un comando de nxy (como `/help`) no lleva imágenes.
+
+**Si el modelo no ve imágenes.** Lo dice sobre la caja apenas sumás una, mientras siga ahí. Enter no envía: abre la lista de `/model`, y el texto y las imágenes quedan como estaban, también si la cerrás con Esc. Al elegir uno que las vea, Enter las manda; o sacalas con Retroceso. Si el modelo cambia mientras un mensaje espera su turno, el mensaje vuelve a la caja.
+
+**Nada se pierde.** Un mensaje que no llega a salir, un comando que no existe o un login que falta lo devuelven a la caja con sus imágenes, cada una en su lugar del texto; también al frenar lo que esperaba. Ctrl+R las manda otra vez, y `↑` trae el mensaje con ellas mientras estén en memoria (hasta 64 MB). De una charla retomada no están los datos: un mensaje que llevaba imágenes no se ofrece para reintentar ni con `↑`.
+
+**Ver una antes de enviar.** Ctrl+G abre en el visor de tu sistema la imagen que toca el cursor o, si no toca ninguna, la última de la caja: es la misma que se manda, ya achicada si hizo falta. Si en Windows ningún programa abre ese tipo de archivo, te pregunta con cuál. Se guarda en una carpeta temporal sólo tuya que se borra al salir de la shell (si quedara alguna, se borra pasado un día, la próxima vez que abras una imagen). En Linux hace falta una pantalla (X11 o Wayland) y `xdg-open` (del paquete `xdg-utils`); por SSH no se abre. Si no se puede, dice por qué.
 
 ## El aviso
 

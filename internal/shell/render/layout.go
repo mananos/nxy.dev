@@ -305,11 +305,12 @@ func (t *talk) note(c chat.Chat) {
 // expect adds to what is drawn of c, already noted, a message on its way, given
 // at at, and returns it with it: as the last block, in a turn that runs. What is
 // drawn of it is not kept, as another item takes its place.
-func (t *talk) expect(c chat.Chat, message string, at time.Time) chat.Chat {
+func (t *talk) expect(c chat.Chat, sent Sending) chat.Chat {
 	if !c.Turn.Running {
-		c.Turn = chat.Turn{Running: true, Start: len(c.Items), Began: at}
+		c.Turn = chat.Turn{Running: true, Start: len(c.Items), Began: sent.At}
 	}
-	c.Items = append(slices.Clip(c.Items), chat.Item{Kind: chat.KindUser, Text: message, Began: at})
+	said := chat.Item{Kind: chat.KindUser, Text: sent.Text, Images: sent.Images, Began: sent.At}
+	c.Items = append(slices.Clip(c.Items), said)
 	t.chat, t.coming = c, true
 	return c
 }
@@ -552,7 +553,8 @@ func reckoned(it chat.Item, width int, thought, long bool) int {
 		n += max((utf8.RuneCountInString(l)+width-1)/width, 1)
 	}
 	if it.Kind == chat.KindUser {
-		n += 2 // the rows over and under what was said
+		// the rows over and under what was said, and those of its images
+		n += 2 + sentRows(it.Images, width)
 	}
 	return n
 }

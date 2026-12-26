@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/words"
@@ -30,36 +31,102 @@ func (t *Terminal) Copy(text string) error {
 // mostPasted is the longest text that is taken from the clipboard, in bytes.
 const mostPasted = 1 << 20
 
-// Paste reads the clipboard of the system, or with selection what is selected
-// with the mouse. Through ssh they would be those of the other machine: they are
-// not read. ErrNotHeld once the terminal is closed or while it is lent.
-func (t *Terminal) Paste(selection bool) (string, error) {
+// mostPastedImage is the longest image that is taken from the clipboard, in
+// bytes: more than one of the most pixels that are accepted takes uncompressed.
+const mostPastedImage = 256 << 20
+
+// Paste reads the text of the clipboard of the system or, if it holds none, the
+// bytes of its image; with selection, the text selected with the mouse. Through
+// ssh they would be those of the other machine: they are not read. ErrNotHeld
+// once the terminal is closed or while it is lent.
+func (t *Terminal) Paste(selection bool) (string, []byte, error) {
 	t.mu.Lock()
 	held := t.lease != nil
 	t.mu.Unlock()
 	if !held {
-		return "", ErrNotHeld
+		return "", nil, ErrNotHeld
 	}
 	remote := os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != ""
 	return fromClipboard(selection, remote, systemPaste)
 }
 
-// fromClipboard takes a text from system, which reports false if it has no way
-// to read it.
-func fromClipboard(selection, remote bool, system func(selection bool) (string, bool, error)) (string, error) {
+// TakesCtrlV reports whether the terminal keeps Ctrl+V for its own paste, as
+// Windows Terminal does: with only an image in the clipboard nothing arrives.
+func (t *Terminal) TakesCtrlV() bool { return os.Getenv("WT_SESSION") != "" }
+
+// fromClipboard takes from system what there is to paste.
+func fromClipboard(selection, remote bool, system func(selection bool) (string, []byte, error)) (string, []byte, error) {
 	if remote {
-		return "", words.NewFault("terminal.paste.remote")
+		return "", nil, words.NewFault("terminal.paste.remote")
 	}
-	text, ok, err := system(selection)
+	text, image, err := system(selection)
 	switch {
-	case !ok:
-		return "", words.NewFault("terminal.paste.no_program")
 	case err != nil:
-		return "", err
+		return "", nil, err
 	case len(text) > mostPasted:
-		return "", words.NewFault("terminal.paste.too_long")
+		return "", nil, words.NewFault("terminal.paste.too_long")
+	case len(image) > mostPastedImage:
+		return "", nil, words.NewFault("terminal.paste.image_too_big", "max", mostPastedImage>>20)
 	}
-	return text, nil
+	return text, image, nil
+}
+
+// noProgram is what is said when there is nothing to read the clipboard with:
+// it names what to install for the session there is.
+func noProgram(system string, env func(string) string) error {
+	switch {
+	case system == "linux" && env("WAYLAND_DISPLAY") != "":
+		return words.NewFault("terminal.paste.missing", "program", "wl-clipboard")
+	case system == "linux" && env("DISPLAY") != "":
+		return words.NewFault("terminal.paste.missing", "program", "xclip")
+	}
+	return words.NewFault("terminal.paste.no_program")
+}
+
+// askClipboard reads with the programs of text, the command pasteCommand gave:
+// it asks which types there are and then for the text or for the best image. Of
+// the selection only the text is read. run gives what a command writes, up to a
+// little more than most bytes, and nothing if there is nothing to read.
+func askClipboard(text []string, selection bool, run func(command []string, most int) ([]byte, error)) (string, []byte, error) {
+	var types []string
+	var image func(kind string) []string
+	switch {
+	case selection:
+	case text[0] == "wl-paste":
+		types = []string{"wl-paste", "--list-types"}
+		image = func(kind string) []string { return []string{"wl-paste", "--no-newline", "--type", kind} }
+	case text[0] == "xclip":
+		types = []string{"xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"}
+		image = func(kind string) []string { return []string{"xclip", "-selection", "clipboard", "-t", kind, "-o"} }
+	}
+	if types != nil {
+		offered, err := run(types, mostPasted)
+		if err != nil {
+			return "", nil, err
+		}
+		if kind := bestImage(strings.Fields(string(offered))); kind != "" {
+			data, err := run(image(kind), mostPastedImage)
+			return "", data, err
+		}
+	}
+	out, err := run(text, mostPasted)
+	return string(out), nil, err
+}
+
+// bestImage is the type of image to ask for among those offered, empty if there
+// is none or if there is a plain text, which goes before.
+func bestImage(offered []string) string {
+	for _, kind := range offered {
+		if kind == "UTF8_STRING" || kind == "STRING" || kind == "TEXT" || strings.HasPrefix(kind, "text/plain") {
+			return ""
+		}
+	}
+	for _, kind := range []string{"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"} {
+		if slices.Contains(offered, kind) {
+			return kind
+		}
+	}
+	return ""
 }
 
 // pasteCommand is the program of the system that writes what is in the

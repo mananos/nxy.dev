@@ -63,6 +63,7 @@ func (s *Session) stop(reply chan chat.Pending) {
 func (s *Session) cleared(r envelope) {
 	s.stopping.cleared = true
 	if r.Success {
+		s.proc.tr.sent = nil // what was queued will not be delivered
 		s.stopping.queue = chat.Pending{Steering: r.Data.Steering, FollowUp: r.Data.FollowUp}
 	}
 }

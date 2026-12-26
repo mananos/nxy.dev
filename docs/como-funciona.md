@@ -69,6 +69,7 @@ internal/
   session/               # el formato de una charla guardada: registros, replay, resumen y nombre del proyecto
   app/conversation/      # une el motor con la charla guardada: empezar, retomar y seguirla
   app/shell/             # el ciclo de `nxy shell`, con sus propias interfaces
+  picture/               # puro: reconoce una imagen, la mide y la achica
   shell/input/ render/   # puros: las teclas y la caja de texto; el dibujo en la terminal
   shell/canvas/ brand/   # puros: las celdas, los colores y el cuadro; el perro de la marca, con derechos reservados
   words/                 # puro: los textos de `nxy shell`, un archivo por idioma (locales/es.json y en.json)
@@ -124,6 +125,18 @@ internal/
   `internal/archtest` controla que nada que corra aparte nombre a la shell (lo que se le da a `aside` o `apart`, el `miss` de `open` y las funciones que devuelven sus métodos, como los `*Options`) ni que un método suyo abra goroutines (`TestShellAside`), y que ninguna función de la shell pase de 80 renglones ni ningún tipo de 30 campos (`TestShellSize`; las excepciones están a la vista, con su motivo).
 
 **Los textos de `nxy shell`** (pantalla, ayuda, permisos, avisos y errores) salen de `internal/words`, un archivo por idioma; el código sólo nombra claves. El idioma es el primero que esté puesto entre `--lang`, `shell.lang` de la [config](configuracion.md) y el del sistema (en Windows el de la interfaz; en Linux `LC_ALL`, `LC_MESSAGES`, `LANG`; en macOS esas variables y, si no dicen nada, `AppleLanguages`); cualquier español es `es` y todo lo demás `en`. El catálogo se lee al abrir la shell, así que no pesa en los hooks. Los nombres de los comandos no se traducen, el modelo contesta en el idioma en que se le escribe y una charla guardada conserva el idioma en que se guardó. El aviso de que el puente de Claude es sólo para uso propio se ve al instalarlo (en `/login` y en `nxy shell --check`, antes de decir que sí) y en ninguna charla.
+
+**Por dónde pasa una imagen** en `nxy shell` (la [guía de uso](shell.md#imágenes) dice cómo sumarla):
+
+1. **Entra** por tres lados. Ctrl+V: `internal/terminal` lee el portapapeles (en Windows con la API del sistema, el PNG o si no el DIB; en Linux con `wl-paste` o `xclip`). `@`: se lee el archivo del proyecto. Arrastrada o pegada: `internal/shell/input` reconoce que son sólo rutas y `cmd/nxy` lee cada archivo, también de afuera, nunca uno con claves ni de la red.
+2. **`internal/picture`** la reconoce por sus bytes, no por el nombre, y la achica si pasa de 2000 px de lado o 3 MB (PNG, JPEG y GIF; BMP pasa a PNG; WebP va como está o se rechaza). Corre aparte, con las teclas esperando.
+3. **La caja** la guarda como un solo carácter del texto, que se ve como `[imagen N]`; `render` dibuja sobre la caja su tamaño y su nombre. Un mensaje lleva hasta 6 MB.
+4. **`chat`** la lleva como dato neutro: `Image` son los bytes y el tipo, y `Picture` (nombre, tamaño y el que tenía) es lo que se muestra.
+5. **`internal/host/pi`** la manda con el texto en el comando `prompt` (en base64, en el orden de las etiquetas). Si el modelo no ve imágenes, no manda nada. Cuando Pi entrega el mensaje, se le vuelven a poner el nombre y el tamaño de lo que se le dio.
+
+Se **guarda** en el `.jsonl` de la charla sólo el nombre y el tamaño de cada una. Los datos **no**: quedan en la sesión de Pi, que es quien se los vuelve a dar al modelo, y en la memoria de la shell mientras está abierta (hasta 64 MB, para `↑` y Ctrl+R). El único **archivo temporal** es el de Ctrl+G: la imagen que se abre en el visor se escribe en una carpeta privada `nxy-shell-image-*` de la carpeta temporal, que se borra al salir; una que haya quedado se borra pasado un día, la próxima vez que se abre una imagen.
+
+`TestShellImages` en `cmd/nxy` recorre el camino en una terminal simulada con un Pi falso. El CI lo corre en Linux y en Windows, y además manda una imagen al Pi real (`TestPiImages`, `TestShellRealPi`) y lee una del portapapeles de verdad de X11 (con Xvfb), de Wayland (con un sway sin pantalla) y de Windows.
 
 - **Agregar un texto:** una clave en `locales/es.json` y en `en.json`, con los mismos datos (`{nombre}`), y en el código `words.Say("clave", "nombre", valor)`. Un texto que cambia con la cantidad va en dos claves, `clave.one` y `clave.many`, y recibe `n`. Un error que va a leer la persona viaja como `words.NewFault("clave", ...)` y se vuelve texto al mostrarlo o guardarlo.
 - **Agregar un idioma:** su `locales/<idioma>.json` con todas las claves, y enseñarle a `words.Match` (`lang.go`) a elegirlo; además, sumarlo a las opciones de `shell.lang` (`internal/configedit`), a `--lang` en la ayuda y a las pruebas que recorren `es` y `en`.

@@ -74,4 +74,22 @@ func TestShellRealPi(t *testing.T) {
 	if got := w.howToResume(); got != id {
 		t.Fatalf("resume %s, want %s", got, id)
 	}
+
+	// an image reaches Pi, and the chat resumed shows it
+	writePNG(t, filepath.Join(dir, "foto.png"), 40, 20)
+	w.start("--model", "prueba/ojos")
+	w.expect("Ojos")
+	w.send("@foto")
+	w.showing("foto.png")
+	time.Sleep(time.Second) // the list is read apart
+	w.send("\r")
+	w.showing("[imagen 1]  40 x 20  foto.png")
+	w.send("\r")
+	w.showing("imágenes: image/png 40.")
+	quit()
+	id = w.howToResume()
+
+	w.start("--resume", id)
+	w.showing("imágenes: image/png 40.", "[imagen 1]  40 x 20  foto.png")
+	quit()
 }

@@ -209,7 +209,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	config := shell.Config{Words: said, Warning: launchWarning(said), NoAsk: f.noAsk, Sessions: held, Memory: viewedMemory{held.memory}, Project: filepath.Base(root), Branch: func() string {
 		branch, _ := platform.GitBranch(dir)
 		return branch
-	}, Files: func(ctx context.Context) []string { return shellFiles(ctx, dir) }}
+	}}
 	if install.Older {
 		config.Warning = strings.TrimPrefix(config.Warning+"\n"+olderPi(said, install.Version, install.OwnPi), "\n")
 	}
@@ -228,6 +228,9 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 			config.Later = func(ctx context.Context) string { return pluginNotice(ctx, at, user, root, said) }
 		}
 	}
+	viewer := newShellPictures()
+	defer viewer.Close()
+	config.Files = shellViewed{shellProject{dir}, viewer}
 	config.KeepDefaults = func(model, effort string) error { return keepShellDefaults(defaults, model, effort) }
 	config.HasDefaults = func() bool {
 		model, _ := shellDefaults(defaults)

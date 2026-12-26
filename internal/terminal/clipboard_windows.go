@@ -19,6 +19,7 @@ var (
 	getClipboardData  = user32.NewProc("GetClipboardData")
 	isFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
 	closeClipboard    = user32.NewProc("CloseClipboard")
+	registerFormat    = user32.NewProc("RegisterClipboardFormatW")
 	globalAlloc       = kernel32.NewProc("GlobalAlloc")
 	globalFree        = kernel32.NewProc("GlobalFree")
 	globalLock        = kernel32.NewProc("GlobalLock")
@@ -28,6 +29,7 @@ var (
 )
 
 const (
+	dib         = 8  // CF_DIB
 	unicodeText = 13 // CF_UNICODETEXT
 	moveable    = 2  // GMEM_MOVEABLE
 )
@@ -40,16 +42,14 @@ func systemCopy(text string) (bool, error) {
 	return true, setClipboard(text)
 }
 
-// systemPaste reads the text of the clipboard of Windows, which has no other
-// selection.
-func systemPaste(selection bool) (string, bool, error) {
+// systemPaste reads the clipboard of Windows, which has no other selection.
+func systemPaste(selection bool) (string, []byte, error) {
 	if selection {
-		return "", true, nil
+		return "", nil, nil
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	text, err := getClipboard()
-	return text, true, err
+	return getClipboard()
 }
 
 // openRetrying opens the clipboard, which another program may have open for a moment.
@@ -66,32 +66,59 @@ func openRetrying() error {
 	}
 }
 
-// getClipboard is the text of the clipboard, empty if it holds none, and cut a
-// little after mostPasted.
-func getClipboard() (string, error) {
+// getClipboard is the text of the clipboard or, without one, the bytes of its
+// image: the PNG if a program left one, else the DIB, which Windows makes of any
+// bitmap. Each is cut a little after the most that is taken.
+func getClipboard() (string, []byte, error) {
 	if err := openRetrying(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer closeClipboard.Call()
-	if ok, _, _ := isFormatAvailable.Call(unicodeText); ok == 0 {
-		return "", nil
+	raw, err := clipboardData(unicodeText, 2*(mostPasted+2))
+	if err != nil {
+		return "", nil, err
 	}
-	memory, _, err := getClipboardData.Call(unicodeText)
+	if len(raw) >= 2 {
+		if text := windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&raw[0])), len(raw)/2)); text != "" {
+			return text, nil, nil
+		}
+	}
+	name, err := windows.UTF16PtrFromString("PNG")
+	if err != nil {
+		return "", nil, err
+	}
+	if format, _, _ := registerFormat.Call(uintptr(unsafe.Pointer(name))); format != 0 {
+		// if it cannot be read there is still the DIB
+		if image, err := clipboardData(format, mostPastedImage+1); err == nil && len(image) > 0 {
+			return "", image, nil
+		}
+	}
+	image, err := clipboardData(dib, mostPastedImage+1)
+	return "", image, err
+}
+
+// clipboardData copies up to most bytes of what the open clipboard holds in a
+// format, nothing if it has none: the memory is of the system once it is closed.
+func clipboardData(format uintptr, most int) ([]byte, error) {
+	if ok, _, _ := isFormatAvailable.Call(format); ok == 0 {
+		return nil, nil
+	}
+	memory, _, err := getClipboardData.Call(format)
 	if memory == 0 {
-		return "", fmt.Errorf("%s: %w", getClipboardData.Name, err)
+		return nil, fmt.Errorf("%s: %w", getClipboardData.Name, err)
 	}
 	at, _, err := globalLock.Call(memory)
 	if at == 0 {
-		return "", fmt.Errorf("%s: %w", globalLock.Name, err)
+		return nil, fmt.Errorf("%s: %w", globalLock.Name, err)
 	}
 	defer globalUnlock.Call(memory)
 	size, _, _ := globalSize.Call(memory)
-	chars := make([]uint16, min(int(size)/2, mostPasted+2))
-	if len(chars) == 0 {
-		return "", nil
+	data := make([]byte, min(int(size), most))
+	if len(data) == 0 {
+		return nil, nil
 	}
-	moveMemory.Call(uintptr(unsafe.Pointer(&chars[0])), at, uintptr(len(chars))*unsafe.Sizeof(chars[0]))
-	return windows.UTF16ToString(chars), nil
+	moveMemory.Call(uintptr(unsafe.Pointer(&data[0])), at, uintptr(len(data)))
+	return data, nil
 }
 
 func setClipboard(text string) error {

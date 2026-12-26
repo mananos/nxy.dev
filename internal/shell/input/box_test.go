@@ -12,8 +12,8 @@ func run(b *Box, keys ...[]Key) []string {
 	var sent []string
 	for _, ks := range keys {
 		for _, key := range ks {
-			if s, ok := b.Handle(key); ok {
-				sent = append(sent, s)
+			if d, ok := b.Handle(key); ok {
+				sent = append(sent, d.Text)
 			}
 		}
 	}
@@ -92,13 +92,13 @@ func TestBox(t *testing.T) {
 	step("draft", Down, "borrador|")
 
 	// what was queued comes back before what is being written
-	b.Restore([]string{"primero", "segundo"})
+	b.Restore([]Draft{{Text: "primero"}, {Text: "segundo"}})
 	if got := shown(&b); got != "primero\nsegundo\nborrador|" {
 		t.Fatalf("restore: %q", got)
 	}
 	b = Box{}
 	b.Restore(nil)
-	b.Restore([]string{"solo"})
+	b.Restore([]Draft{{Text: "solo"}})
 	if got := shown(&b); got != "solo|" {
 		t.Fatalf("restore into empty: %q", got)
 	}
@@ -221,7 +221,7 @@ func TestBoxPaste(t *testing.T) {
 	// given back, it is summed up again
 	b = Box{Label: label}
 	run(&b, paste(big), k(Enter))
-	b.Restore([]string{big})
+	b.Restore([]Draft{{Text: big}})
 	if got := shownAs(&b); got != "[11/21]|" || b.Text() != big {
 		t.Fatalf("restored %q", got)
 	}

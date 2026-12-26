@@ -13,11 +13,14 @@ import (
 )
 
 // Paste of a screen whose clipboard is empty.
-func (s *screen) Paste(bool) (string, error) { return "", nil }
+func (s *screen) Paste(bool) (string, []byte, error) { return "", nil, nil }
+
+func (s *screen) TakesCtrlV() bool { return false }
 
 type clipped struct {
-	text string
-	err  error
+	text  string
+	image []byte
+	err   error
 }
 
 // clip is a screen whose clipboard the test holds: each read is told, and
@@ -28,10 +31,10 @@ type clip struct {
 	give  chan clipped
 }
 
-func (c clip) Paste(selection bool) (string, error) {
+func (c clip) Paste(selection bool) (string, []byte, error) {
 	c.asked <- selection
 	got := <-c.give
-	return got.text, got.err
+	return got.text, got.image, got.err
 }
 
 func startPaste(t *testing.T, e *engine, c Config) (*world, clip) {

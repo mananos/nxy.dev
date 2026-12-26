@@ -2,33 +2,44 @@ package platform
 
 import (
 	"errors"
-	"os/exec"
-	"runtime"
+	"path/filepath"
+	"syscall"
 )
 
 // OpenFile opens path with the system's default program and does not wait for it.
+// One that cannot be opened is an error, which may take a while to know; out of
+// Windows, only if the opener fails within a moment.
 func OpenFile(path string) error {
-	argv := openCommand(runtime.GOOS, path)
-	if len(argv) == 0 || path == "" {
+	if path == "" {
 		return errors.New("no hay nada para abrir")
 	}
-	c := exec.Command(argv[0], argv[1:]...)
-	hideWindow(c)
-	if err := c.Start(); err != nil {
-		return err
-	}
-	go func() { _ = c.Wait() }() // reap the child; the opener usually exits at once
-	return nil
+	return openPath(path)
 }
 
-// openCommand is the argv that opens path on the given GOOS.
+// openCommand is the argv that opens path on a GOOS that is not Windows.
 func openCommand(goos, path string) []string {
-	switch goos {
-	case "windows":
-		return []string{"rundll32", "url.dll,FileProtocolHandler", path}
-	case "darwin":
+	if goos == "darwin" {
 		return []string{"open", path}
-	default:
-		return []string{"xdg-open", path}
 	}
+	return []string{"xdg-open", path}
+}
+
+// What Windows answers when no program opens that kind of file: the code of
+// ShellExecute (SE_ERR_NOASSOC) or ERROR_NO_ASSOCIATION.
+const (
+	noAssociation     = syscall.Errno(31)
+	noAssociationLast = syscall.Errno(1155)
+)
+
+// openAsking opens path as Windows does, with execute, which is ShellExecute:
+// by its association and, with none, letting Windows ask which program. system
+// is the folder of Windows where rundll32 is, named whole so that one of the
+// folder one is in is never run.
+func openAsking(path, system string, execute func(verb, file, args string) error) error {
+	err := execute("", path, "")
+	if !errors.Is(err, noAssociation) && !errors.Is(err, noAssociationLast) {
+		return err
+	}
+	// it takes all the rest of the line as the path, without quotes
+	return execute("", filepath.Join(system, "rundll32.exe"), "shell32.dll,OpenAs_RunDLL "+path)
 }

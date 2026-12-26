@@ -125,8 +125,8 @@ func (p *Painter) Paint(v View) string {
 func (p *Painter) takeView(v View) View {
 	p.Note(v.Chat)
 	v.open, v.known = p.talk.open, true
-	if v.Sent != "" {
-		v.Chat = p.talk.expect(v.Chat, v.Sent, v.SentAt)
+	if v.Sent.Text != "" {
+		v.Chat = p.talk.expect(v.Chat, v.Sent)
 	}
 	p.talk.now = v.Now
 	_, retryable := Retryable(v.Chat)

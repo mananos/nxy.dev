@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -285,12 +286,35 @@ func copyExecutable(t *testing.T, from, to string) {
 // installedPiSession is the session file the fake Pi says it goes on by.
 func installedPiSession() string { return os.Getenv("NXY_PI") + ".jsonl" }
 
+// fakeImage is an image as a message brings it to Pi.
+type fakeImage struct {
+	Data     []byte // in base64 on the wire
+	MimeType string
+}
+
+// fakeArrived says the sizes of the images, in their order, empty without them.
+func fakeArrived(images []fakeImage) string {
+	if len(images) == 0 {
+		return ""
+	}
+	said := " llegaron"
+	for _, i := range images {
+		c, _, err := image.DecodeConfig(bytes.NewReader(i.Data))
+		if err != nil {
+			return said + " rotas"
+		}
+		said += fmt.Sprintf(" %dx%d", c.Width, c.Height)
+	}
+	return said
+}
+
 // fakeShellPi speaks the RPC of Pi. "largo" starts a turn that goes on until it
 // is stopped or "termina" comes into it, "colgado" stops reading, "pregunta" asks
 // to choose a color, "limite" is rejected by a usage limit, "falla" is a turn
 // that fails the first time, "lee" answers with what it thought, a command of a
 // long output and a block of code, compact sums up, and any other message is
-// echoed.
+// echoed. Uno takes images and Dos does not; a message with images comes back
+// with them, and the echo says their sizes in the order they arrived.
 func fakeShellPi() {
 	// two live at once while the shell changes of conversation
 	lock, err := platform.TryLock(os.Getenv(fakePiLockVar))
@@ -320,16 +344,25 @@ func fakeShellPi() {
 	queue := func() {
 		say(map[string]any{"type": "queue_update", "steering": queued, "followUp": later})
 	}
-	user := func(text string) {
-		say(map[string]any{"type": "message_start", "message": map[string]any{"role": "user", "content": text}})
+	// user delivers a message of the person, with its images if it has any
+	user := func(text string, images ...fakeImage) {
+		var content any = text
+		if len(images) > 0 {
+			blocks := []any{map[string]any{"type": "text", "text": text}}
+			for _, i := range images {
+				blocks = append(blocks, map[string]any{"type": "image", "data": i.Data, "mimeType": i.MimeType})
+			}
+			content = blocks
+		}
+		say(map[string]any{"type": "message_start", "message": map[string]any{"role": "user", "content": content}})
 	}
 	answer := func(text string) {
 		say(map[string]any{"type": "message_start", "message": map[string]any{"role": "assistant", "content": []any{}, "stopReason": "pending"}})
 		say(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_delta", "contentIndex": 0, "delta": text}})
 	}
 	models := []map[string]any{
-		{"provider": "falso", "id": "uno", "name": "Uno", "contextWindow": 1000},
-		{"provider": "otro", "id": "dos", "name": "Dos", "contextWindow": 1000},
+		{"provider": "falso", "id": "uno", "name": "Uno", "contextWindow": 1000, "input": []string{"text", "image"}},
+		{"provider": "otro", "id": "dos", "name": "Dos", "contextWindow": 1000, "input": []string{"text"}},
 	}
 	if os.Getenv(fakeBridgeVar) != "" {
 		models[0]["provider"] = "claude-bridge"
@@ -375,7 +408,10 @@ func fakeShellPi() {
 	}
 	in := json.NewDecoder(os.Stdin)
 	for {
-		var c struct{ ID, Type, Message, Value, ModelID, Level, StreamingBehavior string }
+		var c struct {
+			ID, Type, Message, Value, ModelID, Level, StreamingBehavior string
+			Images                                                      []fakeImage
+		}
 		if in.Decode(&c) != nil {
 			return
 		}
@@ -484,7 +520,7 @@ func fakeShellPi() {
 			default:
 				respond(c.ID, map[string]any{"disposition": "started"})
 				say(map[string]any{"type": "agent_start"})
-				user(c.Message)
+				user(c.Message, c.Images...)
 				// "corre:x" asks permission for the command x, as the extension does
 				if command, ok := strings.CutPrefix(c.Message, "corre:"); ok {
 					asked++
@@ -529,7 +565,7 @@ func fakeShellPi() {
 					say(map[string]any{"type": "agent_settled", "aborted": false})
 					continue
 				}
-				answer("eco:" + strings.ReplaceAll(c.Message, "\n", "|"))
+				answer("eco:" + strings.ReplaceAll(c.Message, "\n", "|") + fakeArrived(c.Images))
 				say(map[string]any{"type": "agent_settled", "aborted": false})
 			}
 		default:

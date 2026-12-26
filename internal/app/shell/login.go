@@ -213,8 +213,9 @@ func (s *shell) check(id, name string, ended Entered) {
 // is closed without choosing.
 func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
 	pick := s.signing.done()
-	if text := s.msgs.unreject(); text != "" && !strings.Contains(s.box.Text(), text) {
-		s.box.Restore([]string{text})
+	back := s.msgs.unreject()
+	if len(back) > 0 && !strings.Contains(s.box.Text(), strings.Join(texts(back), "\n")) {
+		s.box.Restore(back)
 	}
 	if pick && s.asks.current == nil {
 		s.sessions("")

@@ -8,7 +8,8 @@ import (
 )
 
 // Sent is the last n different messages the person sent in the sessions of the
-// folder dir, the oldest first. A session that cannot be read is skipped.
+// folder dir, the oldest first. A session that cannot be read is skipped, and so
+// is a message that had images: their data are not kept.
 func (s *Store) Sent(dir string, n int) ([]string, error) {
 	entries, err := s.List(dir) // the last active first
 	if err != nil {
@@ -33,7 +34,7 @@ func (s *Store) Sent(dir string, n int) ([]string, error) {
 		}
 		for _, rec := range slices.Backward(r.Records) {
 			ev := rec.Event
-			if len(out) >= n || ev == nil || ev.Type != chat.User || strings.TrimSpace(ev.Text) == "" || seen[ev.Text] {
+			if len(out) >= n || ev == nil || ev.Type != chat.User || len(ev.Images) > 0 || strings.TrimSpace(ev.Text) == "" || seen[ev.Text] {
 				continue
 			}
 			seen[ev.Text] = true
