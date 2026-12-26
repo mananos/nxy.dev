@@ -116,6 +116,17 @@ func makeRaw(in, out *os.File, before state) error {
 	return windows.SetConsoleOutputCP(utf8CodePage)
 }
 
+// allowColors turns on the sequences of the console, which may not take them.
+func allowColors(out *os.File) (func(), bool) {
+	h := windows.Handle(out.Fd())
+	var before uint32
+	if windows.GetConsoleMode(h, &before) != nil ||
+		windows.SetConsoleMode(h, before|windows.ENABLE_PROCESSED_OUTPUT|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) != nil {
+		return func() {}, false
+	}
+	return func() { _ = windows.SetConsoleMode(h, before) }, true
+}
+
 // restore puts back everything it can, even if one part fails.
 func restore(in, out *os.File, before state) error {
 	return errors.Join(

@@ -18,7 +18,7 @@ import (
 
 // shellPackages take every text the person reads from internal/words.
 var shellPackages = []string{"internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/app/shell", "internal/app/conversation",
-	"internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update", "internal/kit"}
+	"internal/app/brief", "internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update", "internal/kit"}
 
 // shellFiles are the files of cmd/nxy that are the shell: the rest of the
 // command is of the plugin, whose texts are its own.
@@ -67,6 +67,7 @@ var notTexts = map[string]string{
 	"Claude":        "name of a provider, the same in every language",
 	"bash":          "name of a tool",
 	"node_modules":  "name of a folder",
+	"bin":           "name of a folder",
 	"Accept":        "header of a request",
 	"User-Agent":    "header of a request",
 	"Retry-After":   "header of a reply",
@@ -88,6 +89,7 @@ var notTexts = map[string]string{
 	"rename":        "name of a command",
 	"exit":          "name of a command",
 	"update":        "name of a command",
+	"memory":        "name of a command",
 	".jsonl":        "end of the name of a file",
 	".lock":         "end of the name of a file",
 	".summary.json": "end of the name of a file",
@@ -125,6 +127,10 @@ var notTexts = map[string]string{
 	"continue":                      "name of an option",
 	"resume":                        "name of an option",
 	"no-ask":                        "name of an option",
+	"trust":                         "name of an option",
+	"trust.json":                    "name of a file",
+	"n":                             "answer that refuses",
+	"no":                            "answer that refuses",
 	"h":                             "name of an option",
 	"shell":                         "section of the config",
 	"animation":                     "key of the config",

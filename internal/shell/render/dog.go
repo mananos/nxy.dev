@@ -25,6 +25,17 @@ var (
 	offDog   = sync.OnceValue(func() []row { return shown(brand.Off(brand.Panel(), panelGround), brand.Panel(), panelGround) })
 )
 
+// SmallDog are the rows of the small drawing of the brand, as the panel shows
+// it, for what is written outside the shell. They are not to be written on.
+func SmallDog() [][]canvas.Cell {
+	art := smallDog()
+	out := make([][]canvas.Cell, len(art))
+	for i, r := range art {
+		out[i] = r
+	}
+	return out
+}
+
 // quarters are the colors of the four quarters of a cell of a drawing, two by
 // row: a half block has one color in two of them and another in the rest.
 func quarters(c brand.Cell) [4]uint32 {

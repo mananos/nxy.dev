@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
@@ -208,6 +209,133 @@ func TestResume(t *testing.T) {
 		defer l.Close()
 		if n.got[0].Session != "" {
 			t.Fatalf("launched with %+v", n.got[0])
+		}
+	})
+}
+
+// TestBriefKept: the starting text is saved with the chat, resuming it within an
+// hour repeats it, and later, or without one saved, a new one is made.
+func TestBriefKept(t *testing.T) {
+	// start is a chat that began with the text "uno" and then had those events.
+	start := func(t *testing.T, events ...chat.Event) *fakeStore {
+		t.Helper()
+		store, n := &fakeStore{log: &fakeLog{}}, &launcher{}
+		c := n.config(store)
+		c.Brief = func() string { return "uno" }
+		l, err := Start(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.engine.emit(events...)
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if n.got[0].Brief != "uno" {
+			t.Fatalf("launched with %+v", n.got[0])
+		}
+		return store
+	}
+	// resume goes on with it that long after its record number last, with a
+	// memory that would now give "dos".
+	resume := func(t *testing.T, store *fakeStore, last int, after time.Duration) (string, chat.Chat, int) {
+		t.Helper()
+		n := &launcher{}
+		c := n.config(store)
+		c.Brief = func() string { return "dos" }
+		c.Now = func() time.Time { return clock(last).Add(after) }
+		l, err := Resume(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		said, _ := l.Snapshot()
+		briefed := 0
+		for _, r := range store.log.replay(t).Records {
+			if r.Event != nil && r.Event.Type == chat.Briefed {
+				briefed++
+			}
+		}
+		return n.got[0].Brief, said, briefed
+	}
+	talk := []chat.Event{engine, turn, hello, text("buenas"), ended}
+
+	t.Run("a new chat saves it and shows nothing of it", func(t *testing.T) {
+		got := start(t).log.replay(t)
+		if got.Chat.Brief != "uno" || len(got.Chat.Items) != 0 || len(got.Records) != 1 {
+			t.Fatalf("saved %+v", got)
+		}
+	})
+
+	t.Run("within an hour it is repeated", func(t *testing.T) {
+		store := start(t, talk...)
+		used, said, briefed := resume(t, store, store.log.replay(t).Last, time.Hour-time.Second)
+		if used != "uno" || said.Brief != "uno" || briefed != 1 {
+			t.Fatalf("used %q, saved %q in %d records", used, said.Brief, briefed)
+		}
+	})
+
+	t.Run("later it is made anew, and that one is repeated", func(t *testing.T) {
+		store := start(t, talk...)
+		used, said, briefed := resume(t, store, store.log.replay(t).Last, time.Hour+time.Second)
+		if used != "dos" || said.Brief != "dos" || briefed != 2 || len(said.Items) != 2 {
+			t.Fatalf("used %q, saved %q in %d records, %+v", used, said.Brief, briefed, said.Items)
+		}
+		// opening a chat does not move it in the list
+		var listed session.Summary
+		records := store.log.replay(t).Records
+		for _, r := range records {
+			listed.Add(r)
+		}
+		if at := records[len(records)-2].At; !listed.Updated.Equal(at) {
+			t.Fatalf("updated %v, want %v", listed.Updated, at)
+		}
+		used, _, briefed = resume(t, store, store.log.replay(t).Last, time.Minute)
+		if used != "dos" || briefed != 2 {
+			t.Fatalf("then used %q, %d records", used, briefed)
+		}
+	})
+
+	t.Run("what closes a cut turn is not use of the chat", func(t *testing.T) {
+		store := start(t, engine, turn, hello, text("a medias"))
+		last := store.log.replay(t).Last
+		// the record that closes the turn is a second after the last one
+		if used, _, _ := resume(t, store, last, time.Hour+500*time.Millisecond); used != "dos" {
+			t.Fatalf("used %q", used)
+		}
+	})
+
+	t.Run("opening it without sending anything is not use of the chat", func(t *testing.T) {
+		store := start(t, talk...)
+		last := store.log.replay(t).Last
+		n := &launcher{}
+		c := n.config(store)
+		c.Brief = func() string { return "dos" }
+		c.Now = func() time.Time { return clock(last).Add(50 * time.Minute) }
+		l, err := Resume(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.engine.emit(chat.Event{Type: chat.Model, Model: "m"}, chat.Event{Type: chat.Effort, Effort: "high"},
+			engine, chat.Event{Type: chat.Context, Context: &chat.ContextUse{}})
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if n.got[0].Brief != "uno" || store.log.replay(t).Last == last {
+			t.Fatalf("launched with %+v", n.got[0])
+		}
+		// more than an hour after the turn, less than one after what opening wrote
+		if used, _, _ := resume(t, store, last, time.Hour+500*time.Millisecond); used != "dos" {
+			t.Fatalf("used %q", used)
+		}
+	})
+
+	t.Run("a chat without one gets it", func(t *testing.T) {
+		store := saved(t, withAll...)
+		used, said, briefed := resume(t, store, store.log.replay(t).Last, time.Minute)
+		if used != "dos" || said.Brief != "dos" || briefed != 1 {
+			t.Fatalf("used %q, saved %q in %d records", used, said.Brief, briefed)
 		}
 	})
 }

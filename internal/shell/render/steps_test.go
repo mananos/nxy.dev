@@ -73,6 +73,8 @@ func TestSteps(t *testing.T) {
 				"+5 -1   0,4 s", "+5 -1   0.4 s"},
 			{chat.ActionRun, "bash", `{"command":"go test"}`, nil, nil, "Corrió  ", "Ran        ", "Corre   ", "Running    ", "go test",
 				"0,4 s", "0.4 s"},
+			{chat.ActionNote, "nxy_learn", `{"text":"la cola se vacia"}`, nil, nil, "Anotó   ", "Noted      ", "Anota   ", "Noting     ", "la cola se vacia",
+				"0,4 s", "0.4 s"},
 		} {
 			done := turn()
 			run(&done, 0, 400*time.Millisecond, start("t", c.action, c.tool, c.input), chat.Event{Count: c.count, Lines: c.lines})
@@ -98,6 +100,31 @@ func TestSteps(t *testing.T) {
 		c := turn()
 		run(&c, 0, time.Second, start("t", chat.ActionSearch, "grep", `{"pattern":"x"}`), chat.Event{Count: ptr(0)})
 		exactly(t, draw(es, c, time.Time{}), sides("Buscó   \"x\"", "0 resultados   1,0 s"))
+	})
+
+	t.Run("notes and searches of the memory", func(t *testing.T) {
+		c := turn()
+		run(&c, 0, time.Second, start("t", chat.ActionSearch, "nxy_recall", `{"query":"montos"}`), chat.Event{})
+		exactly(t, draw(es, c, time.Time{}), sides(`Buscó   "montos"`, "1,0 s"))
+
+		// what was saved says nothing more than what was noted
+		c = turn()
+		run(&c, 0, time.Second, start("t", chat.ActionNote, "nxy_learn", `{"text":"la cola"}`), chat.Event{Text: "Guardado como A7."})
+		exactly(t, draw(es, c, time.Time{}), sides("Anotó   la cola", "1,0 s"))
+
+		// what was not saved is not told as noted, and says why
+		c = turn()
+		run(&c, 0, time.Second, start("t", chat.ActionNote, "nxy_rule", `{"text":"en centavos","question":"montos?"}`),
+			chat.Event{Failed: true, Text: "La persona no aprobó la regla"})
+		got := draw(es, c, time.Time{})
+		for _, want := range []string{"Anota   en centavos × no se guardó", "La persona no aprobó la regla"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%q is not in:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "Anotó") || strings.Contains(got, "montos?") {
+			t.Errorf("got:\n%s", got)
+		}
 	})
 
 	t.Run("nothing is said of what is not known", func(t *testing.T) {

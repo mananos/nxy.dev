@@ -35,6 +35,9 @@ func extensionWords(w *words.Words) string {
 		"asks":      w.Say("pi.extension.asks"),
 		"denied":    w.Say("pi.permission.denied"),
 		"unchecked": w.Say("pi.search.unchecked"),
+		// of a tool of the memory that got no clear answer
+		"unsaved":    w.Say("pi.memory.unanswered"),
+		"unsearched": w.Say("pi.memory.unreached"),
 	})
 	return string(b)
 }
@@ -129,6 +132,12 @@ func (s *Session) permission(r uiRequest) {
 	var p permissionRequest
 	// one that cannot be read is asked about, and is never already allowed
 	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
+	// the tools of the memory of nxy open no file and run nothing: a rule asks
+	// by itself
+	if read && s.opts.Memory != nil && memoryTool(p.Tool) && s.stopping == nil {
+		s.decide(r.ID, verdict{Allow: true})
+		return
+	}
 	covers := reach{covers: chat.CoversOnce}
 	secret := ""
 	if read {

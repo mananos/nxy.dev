@@ -27,6 +27,9 @@ const (
 	Effort      Type = "effort"
 	Session     Type = "session" // Session
 	Context     Type = "context" // Context
+	// Briefed says with what text the engine was launched, in Text: what the
+	// chat knows from the start.
+	Briefed Type = "briefed"
 )
 
 // Result is how a turn ended.
@@ -73,6 +76,7 @@ const (
 	ActionSearch Action = "search"
 	ActionEdit   Action = "edit"
 	ActionRun    Action = "run"
+	ActionNote   Action = "note" // it saves something in the memory
 )
 
 // Lines is how many lines an edit added and removed.

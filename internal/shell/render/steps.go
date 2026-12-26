@@ -16,6 +16,7 @@ var verbs = map[chat.Action]struct{ past, present string }{
 	chat.ActionSearch: {"shell.step.searched", "shell.step.searching"},
 	chat.ActionRun:    {"shell.step.ran", "shell.step.running"},
 	chat.ActionEdit:   {"shell.step.edited", "shell.step.editing"},
+	chat.ActionNote:   {"shell.step.noted", "shell.step.noting"},
 }
 
 // column is where what a verb is about starts: the same for every one of them.
@@ -142,6 +143,10 @@ func joined(c chat.Chat, i, dir, from int) (int, bool) {
 
 // what is what a tool was asked to do, or its name if nothing is told.
 func (s step) what() string {
+	var noted struct{ Text string }
+	if s.Action == chat.ActionNote && json.Unmarshal(s.Input, &noted) == nil && noted.Text != "" {
+		return summed(noted.Text)
+	}
 	if out := summary(s.Input); out != "" {
 		return out
 	}
@@ -151,11 +156,16 @@ func (s step) what() string {
 // about are the spans of what a step is about: what was searched for goes
 // quoted, apart from where.
 func (s step) about(w *words.Words) []span {
-	var in struct{ Pattern, Path string }
-	if s.Action != chat.ActionSearch || json.Unmarshal(s.Input, &in) != nil || in.Pattern == "" {
+	// the memory is searched by words, and a file tree by a pattern
+	var in struct{ Pattern, Query, Path string }
+	if s.Action != chat.ActionSearch || json.Unmarshal(s.Input, &in) != nil || in.Pattern == "" && in.Query == "" {
 		return []span{{s.what(), plain}}
 	}
-	out := []span{{`"` + oneLine(visible(unescaped(in.Pattern))) + `"`, good}}
+	sought := in.Query
+	if in.Pattern != "" {
+		sought = unescaped(in.Pattern)
+	}
+	out := []span{{`"` + summed(sought) + `"`, good}}
 	if where := oneLine(visible(in.Path)); where != "" && where != "." {
 		out = append(out, span{" " + w.Say("shell.step.in", "path", where), plain})
 	}
@@ -250,6 +260,9 @@ func oneStep(s scene, i int, t step) []line {
 		if t.Open && t.ran() {
 			key = verb.present
 		}
+		if t.Action == chat.ActionNote && (t.Failed || t.Blocked) { // nothing was noted
+			key = verb.present
+		}
 		head = w.Say(key)
 		head += strings.Repeat(" ", col-Width(head))
 		what = t.what()
@@ -268,6 +281,8 @@ func oneStep(s scene, i int, t step) []line {
 		status = span{" " + w.Say("shell.tool.cancelled"), dim}
 	case t.Blocked: // it did not run, so it did not fail
 		status = span{" × " + w.Say("shell.tool.blocked"), attention}
+	case t.Failed && t.Action == chat.ActionNote:
+		status = span{" × " + w.Say("shell.tool.unsaved"), attention}
 	case t.Failed:
 		status = span{" × " + w.Say("shell.tool.failed"), attention}
 	case t.Open && t.waiting:
@@ -302,7 +317,7 @@ func oneStep(s scene, i int, t step) []line {
 	case t.denied:
 		printed = lines(t.answer.Value)
 	case t.answer.Cancelled:
-	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionEdit:
+	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionEdit || t.Action == chat.ActionNote:
 		switch {
 		case t.Failed || t.Blocked && !t.cancelled:
 			printed = lines(t.Text)

@@ -103,16 +103,20 @@ func openWith(ctx context.Context, path string, now func() time.Time, migs []mig
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO meta (key, value) VALUES ('machine_id', ?)`,
-		newULID(now(), rand.Reader)); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='machine_id'`).Scan(&s.machineID); err != nil {
+	if err := s.loadMachineID(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+// loadMachineID reads the id of this machine, storing a new one when the database has none.
+func (s *Store) loadMachineID(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO meta (key, value) VALUES ('machine_id', ?)`,
+		newULID(s.now(), rand.Reader)); err != nil {
+		return err
+	}
+	return s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='machine_id'`).Scan(&s.machineID)
 }
 
 // retryBusy runs fn again, with a short jittered pause, while it fails with SQLITE_BUSY/locked.

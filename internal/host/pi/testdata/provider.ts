@@ -1,7 +1,8 @@
 // Only for the tests: a provider without an account that calls no model. A
 // message "<tool> <json>" asks for that tool, and the result of a tool, or the
 // reason it was blocked, is said back; "carpeta" says the folder of Claude that
-// is set, and "herramientas" the names of the tools declared to the model. A
+// is set, "herramientas" the names of the tools declared to the model, and
+// "memoria" what nxy adds to the prompt and to the tools. A
 // request to sum up the conversation gets a summary, or, asked to take care of
 // "frenado", no answer until it is aborted. It says it spent a token each four
 // letters of what it was given. It is registered also under the name of the
@@ -21,6 +22,22 @@ function declared(messages: any[]): string {
 		for (const tool of message.toolsAdded ?? []) names.add(tool.name);
 	}
 	return [...names].sort().join(",");
+}
+
+// What nxy adds to what the model is given: its section of the prompt, as the
+// system messages leave it, and the declarations of its tools.
+function ofNxy(messages: any[]): string {
+	let section: string | null = null;
+	const tools = new Map<string, unknown>();
+	for (const message of messages) {
+		if (message.role !== "system") continue;
+		if (message.sections && "nxy" in message.sections) section = message.sections.nxy;
+		for (const tool of message.toolsRemoved ?? []) tools.delete(tool.name);
+		for (const tool of message.toolsAdded ?? []) {
+			if (tool.name.startsWith("nxy_")) tools.set(tool.name, [tool.description, tool.parameters]);
+		}
+	}
+	return JSON.stringify({ section, tools: [...tools].sort() });
 }
 
 function stream(model: any, context: any, options?: any) {
@@ -67,6 +84,7 @@ function stream(model: any, context: any, options?: any) {
 			}
 			if (asked === "carpeta") reply = `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`;
 			if (asked === "herramientas") reply = `herramientas: ${declared(context.messages)}.`;
+			if (asked === "memoria") reply = ofNxy(context.messages);
 		}
 		if (last.role === "toolResult" || reply) {
 			const text = reply || "resultado: " + textOf(last.content);

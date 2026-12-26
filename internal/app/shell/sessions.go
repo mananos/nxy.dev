@@ -88,6 +88,9 @@ func (s *shell) entered(c change) {
 	s.rejected, s.unusable, s.retried = "", o.Missing, false
 	s.chat, s.last = o.Chat.Snapshot()
 	s.heading = o.Chat.Title()
+	if o.Notice != "" {
+		s.chat.Apply(chat.Event{Type: chat.Notice, Level: "warning", Text: o.Notice})
+	}
 	s.painter.Note(s.chat)
 	s.follow(s.last)
 	s.ask, s.answered, s.kept, s.menu = nil, nil, nil, nil

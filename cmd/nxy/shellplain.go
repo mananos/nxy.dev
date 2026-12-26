@@ -48,6 +48,9 @@ func readPlain(in io.Reader, stdout, stderr io.Writer, f shellFlags) (*plainShel
 // talk sends the message to the conversation started, and closes it.
 func (p *plainShell) talk(held *shellSessions, lack lacking, resumed bool, said *words.Words) error {
 	var failed error
+	if note := memoryNotice(said, lack.memory); note != "" {
+		fmt.Fprintln(p.stderr, note)
+	}
 	switch {
 	case lack.provider:
 		failed = words.NewFault("shell.plain.no_provider")

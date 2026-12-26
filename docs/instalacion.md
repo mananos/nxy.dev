@@ -66,7 +66,12 @@ Desde un clon local (para probar una rama que todavía no está publicada):
 
 o sin instalar, sólo para esa sesión: `claude --plugin-dir /ruta/al/clon/nxy.dev`.
 
-Queda instalado para tu usuario en todos los proyectos. `/plugin` lo lista y lo deshabilita. Para actualizar: `claude plugin marketplace update nxy-dev` y reinstalar.
+Queda instalado para tu usuario en todos los proyectos. `/plugin` lo lista y lo deshabilita. Para actualizarlo, corré estos dos comandos (andan en PowerShell, CMD y Git Bash) y reiniciá Claude Code:
+
+```
+claude plugin marketplace update nxy-dev
+claude plugin update nxy@nxy-dev
+```
 
 ### 3. La statusline (recomendado)
 

@@ -101,7 +101,11 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	above := append([]row{{}}, wrapAll(margined(statusLines(v)), v.Width, noColor)...)
 	var box []row
 	plated := true
+	memory, remembering := v.Pane.(*Memory)
 	switch q := asked(v); {
+	case remembering && v.Menu == nil && q == nil:
+		box, cursorRow, cursorCol = memoryBox(v, memory, max(room-len(above), 1), noColor)
+		plated = v.Height >= compactBelow
 	case v.Find != nil && v.Menu == nil && q == nil:
 		box, cursorRow, cursorCol = findBox(v, max(room-len(above), 1), noColor)
 		plated = v.Height >= compactBelow

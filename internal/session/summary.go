@@ -41,7 +41,8 @@ func (s Summary) Title() string {
 	return s.First
 }
 
-// Add takes the next record. Renaming is not activity.
+// Add takes the next record. Neither renaming nor making the starting text is
+// activity.
 func (s *Summary) Add(r Record) {
 	if r.Title != nil {
 		s.Named = clip(*r.Title)
@@ -49,7 +50,9 @@ func (s *Summary) Add(r Record) {
 	if r.Event == nil {
 		return
 	}
-	s.Updated = r.At
+	if r.Event.Type != chat.Briefed {
+		s.Updated = r.At
+	}
 	if r.Event.Type == chat.User && s.First == "" {
 		s.First = clip(r.Event.Text)
 	}

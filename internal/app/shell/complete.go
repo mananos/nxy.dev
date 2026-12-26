@@ -19,7 +19,7 @@ import (
 func typing(text string) bool { return text == "/" || commandName.MatchString(text) }
 
 // listed are the commands of the shell in the order they are offered.
-var listed = []string{"model", "sessions", "copy", "rename", "effort", "login", "update", "help", "exit"}
+var listed = []string{"model", "sessions", "copy", "rename", "effort", "memory", "login", "update", "help", "exit"}
 
 // completable are the commands whose argument is completed, each with the key of
 // the title of its list.

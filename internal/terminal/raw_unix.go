@@ -46,6 +46,9 @@ func makeRaw(in, _ *os.File, before state) error {
 	return unix.IoctlSetTermios(int(in.Fd()), setTermios, &t)
 }
 
+// allowColors has nothing to turn on here.
+func allowColors(*os.File) (func(), bool) { return func() {}, true }
+
 func restore(in, _ *os.File, before state) error {
 	return unix.IoctlSetTermios(int(in.Fd()), setTermios, &before.termios)
 }

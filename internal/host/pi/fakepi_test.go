@@ -174,6 +174,8 @@ type fakeEntry struct {
 	Argv          []string `json:"argv,omitempty"`
 	Providers     string   `json:"providers,omitempty"` // NXY_PROVIDERS
 	Words         string   `json:"words,omitempty"`     // NXY_WORDS
+	Brief         string   `json:"brief,omitempty"`     // NXY_BRIEF
+	Tools         string   `json:"tools,omitempty"`     // NXY_TOOLS
 	Type          string   `json:"type,omitempty"`
 	Message       string   `json:"message,omitempty"`
 	StreamingMode string   `json:"streamingBehavior,omitempty"`
@@ -232,7 +234,7 @@ var fakeModels = []struct {
 }
 
 func fakePi() {
-	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS"), Words: os.Getenv("NXY_WORDS")})
+	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS"), Words: os.Getenv("NXY_WORDS"), Brief: os.Getenv("NXY_BRIEF"), Tools: os.Getenv("NXY_TOOLS")})
 	if os.Getenv(fakeProbeVar) != "" { // as Pi probes for a program it needs
 		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
 		fakeLog(fakeEntry{Type: probed})
@@ -283,6 +285,7 @@ func fakePi() {
 	muted := false                                 // the mute read of the providers went by
 	unanswered := 0                                // questions of a turn that settles once all are answered
 	runningCall := ""                              // tool call that ends once its permission is answered
+	memoryCall := ""                               // tool call that ends with what nxy answers of the memory
 	if os.Getenv(fakeModeVar) == "sin programas" { // as the extension says it
 		say(`{"type":"extension_ui_request","id":"p1","method":"setStatus","statusKey":"nxy:faltan","statusText":"[\"rg\",\"fd\"]"}`)
 	}
@@ -403,6 +406,22 @@ func fakePi() {
 			continue
 		}
 		if c.Type == "extension_ui_response" {
+			if memoryCall != "" { // without a value it was cancelled
+				var v struct {
+					Text   string `json:"text"`
+					Failed bool   `json:"failed"`
+				}
+				v.Failed = c.Value == nil
+				if c.Value != nil {
+					_ = json.Unmarshal([]byte(*c.Value), &v)
+				}
+				end, _ := json.Marshal(map[string]any{
+					"type": "tool_execution_end", "toolCallId": memoryCall,
+					"result": map[string]any{"content": v.Text}, "isError": v.Failed,
+				})
+				say(string(end))
+				memoryCall = ""
+			}
 			if runningCall != "" && c.Value != nil {
 				var v struct {
 					Allow  bool   `json:"allow"`
@@ -443,6 +462,21 @@ func fakePi() {
 			usage = nil
 		}
 		switch text := c.Message; {
+		case strings.HasPrefix(text, "memoria "): // a tool of the memory, as the extension runs it
+			asks++
+			tool, input, _ := strings.Cut(strings.TrimPrefix(text, "memoria "), " ")
+			memoryCall = "llamada-" + strconv.Itoa(asks)
+			begin, _ := json.Marshal(map[string]any{
+				"type": "tool_execution_start", "toolCallId": memoryCall, "toolName": tool, "args": json.RawMessage(input),
+			})
+			placeholder, _ := json.Marshal(map[string]any{"id": memoryCall, "tool": tool, "input": json.RawMessage(input)})
+			request, _ := json.Marshal(map[string]any{
+				"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+				"title": "nxy:memoria", "placeholder": string(placeholder),
+			})
+			disposition(c.ID, "started")
+			say(start, string(begin), string(request))
+			unanswered, stopping = 1, "obediente"
 		case strings.HasPrefix(text, "salida "): // the output of a grep to be checked
 			asks++
 			placeholder, _ := json.Marshal(map[string]any{

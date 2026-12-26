@@ -139,6 +139,34 @@ Más en [Instalación](instalacion.md#si-algo-no-anda).
 | `nxy: --by tiene que ser day \| week \| session \| model \| agent` | `nxy trend --by` con otro valor | Usá uno de los cinco |
 | `nada que importar: la 1.x no dejó memoria ni archivos de review o filtro para <carpeta>` | `nxy legacy import` en un repo sin datos de la 1.x | Nada |
 
+### `nxy shell`: la memoria
+
+Más en [La shell instalada](shell.md#memoria). Se muestran una vez al abrir o cambiar de charla; sin una terminal, por la salida de errores. Si abrís `/memory` así, muestra el mismo aviso en el lugar de la lista.
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `La memoria tiene un formato más nuevo. Actualizá la shell para seguir usándola: nxy update. …` | El plugin de Claude Code guardó la base con un formato que esta shell no conoce; la charla sigue sin memoria | Corré `nxy update` y volvé a abrir la shell |
+| `La memoria tiene un formato anterior. Actualizá el plugin de Claude Code para seguir usándola. …` | La base es de un plugin viejo; la shell no la cambia y la charla sigue sin memoria | Actualizá el plugin desde Claude Code y usalo una vez |
+| `No pude leer la memoria, así que esta charla sigue sin memoria: <causa>` | La base no se pudo abrir o leer | Mirá la causa; por lo general son los permisos, el disco o una base dañada |
+
+### `nxy shell`: el plugin atrasado
+
+Más en [La shell instalada](shell.md#el-aviso-del-plugin-atrasado).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `El plugin de Claude Code sigue en la <versión> y ya está la <versión>. …` | El plugin usa un formato de memoria más viejo que el de esta shell, y la última estable lo resuelve. Sale una sola vez por versión | Corré los dos comandos que muestra, `claude plugin marketplace update <marketplace>` y `claude plugin update nxy@<marketplace>`, y reiniciá Claude Code |
+
+### `nxy shell`: la confianza en la carpeta
+
+Más en [La shell instalada](shell.md#la-confianza-en-la-carpeta).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `¿Confiás en esta carpeta?` | La primera vez en esa carpeta, o con `--trust`. Debajo dice qué trae que puede correr código, o que no trae nada de eso | `s` o `n` se guardan; Enter es no por esta vez |
+| `Sin confianza en esta carpeta no se cargó: <qué>. …` | La charla abrió sin eso | Si confiás, `nxy shell --trust` |
+| `No pude guardar la respuesta, así que vale solo por esta vez: <causa>` | No se pudo escribir en `~/.nxy/shell` | Revisá los permisos y el espacio en disco |
+
 ### `nxy shell`: la primera vez y `--check`
 
 Más en [La shell instalada](shell.md).

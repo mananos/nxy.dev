@@ -73,6 +73,14 @@ func Check(in, out *os.File) error {
 	return err
 }
 
+// SizeOf is the size of the visible window of out, without raw mode.
+func SizeOf(out *os.File) (cols, rows int, err error) { return size(out) }
+
+// Colors lets the sequences of color be written to out, without raw mode, until
+// done is called, which leaves it as it was. ok is false if out cannot take
+// them: then they must not be written. done is never nil.
+func Colors(out *os.File) (done func(), ok bool) { return allowColors(out) }
+
 // Open puts the terminal made of in and out in raw mode and starts reading it.
 // It changes nothing when it fails.
 func Open(in, out *os.File) (*Terminal, error) {

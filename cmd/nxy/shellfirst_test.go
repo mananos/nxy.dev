@@ -60,6 +60,7 @@ func newBareWorld(t *testing.T) *bareWorld {
 		t.Setenv(k, v)
 	}
 	t.Chdir(t.TempDir())
+	trustHere(t, w.home)
 	return w
 }
 
@@ -199,14 +200,14 @@ func TestShellFirst(t *testing.T) {
 			w.expect("Pi " + pi.TestedVersion + ", unos")
 			w.expect("registry.npmjs.org")
 			w.expect(question)
-			if _, err := os.Stat(filepath.Join(w.home, "shell")); err == nil || w.asked.Load() != 0 {
+			if _, err := os.Stat(w.tools); err == nil || w.asked.Load() != 0 {
 				t.Fatalf("it did something before the answer: %d downloads", w.asked.Load())
 			}
 			w.send(answer)
 			w.expect(byHandText)
 			w.expect("@" + pi.TestedVersion)
 			w.ends(1)
-			if _, err := os.Stat(filepath.Join(w.home, "shell")); err == nil || w.asked.Load() != 0 {
+			if _, err := os.Stat(w.tools); err == nil || w.asked.Load() != 0 {
 				t.Fatalf("%q installed: %d downloads", answer, w.asked.Load())
 			}
 			w.untouched()
@@ -362,7 +363,7 @@ func TestShellFirst(t *testing.T) {
 				t.Errorf("%s: exit %d, stdout %q, stderr %q", lang, code, out, errs)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(w.home, "shell")); err == nil || w.asked.Load() != 0 {
+		if _, err := os.Stat(w.tools); err == nil || w.asked.Load() != 0 {
 			t.Errorf("it installed: %d downloads", w.asked.Load())
 		}
 	})

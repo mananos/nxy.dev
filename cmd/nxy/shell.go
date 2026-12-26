@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/app/brief"
 	"github.com/mananos/nxy.dev/v2/internal/app/conversation"
 	"github.com/mananos/nxy.dev/v2/internal/app/shell"
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -73,6 +74,7 @@ func runShell(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 type shellFlags struct {
 	model, effort string // empty leaves the saved ones, or else Pi's
 	noAsk         bool
+	trust         bool   // --trust: ask again if the folder is trusted
 	last, resume  bool   // --continue and --resume
 	id            string // of --resume; empty to choose from the list
 	help          bool   // -h and --help: say it and do not open
@@ -113,6 +115,8 @@ func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 			on = &f.last
 		case "resume":
 			on = &f.resume
+		case "trust":
+			on = &f.trust
 		case "no-ask":
 			on = &f.noAsk
 		case "check":
@@ -186,14 +190,23 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if err != nil {
 		return err
 	}
+	trust, err := settleTrust(stdin, stdout, stderr, said, dir, plain == nil, f.trust, shellColors(os.Getenv, runtime.GOOS))
+	if err != nil {
+		return err
+	}
+	untrusted := trustNotice(said, trust)
+	if plain != nil && untrusted != "" {
+		fmt.Fprintln(stderr, untrusted)
+	}
 	held := &shellSessions{
 		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said, install: &install,
+		memory: shellMemory(dir), trust: trust.flag,
 	}
 	root, ok := platform.GitRoot(dir)
 	if !ok {
 		root = dir
 	}
-	config := shell.Config{Words: said, Warning: launchWarning(said), NoAsk: f.noAsk, Sessions: held, Project: filepath.Base(root), Branch: func() string {
+	config := shell.Config{Words: said, Warning: launchWarning(said), NoAsk: f.noAsk, Sessions: held, Memory: viewedMemory{held.memory}, Project: filepath.Base(root), Branch: func() string {
 		branch, _ := platform.GitBranch(dir)
 		return branch
 	}, Files: func(ctx context.Context) []string { return shellFiles(ctx, dir) }}
@@ -209,7 +222,11 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	config.NoSound = !shellSound(dir)
 	config.Install = installLine(runtime.GOOS)
 	if at, ok := installedShell(); ok && plain == nil {
-		config.Updates = shellUpdates{dir: at, news: newsAllowed(defaults, ofRepo), words: said}
+		news := newsAllowed(defaults, ofRepo)
+		config.Updates = shellUpdates{dir: at, news: news, words: said}
+		if news {
+			config.Later = func(ctx context.Context) string { return pluginNotice(ctx, at, user, root, said) }
+		}
 	}
 	config.KeepDefaults = func(model, effort string) error { return keepShellDefaults(defaults, model, effort) }
 	// a new chat starts with what was asked for, or else with what was saved
@@ -246,6 +263,12 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	}
 	if plain != nil {
 		return plain.talk(held, lack, config.Resumed, said)
+	}
+	if untrusted != "" {
+		config.Warning = strings.TrimPrefix(config.Warning+"\n"+untrusted, "\n")
+	}
+	if note := memoryNotice(said, lack.memory); note != "" {
+		config.Warning = strings.TrimPrefix(config.Warning+"\n"+note, "\n")
 	}
 	config.Chat, config.ID = held.live, held.id
 	config.Choose, config.Asked = lack.model != "", lack.model
@@ -316,9 +339,11 @@ type shellSessions struct {
 	store   *sessions.Store
 	dir     string
 	noAsk   bool
+	trust   *bool    // what every Pi is told of the folder
 	told    *pi.Told // said once while the shell is open
 	words   *words.Words
-	install *pi.Install // the Pi it was opened with
+	install *pi.Install  // the Pi it was opened with
+	memory  brief.Memory // of the repo of the folder
 
 	mu            sync.Mutex // held while the one going on changes
 	model, effort string     // asked for the next one resumed
@@ -333,9 +358,23 @@ func (s *shellSessions) config(id, model, effort string, lack *lacking) conversa
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, s.install, s.told, s.words, lack),
+		Launch: launchPi(s.noAsk, s.trust, s.install, s.told, s.words, s.memory, lack),
 		Model:  model,
 		Effort: effort,
+		Brief: func() string {
+			// without memory it is the instructions of nxy alone
+			text, err := s.memory.Text(context.Background())
+			lack.memory, lack.read = err, true
+			return text
+		},
+	}
+}
+
+// reached sets what is lacking of the memory of a chat that did not read it, as
+// one that repeats its saved text.
+func (s *shellSessions) reached(lack *lacking) {
+	if !lack.read {
+		lack.memory = reachMemory(s.memory)
 	}
 }
 
@@ -343,6 +382,8 @@ func (s *shellSessions) config(id, model, effort string, lack *lacking) conversa
 type lacking struct {
 	model    string // the one asked for, if it cannot be used
 	provider bool   // there is none ready
+	memory   error  // why it is talked to without memory
+	read     bool   // the memory was read for it
 }
 
 // start goes on with a new conversation, and says what it lacks.
@@ -363,6 +404,7 @@ func (s *shellSessions) resume(id, model, effort string) (lack lacking, err erro
 		return lacking{}, err
 	}
 	s.live, s.id, s.fresh = live, id, false
+	s.reached(&lack)
 	return lack, nil
 }
 
@@ -384,7 +426,7 @@ func (s *shellSessions) Switch(id string) (shell.Opened, error) {
 	}
 	s.model, s.effort = "", ""
 	_, warning := s.close(left, leftID, fresh)
-	return shell.Opened{ID: id, Chat: s.live, Missing: lack.model != "", Asked: lack.model, NoProvider: lack.provider, Warning: warning}, nil
+	return shell.Opened{ID: id, Chat: s.live, Missing: lack.model != "", Asked: lack.model, NoProvider: lack.provider, Warning: warning, Notice: memoryNotice(s.words, lack.memory)}, nil
 }
 
 // close ends a conversation and reports whether it is kept: one started here is
@@ -415,9 +457,9 @@ func (s *shellSessions) end() (string, error) {
 // with some provider. A model that cannot be used leaves it open, without taking
 // messages, and so does the lack of a provider, to sign in to one: both are said
 // in lack.
-func launchPi(noAsk bool, install *pi.Install, told *pi.Told, said *words.Words, lack *lacking) conversation.Launch {
+func launchPi(noAsk bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Told: told, Words: said, Notices: o.Notices, CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Trust: trust, Told: told, Words: said, Notices: o.Notices, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

@@ -47,6 +47,8 @@ type question struct {
 	// asked
 	reach reach
 	call  permissionRequest // as far as it could be read
+	// rule is the one a yes saves; nil if the question is of another kind
+	rule *draft
 }
 
 type answerRequest struct {
@@ -87,6 +89,8 @@ func (s *Session) extensionUI(line []byte) {
 		s.permission(r)
 	case kind == chat.AskInput && r.Title == searchTitle:
 		s.searched(r)
+	case kind == chat.AskInput && r.Title == memoryTitle:
+		s.memorize(r)
 	case kind == chat.AskSelect, kind == chat.AskConfirm, kind == chat.AskInput, kind == chat.AskEditor:
 		s.ask(kind, r)
 	}
@@ -137,6 +141,10 @@ func (s *Session) lapse(q *question) {
 
 // reply sends Pi the answer in the shape its kind of question expects.
 func (s *Session) reply(q *question, a chat.Answer) {
+	if q.rule != nil { // Pi waits for what was saved, not for the yes
+		s.ruled(q, a)
+		return
+	}
 	r := uiResponse{Type: "extension_ui_response", ID: q.id}
 	switch {
 	case a.Cancelled:

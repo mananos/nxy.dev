@@ -49,6 +49,38 @@ func cell(row string, col int) string {
 
 const warningColor = "38;2;255;159;67"
 
+// TestPanelSince: the time comes from the first item that has one, also after
+// notices without it.
+func TestPanelSince(t *testing.T) {
+	began := time.Date(2026, 12, 24, 10, 31, 0, 0, time.Local)
+	notice := chat.Event{Type: chat.Notice, Text: "aviso"}
+	later := chat.Event{Type: chat.User, Text: "hola"}
+	for _, c := range []struct {
+		name    string
+		untimed int
+		timed   bool
+		now     time.Time
+		said    string
+	}{
+		{"a notice first", 1, true, began, "desde las 10:31"},
+		{"two notices", 2, true, began, "desde las 10:31"},
+		{"none with a time", 2, false, began, ""},
+		{"another day", 1, true, began.AddDate(0, 0, 2), "desde el 2026-12-24"},
+	} {
+		var talk chat.Chat
+		for range c.untimed {
+			talk.Apply(notice)
+		}
+		if c.timed {
+			talk.ApplyAt(later, began)
+			talk.ApplyAt(later, began.Add(time.Hour))
+		}
+		if got := sinceWords(View{Words: es, Now: c.now}, talk.Items); got != c.said {
+			t.Errorf("%s: said %q, want %q", c.name, got, c.said)
+		}
+	}
+}
+
 func TestPanel(t *testing.T) {
 	at := func(width, height int) View {
 		return View{Chat: talked(36000), Title: "Total del carrito", Width: width, Height: height}

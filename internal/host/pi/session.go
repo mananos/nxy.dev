@@ -30,6 +30,9 @@ const (
 // before the one of PATH.
 const noCurrentDir = "NoDefaultCurrentDirectoryInExePath=1"
 
+// briefVar is how the extension is given Options.Brief.
+const briefVar = "NXY_BRIEF"
+
 // The ways Send fails besides Pi rejecting the message, to be told apart with
 // errors.Is.
 var (
@@ -50,6 +53,14 @@ type Options struct {
 	Session string   // session file to go on with; empty starts one
 	Env     []string // added to the inherited environment
 	NoAsk   bool     // every tool runs without asking for permission
+	// Brief is what the chat knows from the start: the extension puts it in the
+	// prompt, the same in every Pi of the Session.
+	Brief string
+	// Trust says if Pi loads what the folder brings; nil leaves it to what Pi
+	// has decided.
+	Trust *bool
+	// Memory is what the tools of the memory work on; nil leaves Pi without them.
+	Memory Memory
 	// Words are of the language of what the events say; nil is English.
 	Words *words.Words
 	// Told is shared by the Sessions that say a thing only once among them; nil
@@ -83,12 +94,16 @@ type Session struct {
 	expired  chan string
 	answers  chan answerRequest
 	lapsed   chan *question
-	calling  chan callRequest
-	readies  chan chan error
-	quit     chan struct{} // closed by Close
-	done     chan struct{} // closed once no process is left
-	events   chan chat.Event
-	closing  sync.Once
+	// memorized brings the operations of the memory, done aside; remembering
+	// counts those under way
+	memorized   chan remembered
+	remembering sync.WaitGroup
+	calling     chan callRequest
+	readies     chan chan error
+	quit        chan struct{} // closed by Close
+	done        chan struct{} // closed once no process is left
+	events      chan chat.Event
+	closing     sync.Once
 
 	// Of the controls of the providers that have their own. closed ends with
 	// Close; atOpen are the ones started by Open, which alone writes it and
@@ -249,23 +264,24 @@ func Open(o Options) (*Session, error) {
 		o.extension = extensionSource
 	}
 	s := &Session{
-		grants:   grants{all: o.NoAsk, dir: o.Dir},
-		sends:    make(chan sendRequest),
-		stops:    make(chan chan chat.Pending),
-		restarts: make(chan chan error),
-		records:  make(chan incoming, 64),
-		expired:  make(chan string),
-		answers:  make(chan answerRequest),
-		lapsed:   make(chan *question),
-		calling:  make(chan callRequest),
-		readies:  make(chan chan error),
-		calls:    map[string]*call{},
-		quit:     make(chan struct{}),
-		done:     make(chan struct{}),
-		events:   make(chan chat.Event),
-		opts:     o,
-		out:      newOutbox[chat.Event](),
-		pending:  map[string]*pending{},
+		memorized: make(chan remembered),
+		grants:    grants{all: o.NoAsk, dir: o.Dir},
+		sends:     make(chan sendRequest),
+		stops:     make(chan chan chat.Pending),
+		restarts:  make(chan chan error),
+		records:   make(chan incoming, 64),
+		expired:   make(chan string),
+		answers:   make(chan answerRequest),
+		lapsed:    make(chan *question),
+		calling:   make(chan callRequest),
+		readies:   make(chan chan error),
+		calls:     map[string]*call{},
+		quit:      make(chan struct{}),
+		done:      make(chan struct{}),
+		events:    make(chan chat.Event),
+		opts:      o,
+		out:       newOutbox[chat.Event](),
+		pending:   map[string]*pending{},
 	}
 	if err := s.launch(); err != nil {
 		return nil, err
@@ -331,6 +347,7 @@ func (s *Session) Close() error {
 	})
 	<-s.done
 	s.controls.Wait()
+	s.remembering.Wait() // what the person said yes to ends up saved
 	// the control of a read of the providers runs in the goroutine of who asked
 	s.reading.Lock()
 	defer s.reading.Unlock()
@@ -382,6 +399,10 @@ func (s *Session) loop() {
 			s.answer(req)
 		case q := <-s.lapsed:
 			s.lapse(q)
+		case done := <-s.memorized:
+			if done.from == s.proc { // one that is gone waits for nothing
+				s.tell(done.id, done.reply)
+			}
 		case req := <-s.calling:
 			if quit == nil {
 				req.reply <- callResult{err: ErrClosed}
@@ -429,12 +450,19 @@ func (s *Session) launch() error {
 	if s.opts.Session != "" {
 		argv = append(argv, "--session", s.opts.Session)
 	}
+	if trust := s.opts.Trust; trust != nil && *trust {
+		argv = append(argv, "--approve")
+	} else if trust != nil {
+		argv = append(argv, "--no-approve")
+	}
 	// the extension was written in the folder of nxy: <home>/pi/<sum>/nxy.ts
 	s.home = filepath.Dir(filepath.Dir(filepath.Dir(extension)))
 	// on Windows a bare name is looked for in the folder of the child before
 	// PATH: without this a rg.exe or fd.exe of the project would run unasked
 	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home),
-		wordsVar+"="+extensionWords(s.opts.Words), noCurrentDir)
+		wordsVar+"="+extensionWords(s.opts.Words), noCurrentDir,
+		// a variable cannot hold a NUL: Pi would not start
+		briefVar+"="+strings.ReplaceAll(s.opts.Brief, "\x00", ""), toolsVar+"="+s.toolsValue())
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
 		return words.NewFault("pi.launch").Because(err)

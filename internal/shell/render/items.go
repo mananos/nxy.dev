@@ -284,10 +284,18 @@ func summary(input json.RawMessage) string {
 	if out == "" && len(in) > 0 {
 		out = oneLine(visible(string(input)))
 	}
-	if r := []rune(out); len(r) > summaryMax {
-		out = string(r[:summaryMax]) + "…"
+	return cut(out)
+}
+
+// summed is a text in one line, as a tool shows what it was given.
+func summed(text string) string { return cut(oneLine(visible(text))) }
+
+// cut keeps of a line what fits in the one of a tool.
+func cut(line string) string {
+	if r := []rune(line); len(r) > summaryMax {
+		return string(r[:summaryMax]) + "…"
 	}
-	return out
+	return line
 }
 
 var troubles = map[chat.Trouble]string{
