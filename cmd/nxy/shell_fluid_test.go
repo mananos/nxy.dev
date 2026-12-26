@@ -75,7 +75,7 @@ func TestShellFluid(t *testing.T) {
 	w.send("corre:uno\r")
 	w.showing("Te pide permiso")
 	time.Sleep(time.Second) // a new question takes no keys for a while
-	w.send("3")
+	w.send("\x1b[B\x1b[B\x1b[B\r")
 	w.showing("contestar")
 	w.send("peligroso\r")
 	w.expect("fin1:no:" + denied + "peligroso")

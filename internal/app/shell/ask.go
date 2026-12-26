@@ -2,7 +2,6 @@ package shell
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -11,42 +10,29 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 )
 
-// askGuard is how long a question that has just shown up does not take keys:
-// whoever was typing does not answer it without having seen it.
+// askGuard is how long a question that has just shown up does not take keys,
+// and how long after the last one it did not take: whoever was typing does not
+// answer it without having seen it.
 const askGuard = 500 * time.Millisecond
 
-// asking is the question that takes the keys now.
+// asking is the question that takes the keys now. While there is one the box of
+// messages takes none.
 type asking struct {
 	id       string
 	q        chat.Ask
-	since    time.Time
-	selected int       // from 1; 0 for none
-	typed    string    // the number typed to choose it
-	message  bool      // a message is being written instead of an answer
-	draft    string    // what the box of messages held before it
-	no       int       // the place of the no of a permission; 0 for another question
+	since    time.Time // when it was seen, or a key was last ignored
+	selected int       // from 1; 0 for a question that is answered writing
+	typing   bool      // the option selected is answered writing
 	box      input.Box // of what is written as the answer or the reason
 }
 
-// wrote follows the box of messages while the question is open: once it changes
-// there is a message being written, until it is sent or erased.
-func (a *asking) wrote(before, now string) {
-	if !a.message && now != before {
-		a.message, a.draft = true, before
-	}
-	if a.message && (now == "" || now == a.draft) {
-		a.message = false
-	}
-}
-
-// writing reports whether the answer is typed rather than chosen.
+// writing reports whether the question is answered typing, with no options.
 func (a *asking) writing() bool {
 	return a.q.Kind == chat.AskInput || a.q.Kind == chat.AskEditor
 }
 
-// why reports whether the no of a permission is chosen: what is typed then is its
-// reason.
-func (a *asking) why() bool { return a.no > 0 && a.selected == a.no }
+// takesText reports whether something is being written as the answer.
+func (a *asking) takesText() bool { return a.writing() || a.typing }
 
 // openQuestions are the questions that are open and not answered, in order.
 func (s *shell) openQuestions() []chat.Item {
@@ -77,12 +63,10 @@ func (s *shell) nextQuestion() {
 	}
 }
 
-// current makes a question the one that takes the keys, with nothing chosen.
+// current makes a question the one that takes the keys, with the option of its
+// kind marked.
 func (s *shell) current(it chat.Item, since time.Time) {
-	s.ask = &asking{id: it.ID, q: *it.Question, since: since}
-	if it.Question.Kind == chat.AskPermission {
-		s.ask.no = len(render.Choices(s.Words, *it.Question))
-	}
+	s.ask = &asking{id: it.ID, q: *it.Question, since: since, selected: render.Marked(s.Words, *it.Question)}
 	// whoever was writing in a list does not answer with it
 	s.menu, s.pane = nil, nil
 	s.closeFind()
@@ -103,17 +87,15 @@ func (s *shell) keep() {
 }
 
 // pass goes to the next open question without answering the current one. It
-// reports false if there is no other. Whoever asks for it sees it: it is not
-// guarded.
+// reports false if there is no other. The one reached is guarded as a new one:
+// an Enter that comes with the Tab does not answer what was not drawn.
 func (s *shell) pass() bool {
 	open := s.openQuestions()
 	if len(open) < 2 {
 		return false
 	}
-	a := s.ask
 	s.keep()
-	s.current(open[(s.place(open)+1)%len(open)], time.Time{})
-	s.ask.message, s.ask.draft = a.message, a.draft
+	s.current(open[(s.place(open)+1)%len(open)], time.Now())
 	return true
 }
 
@@ -127,121 +109,81 @@ func (s *shell) reasked(id string) {
 	}
 }
 
-// answerKey gives a key to the open question. It reports false for a key that
-// is for the message box.
+// answerKey gives a key to the open question, which takes all of them: none
+// goes on to the box of messages. It reports false if there is no question.
 func (s *shell) answerKey(k input.Key) bool {
 	a := s.ask
 	if a == nil {
 		return false
 	}
 	if time.Since(a.since) < s.Guard {
-		// what was being typed goes on in the box, and sends nothing
-		return k.Kind == input.Enter || k.Kind == input.CtrlQ
-	}
-	if k.Kind == input.Tab && s.pass() {
+		a.since = time.Now() // what was being typed goes nowhere
 		return true
 	}
-	if a.writing() {
+	switch {
+	case k.Kind == input.Tab && s.pass():
+	case a.writing():
 		s.writeKey(k)
-		return true
-	}
-	if a.message {
-		return false
-	}
-	if a.why() {
-		s.reasonKey(k)
-		return true
-	}
-	n := len(render.Choices(s.Words, a.q))
-	switch k.Kind {
-	case input.Up:
-		a.typed = ""
-		if a.selected == 0 {
-			a.selected = n
-		} else {
-			a.selected = max(a.selected-1, 1)
-		}
-	case input.Down:
-		a.typed = ""
-		a.selected = min(a.selected+1, n)
-	case input.Rune:
-		typed := a.typed + k.Text
-		if i, err := strconv.Atoi(typed); err == nil && i >= 1 && i <= n && strconv.Itoa(i) == typed {
-			a.selected, a.typed = i, typed
-			break
-		}
-		s.compose()
-		return false
-	case input.Paste, input.NewLine:
-		s.compose()
-		return false
-	case input.Backspace, input.WordBackspace, input.KillToStart:
-		if a.typed == "" {
-			break
-		}
-		if k.Kind == input.Backspace {
-			a.typed = a.typed[:len(a.typed)-1]
-		} else {
-			a.typed = ""
-		}
-		a.selected, _ = strconv.Atoi(a.typed) // nothing left chooses nothing
-	case input.Enter:
+	case a.typing:
+		s.ownKey(k)
+	case k.Kind == input.Up:
+		a.selected = max(a.selected-1, 1)
+	case k.Kind == input.Down:
+		a.selected = min(a.selected+1, len(render.Choices(s.Words, a.q)))
+	case k.Kind == input.Enter:
 		s.choose()
 	}
 	return true
 }
 
-// compose turns what was typed to choose into the start of a message: nothing
-// stays chosen, and the box gets all of it.
-func (s *shell) compose() {
-	a := s.ask
-	a.message, a.draft = true, s.box.Text()
-	if a.typed != "" {
-		s.box.Handle(input.Key{Kind: input.Paste, Text: a.typed})
+// option is the one selected, false for a question without options.
+func (s *shell) option() (render.Choice, bool) {
+	choices := render.Choices(s.Words, s.ask.q)
+	if n := s.ask.selected; n > 0 && n <= len(choices) {
+		return choices[n-1], true
 	}
-	a.selected, a.typed = 0, ""
+	return render.Choice{}, false
 }
 
-// choose sends the option selected, if there is one.
+// choose answers with the option selected, or opens where it is written.
 func (s *shell) choose() {
-	a := s.ask
-	choices := render.Choices(s.Words, a.q)
-	if a.selected < 1 || a.selected > len(choices) {
+	c, ok := s.option()
+	if !ok {
 		return
 	}
-	first := a.selected == 1
-	switch a.q.Kind {
-	case chat.AskSelect:
-		s.answer(chat.Answer{Value: choices[a.selected-1]})
-	case chat.AskConfirm:
-		s.answer(chat.Answer{Confirmed: &first})
-	case chat.AskPermission: // the no is answered with its reason, in reasonKey
-		yes := true
-		s.answer(chat.Answer{Confirmed: &yes, Always: !first})
+	yes := c.Role != render.RoleNo
+	switch c.Role {
+	case render.RoleValue:
+		s.answer(chat.Answer{Value: c.Text})
+	case render.RoleYes, render.RoleNo, render.RoleAlways:
+		s.answer(chat.Answer{Confirmed: &yes, Always: c.Role == render.RoleAlways})
+	case render.RoleWhy, render.RoleOwn:
+		s.ask.typing = true
 	}
 }
 
-// reasonKey gives a key to the no of a permission: the arrows leave it, erasing
-// where nothing is written unchooses it, and the rest writes the reason.
-func (s *shell) reasonKey(k input.Key) {
+// ownKey gives a key to the answer chosen to be written: the arrow up on its
+// first row and erasing where nothing is written go back to the options.
+func (s *shell) ownKey(k input.Key) {
 	a := s.ask
 	switch k.Kind {
 	case input.Up:
-		a.selected, a.typed = max(a.selected-1, 1), ""
-	case input.Down: // it is the last one
-	case input.Backspace, input.WordBackspace, input.KillToStart:
-		if a.box.Text() == "" {
-			a.selected, a.typed = 0, ""
+		shown, at := a.box.Shown()
+		if rows := input.Lay(shown, a.box.Width); len(rows) < 2 || at < rows[1].Start {
+			a.typing = false
 			return
 		}
-		s.writeKey(k)
-	default:
-		s.writeKey(k)
+	case input.Backspace, input.WordBackspace, input.KillToStart:
+		if a.box.Text() == "" {
+			a.typing = false
+			return
+		}
 	}
+	s.writeKey(k)
 }
 
-// writeKey writes the answer, or the reason of a no. Unlike a message, it may
-// be empty.
+// writeKey writes the answer. Unlike a message, it may be empty, save for one
+// of the person's own to a list.
 func (s *shell) writeKey(k input.Key) {
 	a := s.ask
 	before := a.box.Text()
@@ -252,12 +194,24 @@ func (s *shell) writeKey(k input.Key) {
 		}
 		text = before
 	}
-	if a.why() {
-		no := false
-		s.answer(chat.Answer{Confirmed: &no, Value: strings.TrimSpace(text)})
+	if !a.typing {
+		s.answer(chat.Answer{Value: text})
 		return
 	}
-	s.answer(chat.Answer{Value: text})
+	switch c, _ := s.option(); c.Role {
+	case render.RoleWhy:
+		no := false
+		s.answer(chat.Answer{Confirmed: &no, Value: strings.TrimSpace(text)})
+	case render.RoleOwn:
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		// an extension never gets a value it did not offer: the list is cancelled,
+		// and what was written goes to the model
+		s.answer(chat.Answer{Cancelled: true})
+		s.waiting = append(s.waiting, message{text: text})
+		s.dispatch()
+	}
 }
 
 // answer gives the engine the answer, apart: it may take long. The next
@@ -291,7 +245,7 @@ func (s *shell) askView() *render.AskView {
 	typed, cursor := a.box.Shown()
 	open := s.openQuestions()
 	return &render.AskView{
-		ID: a.id, Selected: a.selected, Message: a.message && !a.writing(),
+		ID: a.id, Selected: a.selected, Writing: a.typing,
 		Number: s.place(open) + 1, Total: len(open),
 		Text: typed, Cursor: cursor,
 	}

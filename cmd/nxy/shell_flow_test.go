@@ -23,11 +23,11 @@ func TestShellFlow(t *testing.T) {
 	w.expect("eco:hola")
 
 	w.send("corre:uno\r")
-	choose("comando", "1\r") // what a yes in this chat covers
+	choose("comando", "\r") // what a yes in this chat covers; the yes of once is marked
 	w.expect("fin1:si")
 
 	w.send("pregunta\r")
-	choose("azul", "2\r")
+	choose("azul", "\x1b[B\r")
 	w.expect("elegido:azul")
 
 	w.send("largo\r")

@@ -26,6 +26,9 @@ import (
 const (
 	sizeEvery = 100 * time.Millisecond
 	restEvery = 150 * time.Millisecond
+	// settledAfter is how long after the last change of size the screen is drawn
+	// whole once more: the console may have erased some of it in the middle.
+	settledAfter = 500 * time.Millisecond
 )
 
 // frameEvery is the least time from a screen to the next one, but for that of a
@@ -95,6 +98,9 @@ type Config struct {
 	// KeepDefaults saves the model and the effort, empty if not known, that new
 	// chats start with; nil if there is no way to.
 	KeepDefaults func(model, effort string) error
+	// HasDefaults says whether a model is saved for the new chats, asked on
+	// choosing one: without it, choosing also saves. Nil is as if there were.
+	HasDefaults func() bool
 	// Warning is shown in the chat on opening, and not saved; empty says nothing.
 	Warning string
 	// Trial is the version in use if it is not a final one, which the screen
@@ -209,6 +215,8 @@ type shell struct {
 	list        completion    // of commands, over the box
 	files       projectFiles  // that an @ offers
 	copies      chan copied   // what came of copying
+	pasting     *pasting      // the read of the clipboard under way, if any
+	pastes      chan clipboard
 
 	ctx       context.Context
 	records   <-chan session.Record // of the conversation; nil if none will come
@@ -246,7 +254,7 @@ func Run(ctx context.Context, c Config) (err error) {
 	c.InfoFor, c.ErrorFor = cmp.Or(c.InfoFor, infoFor), cmp.Or(c.ErrorFor, errorFor)
 	c.Away = max(0, cmp.Or(c.Away, awayAfter))
 	s := &shell{Config: c, sent: make(chan error, 1), summed: make(chan error, 1), stops: make(chan chat.Pending, 1), named: make(chan map[string]string),
-		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), found: make(chan found), downloaded: make(chan taken), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
+		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), found: make(chan found), downloaded: make(chan taken), copies: make(chan copied), pastes: make(chan clipboard), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
 	s.alerts.touched = time.Now()
 	s.supplies = make(chan supplied)
 	s.memories = make(chan recalled)
@@ -264,9 +272,10 @@ func Run(ctx context.Context, c Config) (err error) {
 	every := restEvery // of tick
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	var escape <-chan time.Time // the end of the wait for the rest of a key
-	var due <-chan time.Time    // when what changed is drawn
-	var again <-chan time.Time  // when the branch is read again
+	var escape <-chan time.Time  // the end of the wait for the rest of a key
+	var due <-chan time.Time     // when what changed is drawn
+	var again <-chan time.Time   // when the branch is read again
+	var settled <-chan time.Time // when a new size is drawn once more
 	if c.Branch != nil {
 		s.branch = c.Branch() // for the first screen
 		branches := time.NewTicker(branchEvery)
@@ -402,6 +411,11 @@ func Run(ctx context.Context, c Config) (err error) {
 			s.filesRead(all)
 		case c := <-s.copies:
 			s.told(c)
+		case c := <-s.pastes:
+			if s.pasteRead(c) {
+				return nil
+			}
+			keyed = true
 		case s.recent = <-s.recents:
 		case s.names = <-s.named:
 		case s.newer = <-s.news:
@@ -447,9 +461,14 @@ func Run(ctx context.Context, c Config) (err error) {
 			}
 			s.branch = b
 		case <-tick.C:
-			if !s.measure() && !s.timing() {
+			if s.measure() {
+				settled = time.After(settledAfter)
+			} else if !s.timing() {
 				continue
 			}
+		case <-settled:
+			settled = nil
+			s.painter.Invalidate()
 		case <-beat:
 		case <-due:
 			due = nil

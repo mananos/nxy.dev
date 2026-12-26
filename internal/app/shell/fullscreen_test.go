@@ -212,3 +212,31 @@ func TestShellFullScreen(t *testing.T) {
 		}
 	})
 }
+
+// TestResizeBack: the console made smaller and bigger again, also between two
+// looks at its size, leaves the whole screen at the last one.
+func TestResizeBack(t *testing.T) {
+	w := start(t)
+	spoken(w)
+	w.type_("borrador")
+	w.sees("> borrador")
+	for _, size := range [][2]int{{60, 12}, {100, 30}, {70, 20}} {
+		w.screen.mu.Lock()
+		w.screen.cols, w.screen.rows = size[0], size[1]
+		w.screen.shown.Resize(size[0], size[1])
+		_, _ = w.screen.shown.WriteString("\x1b[1;1Hresto")
+		w.screen.mu.Unlock()
+		for end := time.Now().Add(wait); strings.Contains(w.screen.visible(), "resto"); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%v: leftovers:\n%s", size, w.screen.visible())
+			}
+		}
+		// smaller and back before the next look: the size is the same, but the
+		// console cut what it showed
+		w.screen.mu.Lock()
+		w.screen.shown.Resize(20, 5)
+		w.screen.shown.Resize(size[0], size[1])
+		w.screen.mu.Unlock()
+		w.sees("respuesta", "> borrador")
+	}
+}

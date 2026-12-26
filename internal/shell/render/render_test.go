@@ -304,9 +304,9 @@ Enter envía    /help comandos`
 		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
 			Ask: &AskView{ID: "q"}}))
 		mustContain(t, s.text(), "ojo", "Se resumió la charla", "Permiso para edit", "Reintento 2 de 3",
-			"falló el proveedor", "cuando termine: después esto", "una pista", "  uno\n  dos", "no pide permisos")
-		if row, col := s.Cursor(); !strings.Contains(s.Row(row), "│  uno") || col != 6 {
-			t.Errorf("cursor at %q col %d", s.Row(row), col)
+			"falló el proveedor", "cuando termine: después esto", "una pista", "Sí, esta vez", "no pide permisos")
+		if strings.Contains(s.text(), "dos") || !s.CursorHidden() {
+			t.Errorf("the box of messages shows with a permission open:\n%s", s.text())
 		}
 		apply(&c, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(false), Value: "no quiero"}},
 			chat.Event{Type: chat.Compacting})
@@ -355,7 +355,7 @@ Enter envía    /help comandos`
 
 		// waiting: the row of its tool says so, and the box asks
 		got := paint(c, "qa")
-		mustContain(t, got, "▌  x\n▌\n\nCorre   rm a …\n\nCorre   rm b …", "Te pide permiso ─", "$ rm a\n", "1  Sí")
+		mustContain(t, got, "▌  x\n▌\n\nCorre   rm a …\n\nCorre   rm b …", "Te pide permiso ─", "$ rm a\n", "Sí, esta vez")
 		lacks(t, got, "$ rm b", "Trabajando")
 		if n := strings.Count(got, "$ rm a\n"); n != 1 {
 			t.Errorf("the command is %d times:\n%s", n, got)
@@ -477,12 +477,12 @@ func TestRenderAsk(t *testing.T) {
 	// nor does it draw a row that looks like one more option
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "edit", Message: `{}`, Covers: chat.CoversFile, File: "/tmp/x\n  3. no\t"}, AskView{})
 	mustContain(t, got, `siempre este archivo en esta charla: "/tmp/x\n  3. no\t"`)
-	if n := strings.Count(got, "\n    3  "); n != 1 {
-		t.Errorf("%d rows look like the third option:\n%s", n, got)
+	if n := strings.Count(got, "\n    No"); n != 2 {
+		t.Errorf("%d rows look like a no:\n%s", n, got)
 	}
 
 	mustContain(t, permission("write", `{"path":"a.go","content":"uno\n\u001b[2Jdos\ntres"}`),
-		"Permiso para write", "a.go", "uno\n", "dos\n", "tres", "todas las ediciones", "  borrador")
+		"Permiso para write", "a.go", "uno\n", "dos\n", "tres", "todas las ediciones")
 	mustContain(t, permission("edit", `{"path":"a.go","edits":[{"oldText":"viejo","newText":"nuevo"}]}`),
 		"a.go", "viejo", "nuevo", "todas las ediciones")
 	mustContain(t, permission("bash", "rm x\nrm y"), "rm x\n", "rm y", "siempre este comando")
@@ -500,8 +500,8 @@ func TestRenderAsk(t *testing.T) {
 
 	// a command that names a file with secrets: only yes or no, and it says why
 	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "cat .env", Covers: chat.CoversOnce, Secret: ".env"}, AskView{})
-	mustContain(t, got, "nombra un archivo con claves: .env", "1  Sí, esta vez", "2  No", "1 2 o ↑↓ y Enter")
-	if strings.Contains(got, "en esta charla") || strings.Contains(got, "3  ") {
+	mustContain(t, got, "nombra un archivo con claves: .env", "Sí, esta vez", "No, y decirle qué prefiero", "↑↓ elegir    Enter confirmar    Esc frenar")
+	if strings.Contains(got, "en esta charla") {
 		t.Errorf("offers what cannot be given:\n%s", got)
 	}
 
@@ -541,7 +541,7 @@ func TestRenderAsk(t *testing.T) {
 		return l.Text()
 	}
 	got = paint()
-	mustContain(t, got, "Te pide permiso", "paso 0.", "↓ ", " más", "1  Sí", "3  No", "o ↑↓ y Enter")
+	mustContain(t, got, "Te pide permiso", "paso 0.", "↓ ", " más", "Sí, esta vez", "No, y decirle", "↑↓ elegir")
 	if strings.Contains(got, "paso 29.") {
 		t.Fatalf("it fits after all:\n%s", got)
 	}
@@ -557,7 +557,7 @@ func TestRenderAsk(t *testing.T) {
 			t.Errorf("%q is never seen", step)
 		}
 	}
-	mustContain(t, paint(), "paso 29.", "↓ 0 más", "1  Sí")
+	mustContain(t, paint(), "paso 29.", "↓ 0 más", "Sí, esta vez")
 	p.ScrollAsk(-100, 0)
 	mustContain(t, paint(), "paso 0.", "↑ 0 antes")
 	apply(&long, chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{Confirmed: ptr(true)}},
@@ -572,28 +572,46 @@ func TestRenderAsk(t *testing.T) {
 		t.Error("there is nothing to scroll")
 	}
 
-	got = draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, AskView{Selected: 2})
-	mustContain(t, got, "1. alfa", "2. beta", "Elegida: 2. beta")
+	// the options, the one chosen marked, and no box of messages under them
+	for _, c := range []struct {
+		ask    chat.Ask
+		chosen int
+		wants  []string
+	}{
+		{chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x", Covers: chat.CoversCommand}, 1,
+			[]string{"› Sí, esta vez", "  Sí, siempre este comando", "  No\n", "  No, y decirle qué prefiero"}},
+		{chat.Ask{Kind: chat.AskConfirm, Title: "Seguro"}, 2, []string{"  Sí\n", "› No"}},
+		{chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}}, 2,
+			[]string{"  alfa", "› beta", "  Contestar con mis palabras"}},
+	} {
+		got = draw(c.ask, AskView{Selected: c.chosen})
+		mustContain(t, got+"\n", c.wants...)
+		if strings.Contains(got, "borrador") || strings.Contains(got, "1. ") || strings.Contains(got, "> ") {
+			t.Errorf("%s: a box beside the options:\n%s", c.ask.Kind, got)
+		}
+	}
+	// many options are seen through a window that follows the one chosen
+	many := chat.Ask{Kind: chat.AskSelect, Title: "Cuál"}
+	for i := range 40 {
+		many.Options = append(many.Options, fmt.Sprintf("opción %d.", i))
+	}
+	var long2 chat.Chat
+	apply(&long2, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &many})
+	for _, chosen := range []int{1, 20, 40} {
+		m := newScreen(t, 60, 14)
+		m.write((&Painter{Words: es}).Paint(View{Words: es, Chat: long2, Width: 60, Height: 14, Ask: &AskView{ID: "q", Selected: chosen}}))
+		mustContain(t, m.Text(), fmt.Sprintf("› opción %d.", chosen-1))
+	}
+
 	got = draw(chat.Ask{Kind: chat.AskInput, Title: "Nombre"}, AskView{Text: "juan", Cursor: 4})
-	mustContain(t, got, "te espera  Nombre", "Escribí la respuesta y Enter:\n  juan")
-	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x"}, AskView{Selected: 3, Text: "porque no", Cursor: 9})
-	mustContain(t, got, "› 3  No   porque no", "contestar que no")
+	mustContain(t, got, "te espera  Nombre", "Escribí la respuesta y Enter:\n  juan", "Enter contestar")
+	got = draw(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x", Covers: chat.CoversCommand}, AskView{Selected: 4, Writing: true, Text: "porque no", Cursor: 9})
+	mustContain(t, got, "› No, y decirle qué prefiero\n  porque no", "Enter contestar que no")
 	if strings.Contains(got, "borrador") {
 		t.Errorf("the box shows while the reason is written:\n%s", got)
 	}
-
-	// a message being written: it goes to the queue and nothing is marked
-	for _, ask := range []chat.Ask{
-		{Kind: chat.AskPermission, Title: "bash", Message: "x"},
-		{Kind: chat.AskConfirm, Title: "Seguro"},
-		{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa", "beta"}},
-	} {
-		got = draw(ask, AskView{Message: true})
-		mustContain(t, got, "Enter ahora, Ctrl+Q al terminar", "la pregunta sigue abierta", "  borrador")
-		if strings.Contains(got, "→ ") || strings.Contains(got, "Elegida") || strings.Contains(got, "El número") {
-			t.Errorf("%s: it still looks like choosing:\n%s", ask.Kind, got)
-		}
-	}
+	got = draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa"}}, AskView{Selected: 2, Writing: true})
+	mustContain(t, got, "› Contestar con mis palabras", "Escribí tu respuesta")
 }
 
 // What did not change is not sent again, until the screen is taken as lost.
@@ -868,8 +886,8 @@ func TestRenderLanguages(t *testing.T) {
 		{name: "no with why", view: answered(chat.Answer{Confirmed: ptr(false), Value: "v"}), es: []string{"→ no: v"}, en: []string{"→ no: v"}},
 		{name: "answer cancelled", view: answered(chat.Answer{Cancelled: true}), es: []string{"→ cancelada"}, en: []string{"→ cancelled"}},
 		{name: "project", view: permission(chat.CoversProject, AskView{}),
-			es: []string{"Te pide permiso", "Permiso para edit", "1  Sí, esta vez", "2  Sí, siempre todas las ediciones en esta carpeta", "3  No   si querés", "1 2 3 o ↑↓ y Enter    Esc frenar"},
-			en: []string{"Asking permission", "Permission for edit", "1  Yes, this time", "2  Yes, always every edit in this folder", "3  No   if you like", "1 2 3 or ↑↓ and Enter    Esc stop"}},
+			es: []string{"Te pide permiso", "Permiso para edit", "Sí, esta vez", "Sí, siempre todas las ediciones en esta carpeta", "No, y decirle qué prefiero", "↑↓ elegir    Enter confirmar    Esc frenar"},
+			en: []string{"Asking permission", "Permission for edit", "Yes, this time", "Yes, always every edit in this folder", "No, and tell it what I'd rather", "↑↓ choose    Enter confirm    Esc stop"}},
 		{name: "file", view: permission(chat.CoversFile, AskView{}),
 			es: []string{"siempre este archivo en esta charla: /a.go"}, en: []string{"Yes, always this file for this chat: /a.go"}},
 		{name: "command", view: permission(chat.CoversCommand, AskView{}),
@@ -877,28 +895,29 @@ func TestRenderLanguages(t *testing.T) {
 		{name: "call", view: permission(chat.CoversCall, AskView{}),
 			es: []string{"siempre esta herramienta con esta misma entrada"}, en: []string{"Yes, always this tool with this same input"}},
 		{name: "once", view: permission(chat.CoversOnce, AskView{}),
-			es: []string{"Sí, sólo esta vez: no se puede saber qué abarcaría", "2  No"},
-			en: []string{"Yes, just this once: there is no way to tell what else it would cover", "2  No"}},
+			es: []string{"Sí, sólo esta vez: no se puede saber qué abarcaría", "No"},
+			en: []string{"Yes, just this once: there is no way to tell what else it would cover", "No"}},
 		{name: "secret of a command", view: asks(chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "x", Secret: ".env"}, AskView{}),
 			es: []string{"Aviso: el comando nombra un archivo con claves: .env"}, en: []string{"Warning: the command names a file with secrets: .env"}},
 		{name: "secret of a tool", view: asks(chat.Ask{Kind: chat.AskPermission, Title: "read", Message: "{}", Secret: ".env"}, AskView{}),
 			es: []string{"Aviso: la herramienta nombra un archivo con claves: .env"}, en: []string{"Warning: the tool names a file with secrets: .env"}},
-		{name: "reason", view: permission(chat.CoversProject, AskView{Selected: 3}),
-			es: []string{"› 3  No   si querés, escribí qué preferís que haga", "Enter contestar que no"}, en: []string{"› 3  No   if you like", "Enter answer no"}},
-		{name: "message", view: permission(chat.CoversProject, AskView{Message: true}),
-			es: []string{"Enter ahora, Ctrl+Q al terminar; la pregunta sigue abierta. Esc frena."},
-			en: []string{"Enter now, Ctrl+Q when done; the question stays open. Esc stops."}},
+		{name: "reason", view: permission(chat.CoversProject, AskView{Selected: 4, Writing: true}),
+			es: []string{"› No, y decirle qué prefiero", "si querés, escribí qué preferís que haga", "Enter contestar que no", "volver a las opciones"},
+			en: []string{"› No, and tell it what I'd rather", "if you like, type what you would rather it did", "Enter answer no", "back to the options"}},
+		{name: "own words", view: asks(chat.Ask{Kind: chat.AskSelect, Title: "?", Options: []string{"alfa"}}, AskView{Selected: 2, Writing: true}),
+			es: []string{"› Contestar con mis palabras", "Escribí tu respuesta", "Enter contestar"},
+			en: []string{"› Answer in my own words", "Type your answer", "Enter answer"}},
 		{name: "input", view: asks(chat.Ask{Kind: chat.AskInput, Title: "?"}, AskView{}),
 			es: []string{"Escribí la respuesta y Enter:"}, en: []string{"Type your answer, then Enter:"}},
 		{name: "editor", view: asks(chat.Ask{Kind: chat.AskEditor, Title: "?"}, AskView{}),
 			es: []string{"Escribí la respuesta (Ctrl+J, otra línea) y Enter:"}, en: []string{"Type your answer (Ctrl+J for a new line), then Enter:"}},
 		{name: "confirm", view: asks(chat.Ask{Kind: chat.AskConfirm, Title: "?"}, AskView{}),
-			es: []string{"1. sí", "2. no"}, en: []string{"1. yes", "2. no"}},
+			es: []string{"Sí", "No"}, en: []string{"Yes", "No"}},
 		{name: "select", view: asks(chat.Ask{Kind: chat.AskSelect, Title: "?", Options: []string{"alfa"}}, AskView{Selected: 1}),
-			es: []string{"Elegida: 1. alfa"}, en: []string{"Chosen: 1. alfa"}},
+			es: []string{"› alfa"}, en: []string{"› alfa"}},
 		{name: "menu", view: View{Menu: &Menu{Title: "t", Entries: []MenuEntry{{Text: "m", Current: true}}}},
-			es: []string{"m  actual", "Escribí para filtrar · ↑↓ y Enter · Esc cierra"},
-			en: []string{"m  current", "Type to filter · ↑↓ and Enter · Esc closes"}},
+			es: []string{"m  actual", "↑↓ elegir    Enter confirmar    Esc cerrar"},
+			en: []string{"m  current", "↑↓ choose    Enter confirm    Esc close"}},
 		{name: "menu to read", view: View{Menu: &Menu{Title: "t", Info: true}},
 			es: []string{"↑↓ · Esc, Enter o escribir cierran"}, en: []string{"↑↓ · Esc, Enter or typing closes it"}},
 		{name: "one earlier", view: View{Chat: chat.Chat{Items: said}}, from: 1,

@@ -1,17 +1,20 @@
 package main
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/app/shell"
 	"github.com/mananos/nxy.dev/v2/internal/host/pi"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
@@ -24,6 +27,7 @@ import (
 type folderTrust struct {
 	flag    *bool    // for Pi; nil leaves it to what Pi has decided
 	skipped []string // what will not be loaded
+	left    bool     // the person left the question: the shell does not open
 }
 
 // trustAnswer is what the person answered of a folder. Pi is what Pi had decided
@@ -35,7 +39,7 @@ type trustAnswer struct {
 
 // settleTrust sees if dir is trusted, and asks a person who can answer if nobody
 // decided it, or again with again. level is how much color the question has.
-func settleTrust(stdin io.Reader, stdout, stderr io.Writer, said *words.Words, dir string, asks, again bool, level canvas.Level) (folderTrust, error) {
+func settleTrust(stdout, stderr io.Writer, said *words.Words, dir string, asks, again bool, level canvas.Level) (folderTrust, error) {
 	user, err := platform.UserDir()
 	if err != nil {
 		return folderTrust{}, err
@@ -53,16 +57,13 @@ func settleTrust(stdin io.Reader, stdout, stderr io.Writer, said *words.Words, d
 	var trusted bool
 	switch {
 	case asks && (again || !has && decided == nil):
-		var cols, rows int // unknown
-		if f, ok := stdout.(*os.File); ok {
-			if c, r, err := terminal.SizeOf(f); err == nil {
-				cols, rows = c, r
-			}
+		chosen, err := askTrust(stdout, said, dir, brings, level)
+		if err != nil || chosen == shell.ChoseToLeave {
+			return folderTrust{left: true}, err
 		}
-		answer := askTrust(stdin, stdout, said, dir, brings, level, cols, rows)
-		trusted = answer == "s" || answer == "sí" || answer == "y" || answer == "yes"
+		trusted = chosen == trustYes
 		out.flag = &trusted
-		if trusted || answer == "n" || answer == "no" {
+		if chosen == trustYes || chosen == trustNo {
 			if err := saveTrust(path, dir, trustAnswer{Trusted: trusted, Pi: decided}); err != nil {
 				fmt.Fprintln(stderr, said.Say("shell.trust.unsaved", "cause", said.Error(err)))
 			}
@@ -79,30 +80,53 @@ func settleTrust(stdin io.Reader, stdout, stderr io.Writer, said *words.Words, d
 	return out, nil
 }
 
-// askTrust asks about dir, with as much color as level says and laid out for a
-// window of cols by rows, 0 if unknown, and returns what was typed.
-func askTrust(stdin io.Reader, stdout io.Writer, said *words.Words, dir string, brings []string, level canvas.Level, cols, rows int) string {
-	if f, ok := stdout.(*os.File); ok && level != canvas.NoColor {
-		done, colored := terminal.Colors(f)
-		if !colored {
-			level = canvas.NoColor
-		}
-		defer done()
+// The options of the question, in order. The last is for this time only, and it
+// is the one it comes with.
+const (
+	trustYes = iota
+	trustNo
+	trustLater
+)
+
+// askTrust asks about dir on the terminal that stdout is, with as much color as
+// level says, and returns what was chosen, as shell.Choose gives it.
+func askTrust(stdout io.Writer, said *words.Words, dir string, brings []string, level canvas.Level) (chosen int, err error) {
+	out, ok := stdout.(*os.File)
+	if !ok {
+		return shell.ChoseToLeave, terminal.ErrNotTerminal
 	}
-	writeRows(stdout, trustLayout(trustQuestion(said, dir, brings), level, cols, rows), level)
-	answer, _ := bufio.NewReader(stdin).ReadString('\n') // no answer is no
-	return strings.ToLower(strings.TrimSpace(answer))
+	term, err := terminal.Open(os.Stdin, out)
+	if err != nil {
+		return shell.ChoseToLeave, err
+	}
+	defer func() { err = errors.Join(err, term.Close()) }()
+	// in raw mode Ctrl+C is a key; these come from outside
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	return shell.Choose(ctx, trustChoosing(term, said, dir, brings, level))
 }
 
-// trustQuestion are the rows of the question, the last one where it is answered.
+// trustChoosing is the question of the trust of dir on screen.
+func trustChoosing(screen shell.Screen, said *words.Words, dir string, brings []string, level canvas.Level) shell.Choosing {
+	yes, no := "shell.trust.yes", "shell.trust.no"
+	if len(brings) == 0 {
+		yes, no = "shell.trust.yes_later", "shell.trust.no_later"
+	}
+	return shell.Choosing{
+		Screen: screen, Words: said, NoColor: level == canvas.NoColor, Color256: level == canvas.Color256,
+		Text:    trustQuestion(said, dir, brings),
+		Options: []string{said.Say(yes), said.Say(no), said.Say("shell.trust.later")},
+		Marked:  trustLater, EscKeys: said.Say("shell.trust.keys"),
+	}
+}
+
+// trustQuestion are the rows of what is asked, over the options.
 func trustQuestion(said *words.Words, dir string, brings []string) [][]canvas.Cell {
 	var out [][]canvas.Cell
 	line := func(parts ...[]canvas.Cell) { out = append(out, slices.Concat(parts...)) }
 	cells := canvas.Cells
 	text := canvas.Style{Fg: canvas.Text}
-	second := canvas.Style{Fg: canvas.Secondary}
 	faint := canvas.Style{Fg: canvas.Faint}
-	key := canvas.Style{Fg: canvas.Text, Bold: true}
 	list := func(heading string, names []string) {
 		line(cells(said.Say(heading), text))
 		for _, name := range names {
@@ -119,7 +143,7 @@ func trustQuestion(said *words.Words, dir string, brings []string) [][]canvas.Ce
 		}
 	}
 	line(cells(said.Say("shell.trust.question"), canvas.Style{Fg: canvas.Yellow, Bold: true}))
-	line(cells(plainName(fromHome(dir)), second))
+	line(cells(plainName(fromHome(dir)), canvas.Style{Fg: canvas.Secondary}))
 	line()
 	if len(code) > 0 {
 		list("shell.trust.runs_code", code)
@@ -129,118 +153,10 @@ func trustQuestion(said *words.Words, dir string, brings []string) [][]canvas.Ce
 	if len(other) > 0 {
 		list("shell.trust.brings_also", other)
 	}
-	yes, no := "shell.trust.yes", "shell.trust.no"
-	if len(brings) == 0 {
-		yes, no = "shell.trust.yes_later", "shell.trust.no_later"
-	}
-	line()
-	yesKey, noKey, enterKey := said.Say("shell.trust.yes_key"), said.Say("shell.trust.no_key"), said.Say("shell.trust.enter_key")
-	column := max(canvas.Width(yesKey), canvas.Width(noKey), canvas.Width(enterKey)) + 3
-	option := func(name, what string, style canvas.Style) {
-		line(cells(name+strings.Repeat(" ", column-canvas.Width(name)), key), cells(what, style))
-	}
-	option(yesKey, said.Say(yes), text)
-	option(noKey, said.Say(no), text)
-	option(enterKey, said.Say("shell.trust.enter"), second)
 	line()
 	line(cells(said.Say("shell.trust.always_read"), faint))
 	line(cells(said.Say("shell.trust.saved"), faint))
-	line()
-	line(cells("› ", canvas.Style{Fg: canvas.Yellow}))
 	return out
-}
-
-// trustMargin are the cells left of the question, and between it and the dog.
-const trustMargin = 3
-
-// trustLayout puts the brand with the question in a window of cols by rows, 0 if
-// unknown: the dog at the left if there are colors and it is known to fit, or
-// else the name alone over it, or nothing if that would hide part of what there
-// is to read.
-func trustLayout(question [][]canvas.Cell, level canvas.Level, cols, rows int) [][]canvas.Cell {
-	named := slices.Concat(render.Logo(level == canvas.NoColor), [][]canvas.Cell{nil}, question)
-	margin := canvas.Cells(strings.Repeat(" ", trustMargin), canvas.Style{})
-	indented := func(lines [][]canvas.Cell) [][]canvas.Cell {
-		out := [][]canvas.Cell{nil} // a blank row above
-		for _, l := range lines {
-			if len(l) > 0 {
-				l = slices.Concat(margin, l)
-			}
-			out = append(out, l)
-		}
-		return out
-	}
-
-	if level != canvas.NoColor && cols > 0 && rows > 0 {
-		dog := render.SmallDog()
-		wide := cellsWide(dog[0])
-		// short of the last column, where the terminal would wrap
-		if trustMargin+wide+trustMargin+widestOf(named) < cols && 1+max(len(named), len(dog)) <= rows {
-			last := len(named) - 1
-			lines := slices.Clone(named[:last])
-			for len(lines) < len(dog)-1 {
-				lines = append(lines, nil)
-			}
-			lines = append(lines, named[last])
-			blank := canvas.Cells(strings.Repeat(" ", wide), canvas.Style{})
-			out := [][]canvas.Cell{nil}
-			for i, l := range lines {
-				side := blank
-				if i < len(dog) {
-					side = dog[i]
-				}
-				out = append(out, slices.Concat(margin, side, margin, l))
-			}
-			return out
-		}
-	}
-
-	out := indented(named)
-	tall := 0 // the rows it takes, with those the terminal wraps
-	for _, l := range out {
-		n := 1
-		if cols > 0 {
-			n = max(1, (cellsWide(l)+cols-1)/cols)
-		}
-		tall += n
-	}
-	if cols > 0 && trustMargin+widestOf(render.Logo(true)) >= cols || rows > 0 && tall > rows {
-		return indented(question)
-	}
-	return out
-}
-
-func cellsWide(cells []canvas.Cell) int {
-	n := 0
-	for _, c := range cells {
-		n += c.Width
-	}
-	return n
-}
-
-func widestOf(lines [][]canvas.Cell) int {
-	n := 0
-	for _, l := range lines {
-		n = max(n, cellsWide(l))
-	}
-	return n
-}
-
-// writeRows writes lines, leaving the cursor after the last one.
-func writeRows(w io.Writer, lines [][]canvas.Cell, level canvas.Level) {
-	for i, l := range lines {
-		if i > 0 {
-			fmt.Fprintln(w)
-		}
-		if level != canvas.NoColor {
-			text, _ := canvas.Draw(l, level)
-			fmt.Fprint(w, text)
-			continue
-		}
-		for _, c := range l { // not even bold
-			fmt.Fprint(w, c.Text)
-		}
-	}
 }
 
 // fromHome is dir written from the home of the person, if it is in it.

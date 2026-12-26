@@ -44,11 +44,11 @@ func (p *Page) Rows(width, height int) [][]canvas.Cell {
 		m.Entries = append(m.Entries, MenuEntry{Text: l})
 		total += len(wrap(text(oneLine(l), plain), width, p.NoColor))
 	}
-	rows, _ := menuRows(p.Words, m, width, height, false, p.NoColor)
+	rows, _, _ := menuRows(p.Words, m, width, height, false, p.NoColor)
 	// going on past the end is not to be undone row by row
 	if p.top = min(p.top, max(total-(len(rows)-1), 0)); p.top > 0 {
 		m.Selected = p.top
-		rows, _ = menuRows(p.Words, m, width, height, false, p.NoColor)
+		rows, _, _ = menuRows(p.Words, m, width, height, false, p.NoColor)
 	}
 	var out [][]canvas.Cell
 	for _, r := range rows {

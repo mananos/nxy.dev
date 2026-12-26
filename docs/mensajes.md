@@ -157,13 +157,26 @@ Más en [La shell instalada](shell.md#el-aviso-del-plugin-atrasado).
 | --- | --- | --- |
 | `El plugin de Claude Code sigue en la <versión> y ya está la <versión>. …` | El plugin usa un formato de memoria más viejo que el de esta shell, y la última estable lo resuelve. Sale una sola vez por versión | Corré los dos comandos que muestra, `claude plugin marketplace update <marketplace>` y `claude plugin update nxy@<marketplace>`, y reiniciá Claude Code |
 
+### `nxy shell`: el límite de uso y los créditos
+
+Salen en el idioma elegido, no en las palabras del proveedor, y una sola vez: si el turno falló, en el fin del turno; si no, como aviso.
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `Llevás usado el <n> % del límite <de 5 horas \| semanal \| …>.` | Desde el 80 % del límite de tu plan; por debajo no se avisa | Nada; para estirarlo, elegí un modelo más chico con `/model` |
+| `Límite de uso` y `Se llegó al límite <…> de tu plan. Se repone: <hora>.` | El proveedor no toma más pedidos hasta esa hora | Esperá o elegí otro modelo con `/model` |
+| `Se llegó al límite <…> de tu plan: los pedidos ahora se cobran como uso extra.` | La charla sigue, pagando aparte | Si no querés pagarlo, elegí otro modelo con `/model` |
+| `Se llegó al límite de uso o de saldo del proveedor.` | El proveedor no dijo cuál ni hasta cuándo | Esperá, revisá tu saldo o elegí otro modelo con `/model` |
+| `Faltan créditos` y `El proveedor pide créditos o uso extra para usar este modelo.` | Ese modelo no entra en tu plan o no queda saldo | Elegí otro modelo con `/model` |
+| `El pedido se cobró como uso extra sin haber llegado a un límite: …` | Claude cobró aparte; puede que el modelo pida créditos | Revisá el uso de tu cuenta o elegí otro modelo con `/model` |
+
 ### `nxy shell`: la confianza en la carpeta
 
 Más en [La shell instalada](shell.md#la-confianza-en-la-carpeta).
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
-| `¿Confiás en esta carpeta?` | La primera vez en esa carpeta, o con `--trust`. Debajo dice qué trae que puede correr código, o que no trae nada de eso | `s` o `n` se guardan; Enter es no por esta vez |
+| `¿Confiás en esta carpeta?` | La primera vez en esa carpeta, o con `--trust`. Debajo dice qué trae que puede correr código, o que no trae nada de eso | Elegí con ↑↓ y Enter: el sí y el no se guardan; «Ahora no» (viene marcada) y Esc son no sólo por esta vez; Ctrl+C sale sin abrir |
 | `Sin confianza en esta carpeta no se cargó: <qué>. …` | La charla abrió sin eso | Si confiás, `nxy shell --trust` |
 | `No pude guardar la respuesta, así que vale solo por esta vez: <causa>` | No se pudo escribir en `~/.nxy/shell` | Revisá los permisos y el espacio en disco |
 
@@ -174,8 +187,8 @@ Más en [La shell instalada](shell.md).
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
 | `Node: falta` · `Pi: falta` · `… : es viejo` · `… : está` | Lo que halló de Node y Pi | Si instalaría algo, lo muestra abajo |
-| `¿Instalo? [s/N]` | Espera tu respuesta; no bajó ni escribió nada | `s`, `sí`, `y` o `yes` instalan; Enter u otra cosa es no |
-| `No se instaló nada. Para hacerlo a mano:` | No contestaste que sí | Corré lo que muestra |
+| `¿Instalo?` | Espera tu respuesta; no bajó ni escribió nada | Elegí «Sí, instalarlo» con `↑` y Enter; Enter solo o Esc es no |
+| `No se instaló nada. Para hacerlo a mano:` | No elegiste que sí | Corré lo que muestra |
 | `Cancelado: no quedó nada a medias. …` | Apretaste Ctrl+C mientras instalaba | Corré otra vez el mismo comando |
 | `La descarga no se completó: <causa>` · `La suma de la descarga de Node no coincide. …` · `npm no pudo instalar el paquete: <causa>` · `Lo que se bajó no arranca: <causa>` | Falló un paso; no quedó nada a medias | Revisá la red y el disco y corré otra vez el mismo comando |
 | `No pude instalar en la carpeta de nxy: <causa>` | No se pudo escribir en `~/.nxy/shell/tools` | Revisá los permisos y el espacio en disco |
@@ -191,9 +204,9 @@ Más en [La shell instalada](shell.md).
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
-| `Tenés la <versión>, canal <canal>.` y `Se puede instalar la <versión>.` | Hay otra versión en tu canal | Leé qué cambia y contestá `¿La instalo? [s/N]` |
+| `Tenés la <versión>, canal <canal>.` y `Se puede instalar la <versión>.` | Hay otra versión en tu canal | Leé qué cambia y elegí en `¿La instalo?`: «Sí, instalarla» o «No», que viene marcada |
 | `Listo: la <versión> se usa la próxima vez que abras nxy shell. …` | Quedó instalada | Cerrá y volvé a abrir la shell |
-| `No se cambió nada.` | No contestaste que sí | Nada |
+| `No se cambió nada.` | No elegiste que sí | Nada |
 | `No hay nada que bajar: tenés la última de tu canal.` | No hay una más nueva | Nada |
 | `Todavía no hay una versión estable de la shell. …` | Pediste `stable` y sólo hay betas | Nada: seguís con la beta hasta que salga una estable |
 | `Volviste a la <versión>: …` | `--back` anduvo | Cerrá y volvé a abrir la shell |

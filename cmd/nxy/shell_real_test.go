@@ -50,7 +50,7 @@ func TestShellRealPi(t *testing.T) {
 
 	w.start("--model", "prueba/prueba")
 	w.expect("Prueba")
-	write("negada.txt", "3")
+	write("negada.txt", "\x1b[B\x1b[B\x1b[B\r")
 	w.expect("contestar")
 	w.send("ZAFIRO\r")
 	w.expect("no lo permitiste")
@@ -58,7 +58,7 @@ func TestShellRealPi(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "negada.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the tool ran: %v", err)
 	}
-	write("marca.txt", "1\r")
+	write("marca.txt", "\r")
 	w.expect("resultado:")
 	if b, err := os.ReadFile(filepath.Join(dir, "marca.txt")); err != nil || string(b) != "hecho" {
 		t.Fatalf("the tool did not run: %q, %v", b, err)
@@ -68,7 +68,7 @@ func TestShellRealPi(t *testing.T) {
 
 	w.start("--continue")
 	w.expect("resultado:")
-	write("otra.txt", "1\r") // resumed, it asks again
+	write("otra.txt", "\r") // resumed, it asks again
 	w.expect("resultado:")
 	quit()
 	if got := w.howToResume(); got != id {

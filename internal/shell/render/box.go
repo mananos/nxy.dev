@@ -12,7 +12,7 @@ import (
 // The box at the bottom of the screen is framed, with whose turn it is and what
 // it says on the line, what it holds inside and the keys for it under it.
 
-// MenuKind is what a list is of, which the title of the box says.
+// MenuKind is what a list is of.
 type MenuKind int
 
 const (
@@ -23,15 +23,6 @@ const (
 	MenuUpdate
 	MenuSupply
 )
-
-var plates = map[MenuKind]string{
-	MenuPlain:    "shell.box.nxy",
-	MenuModel:    "shell.box.model",
-	MenuSessions: "shell.box.sessions",
-	MenuLogin:    "shell.box.login",
-	MenuUpdate:   "shell.box.update",
-	MenuSupply:   "shell.box.supply",
-}
 
 // compactBelow are the rows of a screen under which the box of messages is only
 // what is written: the conversation needs the rest.
@@ -251,7 +242,7 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 		said = idle(v)
 	}
 	st := edge(false, noColor)
-	title := titleOf(v.Words.Say(plates[MenuPlain]), v.Chat.Turn.Running || v.Chat.Compacting, false, said, noColor)
+	title := titleOf(v.Words.Say("shell.box.nxy"), v.Chat.Turn.Running || v.Chat.Compacting, false, said, noColor)
 	if v.home {
 		title, took = homeTitle(v, noColor)
 	}
@@ -276,9 +267,13 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 	return out, at + 1, col + 1 + pad
 }
 
+// noCursor is the row of the cursor where nothing is written: it is not shown.
+const noCursor = -1 << 20
+
 // questionBox is the box of the open question: all of what is asked, which is
-// gone through if it does not fit, how to answer it and what is written. above
-// are the rows over it, which give way to it.
+// gone through if it does not fit, and in the place of the box of messages the
+// options to choose from, or where the answer is written. above are the rows
+// over it, which give way to it.
 func questionBox(v View, it chat.Item, above []row, room int, noColor bool) (kept, out []row, cursorRow, cursorCol int, scroll askScroll) {
 	framed := v.Height >= compactBelow
 	// inside the frame what is asked has a space on each side
@@ -289,6 +284,11 @@ func questionBox(v View, it chat.Item, above []row, room int, noColor bool) (kep
 	}
 	permission := it.Question.Kind == chat.AskPermission
 	name := v.Words.Say("shell.box.waiting")
+	if !permission { // the options of a list are under it, to be chosen
+		q := *it.Question
+		q.Options = nil
+		it.Question = &q
+	}
 	asked := questionLines(v.Words, it)
 	if q := it.Question; permission {
 		name = v.Words.Say("shell.box.permission")
@@ -321,62 +321,55 @@ func questionBox(v View, it chat.Item, above []row, room int, noColor bool) (kep
 		head = frameTop(title, nil, v.Width, st)
 	}
 	body := wrapAll(asked, wide, noColor)
-	options, chosen, how := askParts(v)
-	// the row of a no that is chosen is where its reason is written
-	reasoning := why(v)
-	var reason []row
-	reasonAt, reasonCol := 0, 0
-	if reasoning {
-		options, chosen = options[:len(options)-1], -1
+	warning, options, how := askParts(v)
+	warned := wrapAll(warning, wide, noColor)
+	rows, from, to, tallest := optionRows(options, v.Ask.Selected-1, wide, noColor)
+
+	var input []row
+	at, col := 0, 0
+	writes := writing(v)
+	if writes {
+		input, at, col = boxRows(v.Ask.Text, v.Ask.Cursor, textWidth(v.Width, framed), noColor || !framed)
+		if hint := writeHint(v); hint != "" {
+			said := canvas.Cells("  "+hint, theme(noColor)[dim])
+			input[0] = canvas.Truncate(append(slices.Clip(input[0]), said...), wide+pad)
+		}
 	}
-	pinned := wrapAll(options, wide, noColor)
-	if reasoning {
-		reason, reasonAt, reasonCol = reasonRows(v, wide, noColor)
-		reason, reasonAt = window(reason, reasonAt, max(min(v.Height*boxPercent/100, room-3-len(pinned)), 1))
-		reasonAt += len(pinned)
-		pinned = append(pinned, reason...)
-	}
-	// the keys of a permission go under the box, as those of the others
+
+	// the keys go under the box, if there is room for them
 	var keys row
-	if framed && permission && !v.Ask.Message && room >= len(pinned)+5 {
+	if framed && room >= len(warned)+min(len(rows), 3)+len(input)+4 {
 		keys = keyRow(askKeys(v), max(v.Width-talkMargin, 1), noColor)
 		room--
 	}
-	// too many options to be kept in view are gone through with the text, and
-	// only the one chosen stays in view
-	if len(pinned) > max(room-3, 0) {
-		if reasoning { // the row of the cursor stays
-			body = append(body, pinned[:reasonAt]...)
-			pinned, reasonAt = pinned[reasonAt:reasonAt+1], 0
-		} else {
-			body, pinned = append(body, pinned...), nil
-		}
-		if chosen >= 0 {
-			pinned = wrap(options[chosen], wide, noColor)[:1]
-		}
-	}
-	typed, cursor := v.Text, v.Cursor
-	if writing(v) {
-		typed, cursor = v.Ask.Text, v.Ask.Cursor
-	}
 	// what gives way, in this order: how to answer, and what is written
 	var foot []row
-	if permission && !framed && !v.Ask.Message {
+	switch {
+	case how != nil:
+		foot = wrapAll([]line{*how}, wide, noColor)
+	case !framed:
 		foot = []row{keyRow(askKeys(v), wide, noColor)}
 	}
-	if how != nil {
-		foot = wrapAll([]line{*how}, wide, noColor)
-	}
-	if 1+min(len(body), 3)+len(pinned)+len(foot)+1 > room {
+	if 1+min(len(body), 3)+len(warned)+min(len(rows), 3)+len(foot)+max(len(input), 1) > room {
 		foot = nil
 	}
-	input, at, col := boxRows(typed, cursor, textWidth(v.Width, framed), noColor || !framed)
 	need := min(len(body), 2)
-	input, at = capped(v, input, at, max(room-len(above)-1-len(pinned)-len(foot)-need, min(room-len(pinned)-2, 2), 1), wide+pad, noColor)
-	// the cursor is on the reason: what was written of a message waits out of sight
-	if reasoning || typed == "" && !writing(v) && room < len(pinned)+3 {
-		input, at, col = nil, 0, 0
+	if writes {
+		input, at = capped(v, input, at, max(room-len(above)-1-len(warned)-len(rows)-len(foot)-need, min(room-len(rows)-2, 2), 1), wide+pad, noColor)
 	}
+
+	// a warning that leaves no room is gone through with the text
+	if len(warned) > max(room-3, 0) {
+		body, warned = append(body, warned...), nil
+	}
+	// too many options to be all in view are seen through a window that follows
+	// the chosen one; one that does not fit in it is also gone through with the
+	// text
+	most := max(room-3-len(warned)-len(input), 1)
+	if tallest > most {
+		body = append(body, rows...)
+	}
+	pinned := append(slices.Clip(warned), following(rows, from, to, most)...)
 
 	free := room - len(above) - 1 - len(pinned) - len(foot) - len(input)
 	if short := min(len(body), 3) - free; short > 0 {
@@ -405,14 +398,10 @@ func questionBox(v View, it chat.Item, above []row, room int, noColor bool) (kep
 		body = cut
 	}
 	var rest []row
-	before := len(top) + len(body) + len(gap)
 	for _, r := range slices.Concat(top, body, gap, pinned, foot) {
 		rest = append(rest, indented(r, pad))
 	}
 	cursorRow = 1 + len(rest) + at
-	if reasoning {
-		cursorRow, col = 1+before+reasonAt, pad+reasonCol
-	}
 	rest = append(append(rest, input...), under...)
 	out = []row{head}
 	for _, r := range rest {
@@ -425,6 +414,9 @@ func questionBox(v View, it chat.Item, above []row, room int, noColor bool) (kep
 		out = out[:max(room, 1)]
 	}
 	cursorRow = min(cursorRow, len(out)-1)
+	if !writes {
+		cursorRow = noCursor
+	}
 	if framed {
 		out = append(out, frameBottom(v.Width, st))
 		col++

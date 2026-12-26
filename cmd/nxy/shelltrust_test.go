@@ -7,13 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -77,22 +78,38 @@ func (w *shellWorld) told(want ...string) {
 	}
 }
 
-// TestShellTrustLook: how the question of the trust looks.
+// TestShellTrustLook: what the question of the trust says, and how it takes
+// each size of a window.
 func TestShellTrustLook(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	dir := filepath.Join(home, "proyectos", "tienda-nueva")
-	sized := func(lang string, level canvas.Level, cols, rows int, dir string, brings ...string) string {
-		var out bytes.Buffer
-		if got := askTrust(strings.NewReader(" S \n"), &out, words.New(lang), dir, brings, level, cols, rows); got != "s" {
-			t.Errorf("answered %q", got)
+
+	rows := func(lang string, level canvas.Level, cols, height int, dir string, brings ...string) []string {
+		c := trustChoosing(nil, words.New(lang), dir, brings, level)
+		if c.Marked != trustLater {
+			t.Errorf("it comes with %d marked", c.Marked)
 		}
-		return out.String()
+		q := &render.Question{Words: c.Words, NoColor: c.NoColor, Text: c.Text, Options: c.Options, Chosen: c.Marked, EscKeys: c.EscKeys}
+		var out []string
+		for _, r := range q.Rows(cols, height) {
+			row := ""
+			for _, cell := range r {
+				row += cell.Text
+				if level == canvas.NoColor && (cell.Style.Fg != 0 || cell.Style.Bg != 0) {
+					t.Errorf("color without colors: %q", cell.Text)
+				}
+			}
+			out = append(out, strings.TrimRight(row, " "))
+		}
+		if len(out) > height {
+			t.Errorf("%d rows on %d:\n%s", len(out), height, strings.Join(out, "\n"))
+		}
+		return out
 	}
-	// with a size that cannot be known it is the narrow form
-	asked := func(lang string, level canvas.Level, dir string, brings ...string) string {
-		return sized(lang, level, 0, 0, dir, brings...)
+	screen := func(lang string, level canvas.Level, cols, height int, dir string, brings ...string) string {
+		return strings.Join(rows(lang, level, cols, height, dir, brings...), "\n")
 	}
 	has := func(got string, wants ...string) {
 		t.Helper()
@@ -111,138 +128,127 @@ func TestShellTrustLook(t *testing.T) {
 		}
 	}
 
-	// the name over the question, a blank row above and three spaces on the left
-	name := `
+	// the name over the question, the options and their keys
+	want := `
    █▄  █ ▀▄ ▄▀ █   █
-   █ ▀▄█  ▄▀▄   ▀█▀ 
+   █ ▀▄█  ▄▀▄   ▀█▀
    ▀   ▀ ▀   ▀   ▀   ▀▀
-`
-	question := `
+
    ¿Confiás en esta carpeta?
    ~/proyectos/tienda-nueva
 
    Trae cosas que pueden correr código en tu PC:
    · .pi/extensions
 
-   s       Sí, cargarlas
-   n       No, abrir la charla sin eso
-   Enter   no, sólo por esta vez
+   AGENTS.md y CLAUDE.md se leen igual, elijas lo que elijas.
+   El sí y el no quedan guardados. Para cambiarlos: nxy shell --trust
 
-   AGENTS.md y CLAUDE.md se leen igual en los dos casos.
-   Tu respuesta queda guardada. Para cambiarla: nxy shell --trust
+     Sí, cargarlas
+     No, abrir la charla sin eso
+   › Ahora no, preguntame la próxima vez
 
-   › `
-	narrow := name + question
-	if got := asked("es", canvas.NoColor, dir, ".pi/extensions"); got != narrow {
-		t.Errorf("without colors:\n%q\nwant\n%q", got, narrow)
-	}
-	colored := asked("es", canvas.TrueColor, dir, ".pi/extensions")
-	has(colored, "\x1b[1;38;2;253;191;1m¿Confiás en esta carpeta?\x1b[0m", "\x1b[1;38;2;253;191;1m ▀▀\x1b[0m")
-	if got := terminalOrders.ReplaceAllString(colored, ""); got != narrow {
-		t.Errorf("colors change what is said:\n%q", got)
+   ↑↓ elegir    Enter confirmar    Esc ahora no`
+	if got := screen("es", canvas.NoColor, 100, 40, dir, ".pi/extensions"); got != want {
+		t.Errorf("without colors:\n%q\nwant\n%q", got, want)
 	}
 
-	// beside the dog is the same text, in one column, down to where it is answered
-	const column = 3 + 48 + 3
-	beside := func(wide, alone string) {
-		t.Helper()
-		got := strings.Split(terminalOrders.ReplaceAllString(wide, ""), "\n")
-		want := strings.Split(alone, "\n")
-		if len(got) != len(want) {
-			t.Fatalf("%d rows beside the dog, %d alone:\n%s", len(got), len(want), wide)
-		}
-		dog := ""
-		for i := 1; i < len(got); i++ {
-			r := []rune(got[i])
-			if len(r) < column {
-				t.Fatalf("row %d is not beside the dog: %q", i, got[i])
+	// the dog whole or not at all
+	dog := func(got []string) (seen, of int) {
+		logo := "█▄  █ ▀▄ ▄▀ █   █\n█ ▀▄█  ▄▀▄   ▀█▀\n▀   ▀ ▀   ▀   ▀   ▀▀"
+		for _, r := range render.SmallDog() {
+			row := ""
+			for _, cell := range r {
+				row += cell.Text
 			}
-			dog += strings.TrimSpace(string(r[:column]))
-			if text := strings.TrimPrefix(want[i], "   "); string(r[column:]) != text {
-				t.Errorf("row %d: %q, want %q", i, string(r[column:]), text)
+			if row = strings.TrimSpace(row); len([]rune(row)) < 6 || strings.Contains(logo, row) {
+				continue
+			}
+			of++
+			if strings.Contains(strings.Join(got, "\n"), row) {
+				seen++
 			}
 		}
-		if dog == "" {
-			t.Errorf("there is no dog:\n%s", wide)
+		return seen, of
+	}
+	beside := false
+	for _, cols := range []int{20, 40, 60, 90, 100, 110, 140, 200} {
+		for _, height := range []int{6, 10, 14, 20, 24, 30, 45, 60} {
+			got := rows("es", canvas.TrueColor, cols, height, dir, ".pi/extensions")
+			seen, of := dog(got)
+			if seen != 0 && seen != of {
+				t.Errorf("%dx%d: %d of %d rows of the dog:\n%s", cols, height, seen, of, strings.Join(got, "\n"))
+			}
+			beside = beside || seen > 0
+			for _, r := range got {
+				if canvas.Width(r) > cols {
+					t.Errorf("%dx%d: a row does not fit: %q", cols, height, r)
+				}
+			}
+			// the options stay in sight
+			if height >= 10 && cols >= 60 {
+				has(strings.Join(got, "\n"), "Sí, cargarlas", "No, abrir la charla sin eso", "› Ahora no", "Esc")
+			}
 		}
 	}
-	widest := 0
-	for _, row := range strings.Split(narrow, "\n") {
-		widest = max(widest, len([]rune(row))-3)
+	if !beside {
+		t.Error("there is never a dog")
 	}
-	// the rows it takes, with the blank one above
-	tall := strings.Count(narrow, "\n") + 1
-	beside(sized("es", canvas.TrueColor, column+widest+1, tall, dir, ".pi/extensions"), narrow)
-	beside(sized("es", canvas.Color256, 200, 60, dir, ".pi/extensions"), narrow)
-	beside(sized("en", canvas.TrueColor, 120, 40, dir, ".pi/extensions"), asked("en", canvas.NoColor, dir, ".pi/extensions"))
-
-	// narrow: no dog
-	same := func(got, want string) {
-		t.Helper()
-		if got = terminalOrders.ReplaceAllString(got, ""); got != want {
-			t.Errorf("got\n%q\nwant\n%q", got, want)
-		}
-	}
-	same(sized("es", canvas.TrueColor, column+widest, 40, dir, ".pi/extensions"), narrow)
-	// too narrow for the name
-	same(sized("es", canvas.TrueColor, 20, 200, dir, ".pi/extensions"), question)
-	// low: neither the dog nor the name, the question whole
-	same(sized("es", canvas.TrueColor, 120, tall-1, dir, ".pi/extensions"), question)
-	// rows that the terminal wraps count
-	same(sized("es", canvas.TrueColor, 50, tall, dir, ".pi/extensions"), question)
-	// without colors there is no dog, however big the window is
-	if got := sized("es", canvas.NoColor, 200, 60, dir, ".pi/extensions"); got != narrow {
-		t.Errorf("without colors and wide:\n%q", got)
+	if seen, _ := dog(rows("es", canvas.NoColor, 200, 60, dir)); seen != 0 {
+		t.Error("a dog without colors")
 	}
 
-	// more than the dog is tall goes on in the same column
-	many := []string{".pi/settings.json", ".pi/mcp.json", ".pi/extensions", ".pi/skills", ".agents/skills", ".pi/prompts", ".pi/themes", ".pi/SYSTEM.md", ".pi/APPEND_SYSTEM.md"}
-	beside(sized("es", canvas.TrueColor, 120, 60, dir, many...), asked("es", canvas.NoColor, dir, many...))
+	// narrow: the words go on in the next row
+	narrow := strings.Join(strings.Fields(screen("es", canvas.NoColor, 30, 60, dir, ".pi/extensions")), " ")
+	has(narrow, "AGENTS.md y CLAUDE.md se leen igual, elijas lo que elijas.", "Para cambiarlos: nxy shell --trust", "preguntame la próxima vez")
 
-	both := asked("es", canvas.NoColor, dir, ".pi/settings.json", ".pi/themes", ".agents/skills")
+	// low: the text is gone through, with the options in sight
+	low := screen("es", canvas.NoColor, 100, 12, dir, ".pi/extensions")
+	has(low, "¿Confiás en esta carpeta?", "sin mostrar", "› Ahora no", "PgUp/PgDn")
+
+	asked := func(lang string, brings ...string) string {
+		return screen(lang, canvas.NoColor, 100, 60, dir, brings...)
+	}
+	both := asked("es", ".pi/settings.json", ".pi/themes", ".agents/skills")
 	has(both, "en tu PC:\n   · .pi/settings.json\n   · .agents/skills\n", "Además trae, sin código que correr:\n   · .pi/themes\n", "Sí, cargarlas")
 
-	themes := asked("es", canvas.NoColor, dir, ".pi/themes")
+	themes := asked("es", ".pi/themes")
 	has(themes, "No trae nada que pueda correr código.", "· .pi/themes", "Sí, cargarlas")
 	lacks(themes, "en tu PC")
 
-	nothing := asked("es", canvas.NoColor, dir)
+	nothing := asked("es")
 	has(nothing, "No trae nada que pueda correr código.", "Sí, cargar lo que sume después", "No, abrir la charla sin lo que sume después")
-	lacks(nothing, "en tu PC", "Además", "·")
-	beside(sized("es", canvas.TrueColor, 120, 40, dir), nothing)
+	lacks(nothing, "en tu PC", "Además", "   · ")
 
-	english := asked("en", canvas.NoColor, dir, ".pi/extensions")
-	has(english, "Do you trust this folder?", "can run code on your PC:", "\n   y       Yes, load them\n", "\n   n       No, ", "\n   Enter   no, ", "AGENTS.md", "CLAUDE.md", "nxy shell --trust")
+	english := asked("en", ".pi/extensions")
+	has(english, "Do you trust this folder?", "can run code on your PC:", "Yes, load them", "No, open the chat without that", "› Not now, ask me next time", "Esc not now", "AGENTS.md", "CLAUDE.md", "nxy shell --trust")
 
-	// names that would give the terminal an order, and a folder out of the home
+	// names that would give the terminal an order
 	outside := t.TempDir()
-	dirty := asked("es", canvas.NoColor, outside+"\x1b[2J", "/arriba\x1b]0;x\a\n/.agents/skills")
-	has(dirty, "\n   "+outside+"\n", "· /arriba /.agents/skills\n")
-	lacks(dirty, "\x1b", "\a", " ~") // a temporary folder may have one inside: RUNNER~1
-
-	// a folder that does not fit in the column takes the narrow form, and is said
-	// whole for the terminal to wrap
-	long := filepath.Join(home, strings.Repeat("larga", 60))
-	wrapped := sized("es", canvas.TrueColor, 120, 60, long)
-	has(wrapped, "~/"+strings.Repeat("larga", 60))
-	same(wrapped, asked("es", canvas.NoColor, long))
+	dirty := screen("es", canvas.NoColor, 200, 60, outside+"\x1b[2J", "/arriba\x1b]0;x\a\n/.agents/skills")
+	has(dirty, "· /arriba /.agents/skills\n")
+	lacks(dirty, "\x1b", "\a")
 	lacks(trustNotice(words.New("es"), folderTrust{skipped: []string{"/a\x1b[31m/b"}}), "\x1b")
 }
-
-var terminalOrders = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func TestShellTrust(t *testing.T) {
 	const (
 		asked   = "¿Confiás en esta carpeta?"
-		keys    = "›"
+		keys    = "Esc ahora no"
 		skipped = "no se cargó"
+		// how to get to each option from the one it comes with
+		yes, no, later = "\x1b[A\x1b[A", "\x1b[A", ""
 	)
-	// ask opens, answers and waits for the chat.
+	// seen waits for the question and for its keys to be taken.
+	seen := func(w *shellWorld, texts ...string) {
+		w.t.Helper()
+		w.showing(texts...)
+		time.Sleep(700 * time.Millisecond)
+	}
+	// ask opens, chooses and waits for the chat.
 	ask := func(w *shellWorld, answer string, args ...string) {
 		w.t.Helper()
 		w.start(args...)
-		w.expect(asked)
-		w.expect(keys)
+		seen(w, asked, keys)
 		w.send(answer + "\r")
 		w.expect("Uno")
 	}
@@ -270,7 +276,7 @@ func TestShellTrust(t *testing.T) {
 
 	t.Run("a yes loads it and is not asked again", func(t *testing.T) {
 		w := newNewWorld(t)
-		ask(w, "s")
+		ask(w, yes)
 		for _, want := range []string{".pi/extensions", "AGENTS.md", "CLAUDE.md"} {
 			if !strings.Contains(w.s.Output(), want) {
 				t.Errorf("the question lacks %q:\n%s", want, w.s.Output())
@@ -286,7 +292,7 @@ func TestShellTrust(t *testing.T) {
 
 	t.Run("a no opens, says what was not loaded and is not asked again", func(t *testing.T) {
 		w := newNewWorld(t)
-		ask(w, "n")
+		ask(w, no)
 		w.told("--no-approve")
 		saidSkipped(w, true)
 		w.quit()
@@ -296,25 +302,71 @@ func TestShellTrust(t *testing.T) {
 		w.quit()
 	})
 
-	t.Run("Enter alone is a no for this time", func(t *testing.T) {
+	t.Run("Enter alone is not now", func(t *testing.T) {
 		w := newNewWorld(t)
-		ask(w, "")
+		ask(w, later)
 		w.told("--no-approve")
 		saidSkipped(w, true)
 		if kept(w) {
 			t.Error("it was saved")
 		}
 		w.quit()
-		ask(w, "s")
+		ask(w, yes)
 		w.told("--approve")
+		w.quit()
+	})
+
+	t.Run("Esc is not now, and typing does nothing", func(t *testing.T) {
+		w := newNewWorld(t)
+		w.start()
+		seen(w, asked, keys)
+		w.send("s")
+		time.Sleep(200 * time.Millisecond)
+		w.send("\x1b")
+		w.expect("Uno")
+		w.told("--no-approve")
+		saidSkipped(w, true)
+		if kept(w) {
+			t.Error("it was saved")
+		}
+		w.quit()
+	})
+
+	t.Run("Ctrl+C leaves without opening", func(t *testing.T) {
+		w := newNewWorld(t)
+		w.start()
+		seen(w, asked, keys)
+		w.send("\x03")
+		if code, err := w.s.Wait(shellWait); err != nil || code != 0 {
+			t.Fatalf("exit %d, %v\n%s", code, err, w.s.Output())
+		}
+		if kept(w) {
+			t.Error("it was saved")
+		}
+		if strings.Contains(w.s.Output(), "Uno") {
+			t.Errorf("the chat opened:\n%s", w.s.Output())
+		}
+	})
+
+	t.Run("it is drawn again with the window", func(t *testing.T) {
+		w := newNewWorld(t)
+		w.start()
+		w.resize(150, 45)
+		seen(w, asked, keys)
+		w.resize(60, 14)
+		w.showing("sin mostrar", "Sí, cargarlas", "› Ahora no")
+		w.resize(150, 45)
+		w.showing(asked, ".pi/extensions", "nxy shell --trust", "› Ahora no")
+		w.send("\x1b")
+		w.expect("Uno")
 		w.quit()
 	})
 
 	t.Run("--trust asks again", func(t *testing.T) {
 		w := newNewWorld(t)
-		ask(w, "n")
+		ask(w, no)
 		w.quit()
-		ask(w, "s", "--trust")
+		ask(w, yes, "--trust")
 		w.told("--approve")
 		w.quit()
 		quietly(w)
@@ -325,7 +377,7 @@ func TestShellTrust(t *testing.T) {
 	t.Run("a folder that brings nothing is asked about too", func(t *testing.T) {
 		w := newShellWorld(t)
 		w.undecided()
-		ask(w, "n")
+		ask(w, no)
 		if !strings.Contains(w.s.Output(), "nada que pueda correr código") {
 			t.Errorf("the question:\n%s", w.s.Output())
 		}
@@ -336,9 +388,8 @@ func TestShellTrust(t *testing.T) {
 	t.Run("in English", func(t *testing.T) {
 		w := newNewWorld(t)
 		w.start("--lang", "en")
-		w.expect("Do you trust this folder?")
-		w.expect("›")
-		w.send("n\r")
+		seen(w, "Do you trust this folder?", "Esc not now")
+		w.send(no + "\r")
 		w.expect("Uno")
 		w.showing("not loaded", ".pi/extensions")
 		w.quitSaying("again to exit")
@@ -388,7 +439,7 @@ func TestShellTrust(t *testing.T) {
 	t.Run("--trust over what Pi decided holds until Pi changes", func(t *testing.T) {
 		w := newNewWorld(t)
 		inPi(t, false)
-		ask(w, "s", "--trust")
+		ask(w, yes, "--trust")
 		w.told("--approve")
 		w.quit()
 		quietly(w)

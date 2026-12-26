@@ -23,6 +23,8 @@ var (
 	throttled = regexp.MustCompile(`(?i)rate.?limit|too many requests|^throttling|^service unavailable`)
 	limited   = regexp.MustCompile(`(?i)rate.?limit|too many requests|^throttling|usage.?limit|limit reached|quota|` +
 		`resource_exhausted|billing|credit balance|available balance|out of budget|allowance|rate increased too quickly`)
+	// what asks for credits, or for what is paid apart from the plan
+	noCredits = regexp.MustCompile(`(?i)usage credits|extra usage|insufficient.?credits|(requires?|needs?|purchase|add|buy)( more)? credits`)
 	loggedOut = regexp.MustCompile(`(?i)authentication|unauthorized|unauthenticated|permission_error|permission_denied|` +
 		`(invalid|incorrect|no|missing) (x-)?api.?key|api.?key (not valid|not found|is invalid|expired)|` +
 		`token (has )?expired|not logged in|/login`)
@@ -42,6 +44,8 @@ func trouble(message string) chat.Trouble {
 	switch {
 	case !throttled.MatchString(message) && (code == 413 || tooLong.MatchString(message)):
 		return chat.TroubleTooLong
+	case code == 402 || noCredits.MatchString(message):
+		return chat.TroubleCredits
 	case code == 429 || limited.MatchString(message):
 		return chat.TroubleLimit
 	case code == 401 || code == 403 || loggedOut.MatchString(message):

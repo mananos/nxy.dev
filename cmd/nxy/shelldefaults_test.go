@@ -134,6 +134,29 @@ func TestShellDefaults(t *testing.T) {
 		})
 	}
 
+	t.Run("the first Enter in /model saves for the next one, the second does not", func(t *testing.T) {
+		w := newShellWorld(t)
+		path := filepath.Join(w.home, "config.json")
+		mustWrite(t, path, `{"shell":{"lang":"es"}}`)
+		w.open()
+		w.send("/model\r")
+		w.showing("› Uno")
+		w.send("dos")
+		w.showing("› Dos")
+		w.send("\r")
+		w.expect("y en las nuevas")
+		w.send("/model\r")
+		w.showing("› Dos")
+		w.send("uno")
+		w.showing("› Uno")
+		w.send("\r")
+		w.expect("sólo en esta charla")
+		w.quit()
+		if model, _ := shellDefaults(path); model != "otro/dos" {
+			t.Errorf("saved %q", model)
+		}
+	})
+
 	t.Run("Ctrl+S in /model saves for the next one", func(t *testing.T) {
 		w := newShellWorld(t)
 		path := filepath.Join(w.home, "config.json")

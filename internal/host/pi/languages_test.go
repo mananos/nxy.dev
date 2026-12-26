@@ -178,15 +178,6 @@ func TestPiLanguages(t *testing.T) {
 		{name: "missing programs", es: []string{"Falta ripgrep", "buscar archivos por nombre (find)", "terminal nueva"},
 			en:  []string{"ripgrep is missing", "finding files by name (find)", "new terminal"},
 			run: sent(Options{Env: []string{fakeModeVar + "=sin programas"}}, "hola", chat.TurnEnded)},
-		{name: "bridge", es: []string{"sólo para uso propio"}, en: []string{"only for your own use"},
-			run: func(t *testing.T, w *words.Words) (error, []string) {
-				c := open(t, Options{Words: w, Env: []string{fakeModeVar + "=puente"}})
-				if err := c.s.SetModel("claude-bridge", "opus"); err != nil {
-					t.Fatal(err)
-				}
-				c.until(ofType(chat.Notice))
-				return nil, c.told()
-			}},
 		{name: "cut answer, compaction and dropped line", es: []string{"La respuesta quedó cortada", "No se pudo resumir: sin cupo", "más de 16 MB"},
 			en: []string{"The answer was cut off", "Could not sum up: sin cupo", "over 16 MB"},
 			run: func(t *testing.T, w *words.Words) (error, []string) {
@@ -412,47 +403,4 @@ console.log(JSON.stringify(out));
 			}
 		}
 	})
-}
-
-// TestBridgeNoticeOnce: the notice of the bridge is told once in each
-// conversation, whatever the language it was saved in.
-func TestBridgeNoticeOnce(t *testing.T) {
-	// the Spanish one as it was saved before there were languages
-	notices := map[string]string{
-		"es": "Con una suscripción de Claude, este puente es sólo para uso propio; para otras personas hace falta una API key.",
-		"en": "With a Claude subscription, this bridge is only for your own use; other people need an API key.",
-	}
-	// told are the notices of the bridge after going to it, away and back
-	told := func(t *testing.T, lang string, had ...string) []string {
-		c := open(t, Options{Words: words.New(lang), Env: []string{fakeModeVar + "=puente"}, Notices: had})
-		for _, provider := range []string{"claude-bridge", "anthropic", "claude-bridge"} {
-			if err := c.s.SetModel(provider, "opus"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		c.send("hola")
-		c.until(ofType(chat.TurnEnded))
-		var out []string
-		for _, text := range c.told() {
-			if text == notices["es"] || text == notices["en"] {
-				out = append(out, text)
-			}
-		}
-		return out
-	}
-	for _, lang := range []string{"es", "en"} {
-		for _, saved := range []string{"es", "en"} {
-			t.Run("saved in "+saved+", resumed in "+lang, func(t *testing.T) {
-				if got := told(t, lang, "otro aviso", notices[saved]); len(got) != 0 {
-					t.Errorf("told again: %q", got)
-				}
-			})
-		}
-		t.Run("without it, in "+lang, func(t *testing.T) {
-			// one that only looks like it does not count
-			if got := told(t, lang, "otro aviso", notices["es"]+" y más"); !slices.Equal(got, []string{notices[lang]}) {
-				t.Errorf("told %q", got)
-			}
-		})
-	}
 }

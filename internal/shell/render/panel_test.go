@@ -355,7 +355,7 @@ func TestLeash(t *testing.T) {
 	v := View{Words: es, Chat: talked(36000), Title: "t", Width: width, Height: height,
 		Menu: &Menu{Kind: MenuModel, Title: "Elegí", Entries: []MenuEntry{{Text: "uno"}}}}
 	s, _ := drawn(t, v)
-	mustContain(t, s.text(), " modelo  Elegí:", "┬────╯")
+	mustContain(t, s.text(), "╭─ Elegí ", "┬────╯")
 }
 
 // TestTrial: a version of trial is on the screen at every size, with or without

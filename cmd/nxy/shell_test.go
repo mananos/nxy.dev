@@ -203,33 +203,30 @@ func TestShellAsk(t *testing.T) {
 			w.send(more)
 		}
 	}
-	turn("uno", "3", "peligroso\r")
+	turn("uno", "\x1b[B\x1b[B\x1b[B\r", "peligroso\r")
 	w.expect("no lo permitiste")
 	w.expect("fin1:no:" + denied + "peligroso")
-	turn("uno", "1\r")
+	turn("uno", "\r")
 	w.expect("fin2:si")
-	turn("uno", "2\r") // the yes of before was only for that time
+	turn("uno", "\x1b[B\r") // the yes of before was only for that time
 	w.expect("fin3:si")
 	turn("uno") // no question
 	w.expect("fin4:si")
-	turn("dos", "1\r")
+	turn("dos", "\r")
 	w.expect("fin5:si")
 
-	// a message written with the permission open waits in the queue
+	// what is written with the permission open goes nowhere
 	turn("tres")
 	w.expect("comando")
 	time.Sleep(time.Second)
-	w.send("quiero 1 y 2 copias\r")
-	w.expect("va ahora: quiero 1 y 2 copias")
-	w.send("1 momento\r")
-	w.expect("va ahora: 1 momento")
-	if strings.Contains(w.s.Output(), "fin6") {
-		t.Fatalf("a message answered the permission:\n%s", w.s.Output())
+	w.send("quiero 1 y 2 copias")
+	w.send("\x11")
+	time.Sleep(time.Second)
+	if strings.Contains(w.s.Output(), "fin6") || strings.Contains(w.s.Output(), "copias") {
+		t.Fatalf("the permission took what was typed:\n%s", w.s.Output())
 	}
-	w.send("1\r")
+	w.send("\r")
 	w.expect("fin6:si")
-	w.expect("eco:quiero 1 y 2 copias")
-	w.expect("eco:1 momento")
 	w.quit()
 }
 
@@ -378,9 +375,13 @@ func TestShellPlain(t *testing.T) {
 	t.Run("the provider fails", func(t *testing.T) {
 		w := newShellWorld(t)
 		code, out, errs := w.plain("limite\n")
-		check(t, code, out, errs, 1, "", "429")
-		if n := strings.Count(errs, "429"); n != 1 {
+		const told = "límite de uso o de saldo"
+		check(t, code, out, errs, 1, "", told, "--model")
+		if n := strings.Count(errs, told); n != 1 {
 			t.Errorf("%d times in %q", n, errs)
+		}
+		if strings.Contains(errs, "429") {
+			t.Errorf("the text of the provider in %q", errs)
 		}
 	})
 

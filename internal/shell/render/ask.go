@@ -16,33 +16,69 @@ import (
 // AskView is how far the person got with the answer to an open question.
 type AskView struct {
 	ID       string // of the question
-	Selected int    // option chosen and not sent yet, from 1; 0 for none
-	Message  bool   // a message is being written, which does not answer
+	Selected int    // option marked, from 1; 0 for none
+	Writing  bool   // the option marked is answered writing, and it is being done
 	Number   int    // place of the question among the open ones, from 1
 	Total    int    // open questions
 	Text     string // what is being written as the answer or the reason
 	Cursor   int    // byte of Text the cursor is before
 }
 
+// Role is what choosing an option of a question does.
+type Role int
+
+const (
+	RoleValue  Role = iota // of a list: it is answered with its text
+	RoleYes                // only this time
+	RoleAlways             // for the whole chat
+	RoleNo
+	RoleWhy // a no, writing first what is preferred
+	RoleOwn // writing an answer that is not in the list
+)
+
+// Choice is one option of a question.
+type Choice struct {
+	Text string
+	Role Role
+}
+
 // Choices are what a question can be answered with by choosing: none for one
 // that is answered writing.
-func Choices(w *words.Words, q chat.Ask) []string {
+func Choices(w *words.Words, q chat.Ask) []Choice {
 	switch q.Kind {
 	case chat.AskSelect:
-		return q.Options
+		var out []Choice
+		for _, o := range q.Options {
+			out = append(out, Choice{o, RoleValue})
+		}
+		return append(out, Choice{w.Say("shell.ask.own"), RoleOwn})
 	case chat.AskConfirm:
-		return []string{w.Say("shell.ask.yes"), w.Say("shell.ask.no")}
+		return []Choice{{w.Say("shell.ask.agree"), RoleYes}, {w.Say("shell.ask.deny"), RoleNo}}
 	case chat.AskPermission:
-		no := w.Say("shell.ask.deny")
+		var out []Choice
+		once := Choice{w.Say("shell.ask.this_time"), RoleYes}
 		switch {
 		case q.Covers != chat.CoversOnce:
-			return []string{w.Say("shell.ask.this_time"), forTheChat(w, q), no}
+			out = []Choice{once, {forTheChat(w, q), RoleAlways}}
 		case q.Secret != "":
-			return []string{w.Say("shell.ask.this_time"), no}
+			out = []Choice{once}
+		default: // the yes says why there is none for the chat
+			out = []Choice{{forTheChat(w, q), RoleYes}}
 		}
-		return []string{forTheChat(w, q), no}
+		return append(out, Choice{w.Say("shell.ask.deny"), RoleNo}, Choice{w.Say("shell.ask.deny_why"), RoleWhy})
 	}
 	return nil
+}
+
+// Marked is the option a question comes with, from 1: the no of what is
+// delicate, a yes or no and a file with keys, and else the first. 0 for a
+// question that is answered writing.
+func Marked(w *words.Words, q chat.Ask) int {
+	choices := Choices(w, q)
+	if q.Kind == chat.AskConfirm || q.Kind == chat.AskPermission && q.Secret != "" {
+		return 1 + slices.IndexFunc(choices, func(c Choice) bool { return c.Role == RoleNo })
+	}
+	return min(len(choices), 1)
 }
 
 // forTheChat is the yes for the whole chat, saying what it allows without
@@ -90,17 +126,19 @@ func askedAt(v View) int {
 	return -1
 }
 
-// writing reports whether the box holds the answer instead of the message.
+// writing reports whether something is being written as the answer.
 func writing(v View) bool {
 	q := asked(v)
-	return q != nil && (q.Kind == chat.AskInput || q.Kind == chat.AskEditor)
+	return q != nil && (q.Kind == chat.AskInput || q.Kind == chat.AskEditor || v.Ask.Writing)
 }
 
-// why reports whether the no of a permission is chosen, and so its row takes the
-// reason.
-func why(v View) bool {
-	q := asked(v)
-	return q != nil && q.Kind == chat.AskPermission && v.Ask.Selected == len(Choices(v.Words, *q))
+// roleOf is what the marked option of the view does, RoleValue if none is.
+func roleOf(v View) Role {
+	choices := Choices(v.Words, *asked(v))
+	if n := v.Ask.Selected; n > 0 && n <= len(choices) {
+		return choices[n-1].Role
+	}
+	return RoleValue
 }
 
 // counted says which of the open questions is the current one, if there are more.
@@ -111,15 +149,16 @@ func counted(v View) string {
 	return v.Words.Say("shell.ask.count", "number", v.Ask.Number, "total", v.Ask.Total)
 }
 
-// askKeys are the keys of a permission, as keyRow takes them.
+// askKeys are the keys of the open question, as keyRow takes them.
 func askKeys(v View) string {
-	digits := "1 2"
-	if len(Choices(v.Words, *asked(v))) > 2 {
-		digits = "1 2 3"
-	}
-	out := v.Words.Say("shell.ask.keys", "numbers", digits)
-	if why(v) {
+	out := optionKeys(v.Words)
+	switch q := asked(v); {
+	case q.Kind == chat.AskInput || q.Kind == chat.AskEditor:
+		out = v.Words.Say("shell.ask.keys_write")
+	case v.Ask.Writing && roleOf(v) == RoleWhy:
 		out = v.Words.Say("shell.ask.keys_why")
+	case v.Ask.Writing:
+		out = v.Words.Say("shell.ask.keys_own")
 	}
 	if v.Ask.Total > 1 {
 		out += " · " + v.Words.Say("shell.ask.keys.next")
@@ -127,105 +166,50 @@ func askKeys(v View) string {
 	return out + " · " + v.Words.Say("shell.ask.keys.stop")
 }
 
-// reasonMark is what goes before the reason, on the row of the no.
-func reasonMark(v View) []span {
-	n := v.Ask.Selected
-	return []span{{"› ", live}, {fmt.Sprintf("%d  ", n), dim}, {v.Words.Say("shell.ask.deny"), bold}, {"   ", plain}}
+// writeHint is what is said where an answer chosen to be written is still empty.
+func writeHint(v View) string {
+	switch {
+	case !v.Ask.Writing || v.Ask.Text != "":
+		return ""
+	case roleOf(v) == RoleWhy:
+		return v.Words.Say("shell.ask.why")
+	}
+	return v.Words.Say("shell.ask.own_hint")
 }
 
-// reasonRows are those of the no once chosen, with the reason being written in
-// them, or what may be written, and where the cursor is in them.
-func reasonRows(v View, width int, noColor bool) (out []row, at, col int) {
-	mark := reasonMark(v)
-	lead := 0
-	for _, s := range mark {
-		lead += Width(s.text)
-	}
-	if v.Ask.Text == "" {
-		hint := line{spans: append(mark, span{v.Words.Say("shell.ask.why"), dim}), hang: lead}
-		return wrap(hint, width, noColor), 0, min(lead, width-1)
-	}
-	head := wrap(line{spans: mark, cut: true}, width, noColor)[0]
-	// without room beside the mark, the reason goes under it
-	beside := width-lead >= 8
-	if !beside {
-		lead = 5
-	}
-	rows, at, col := boxRows(v.Ask.Text, v.Ask.Cursor, max(width-lead, 1), noColor)
-	for i, r := range rows {
-		if beside && i == 0 {
-			out = append(out, append(slices.Clip(head), r[1:]...))
-			continue
-		}
-		out = append(out, indented(r[1:], lead))
-	}
-	if !beside {
-		return append([]row{head}, out...), at + 1, col - 2 + lead
-	}
-	return out, at, col - 2 + lead
-}
-
-// askParts say how to answer the open question, under what it asks: the options
-// with what is to be known before choosing, which of them is chosen, -1 for
-// none, and how to do it, nil for nothing or for a permission, whose keys go
-// apart.
-func askParts(v View) (out []line, chosen int, how *line) {
-	chosen = -1
+// askParts say how to answer the open question, under what it asks: what is to
+// be known before choosing, the options, and for one answered writing how to.
+func askParts(v View) (warning []line, options []string, how *line) {
 	q := asked(v)
 	if q == nil {
-		return nil, chosen, nil
+		return nil, nil, nil
 	}
-	told := func(key string) ([]line, int, *line) {
+	told := func(key string) ([]line, []string, *line) {
 		l := text(v.Words.Say(key), attention)
-		return nil, -1, &l
+		return nil, nil, &l
 	}
-	switch {
-	case q.Kind == chat.AskInput:
+	switch q.Kind {
+	case chat.AskInput:
 		return told("shell.ask.input")
-	case q.Kind == chat.AskEditor:
+	case chat.AskEditor:
 		return told("shell.ask.editor")
 	}
-	choices := Choices(v.Words, *q)
-	n := v.Ask.Selected
-	switch q.Kind {
-	case chat.AskSelect: // the options are with the question, and may be many
-		if n > 0 && n <= len(choices) {
-			chosen = 0
-			out = append(out, line{spans: []span{{v.Words.Say("shell.ask.chosen", "number", n, "option", oneLine(choices[n-1])), bold}}, cut: true})
+	if q.Kind == chat.AskPermission && q.Secret != "" {
+		file := oneLine(visible(q.Secret))
+		said := v.Words.Say("shell.ask.secret.tool", "file", file)
+		if q.Title == "bash" {
+			said = v.Words.Say("shell.ask.secret.command", "file", file)
 		}
-	default:
-		if q.Secret != "" {
-			file := oneLine(visible(q.Secret))
-			warning := v.Words.Say("shell.ask.secret.tool", "file", file)
-			if q.Title == "bash" {
-				warning = v.Words.Say("shell.ask.secret.command", "file", file)
-			}
-			out = append(out, line{spans: []span{{warning, attention}}, hang: 2})
-		}
-		for i, c := range choices {
-			lead, st := span{"  ", plain}, plain
-			if i+1 == n {
-				lead, st, chosen = span{"› ", live}, bold, len(out)
-			}
-			if q.Kind != chat.AskPermission {
-				out = append(out, line{spans: []span{lead, {fmt.Sprintf("%d. %s", i+1, c), st}}, hang: 5})
-				continue
-			}
-			spans := []span{lead, {fmt.Sprintf("%d  ", i+1), dim}, {c, st}}
-			if i == len(choices)-1 {
-				spans = append(spans, span{"   " + v.Words.Say("shell.ask.why"), dim})
-			}
-			out = append(out, line{spans: spans, hang: 5})
-		}
+		warning = []line{{spans: []span{{said, attention}}, hang: 2}}
 	}
-	said := line{spans: []span{{v.Words.Say("shell.ask.how"), dim}}, cut: true}
-	switch {
-	case v.Ask.Message:
-		said = text(v.Words.Say("shell.ask.queued"), attention)
-	case q.Kind == chat.AskPermission:
-		return out, chosen, nil
+	for _, c := range Choices(v.Words, *q) {
+		said := c.Text
+		if c.Role == RoleValue { // what an extension offers is one row of text
+			said = oneLine(said)
+		}
+		options = append(options, said)
 	}
-	return out, chosen, &said
+	return warning, options, nil
 }
 
 // wanted is what a permission shows: the whole command, or the whole input of

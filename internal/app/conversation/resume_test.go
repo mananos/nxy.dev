@@ -181,25 +181,6 @@ func TestResume(t *testing.T) {
 		}
 	})
 
-	t.Run("tells the engine the notices the chat has", func(t *testing.T) {
-		first := chat.Event{Type: chat.Notice, Level: "note", Text: "uno"}
-		second := chat.Event{Type: chat.Notice, Level: "error", Text: "dos"}
-		for name, events := range map[string][]chat.Event{
-			"with messages":    {first, engine, turn, hello, ended, second},
-			"without messages": {first, engine, second},
-		} {
-			store, n := saved(t, events...), &launcher{}
-			l, err := Resume(n.config(store))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer l.Close()
-			if got := n.got[0].Notices; !reflect.DeepEqual(got, []string{"uno", "dos"}) {
-				t.Errorf("%s: notices = %q", name, got)
-			}
-		}
-	})
-
 	t.Run("without messages it starts from nothing", func(t *testing.T) {
 		store, n := saved(t, engine), &launcher{}
 		l, err := Resume(n.config(store))

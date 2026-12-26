@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -289,7 +290,7 @@ func TestShellCommands(t *testing.T) {
 		w.type_("/model\r")
 		w.expect("mediano")
 		w.type_("media")
-		w.expect("¿Con cuál seguimos?  media")
+		w.expect("Buscar  media")
 		w.expect("› mediano")
 		if frame := w.screen.text(); strings.Contains(frame[w.screen.seen:], "grande") {
 			t.Fatalf("not filtered: %q", frame[w.screen.seen:])
@@ -495,6 +496,121 @@ func TestShellCommands(t *testing.T) {
 	})
 }
 
+func TestModelKeepsFirst(t *testing.T) {
+	const down, right = "\x1b[B", "\x1b[C"
+	// open has a model saved for the new chats if saved, and what Enter keeps
+	// comes out of kept
+	open := func(t *testing.T, saved bool, result error) (*world, *catalog, chan string) {
+		t.Helper()
+		kept := make(chan string, 10)
+		var has atomic.Bool
+		has.Store(saved)
+		w, c := startCatalog(t, 30, func(config *Config, c *catalog) {
+			c.models = []chat.ModelInfo{
+				{Provider: "alfa", ID: "chico", Efforts: []string{"off", "low", "high"}},
+				{Provider: "alfa", ID: "grande", Efforts: []string{"low", "high", "max"}},
+			}
+			c.levels <- []string{"off", "low", "high"}
+			config.HasDefaults = has.Load
+			config.KeepDefaults = func(model, effort string) error {
+				kept <- model + " " + effort
+				if result == nil {
+					has.Store(true)
+				}
+				return result
+			}
+		})
+		w.happen(chat.Event{Type: chat.Model, Model: "alfa/chico"}, chat.Event{Type: chat.Effort, Effort: "low"})
+		return w, c, kept
+	}
+	listed := func(w *world) {
+		w.t.Helper()
+		w.type_("/model\r")
+		w.until("the list", func(s string) bool { return strings.Contains(s, "‹ low ›") })
+	}
+	shows := func(w *world, texts ...string) {
+		w.t.Helper()
+		w.until(strings.Join(texts, " and "), func(s string) bool {
+			return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(s, text) })
+		})
+	}
+	keeps := func(t *testing.T, kept chan string, want string) {
+		t.Helper()
+		select {
+		case got := <-kept:
+			if got != want {
+				t.Fatalf("kept %q, want %q", got, want)
+			}
+		case <-time.After(wait):
+			t.Fatal("nothing was kept")
+		}
+	}
+	keptNothing := func(t *testing.T, kept chan string) {
+		t.Helper()
+		select {
+		case got := <-kept:
+			t.Fatalf("kept %q", got)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	t.Run("enter keeps the first time only", func(t *testing.T) {
+		w, c, kept := open(t, false, nil)
+		listed(w)
+		w.type_(down + right + "\r")
+		c.chose(t, "alfa/grande", nil)
+		c.chose(t, "high", nil)
+		keeps(t, kept, "alfa/grande high")
+		shows(w, "y en las nuevas: alfa/grande · high")
+		listed(w)
+		w.type_("\r")
+		c.chose(t, "alfa/chico", nil)
+		c.chose(t, "low", nil)
+		shows(w, "sólo en esta charla: alfa/chico · low", "Ctrl+S en /model")
+		keptNothing(t, kept)
+	})
+
+	t.Run("with something saved enter says only this chat", func(t *testing.T) {
+		w, c, kept := open(t, true, nil)
+		listed(w)
+		w.type_(down + "\r")
+		c.chose(t, "alfa/grande", nil)
+		c.chose(t, "low", nil)
+		shows(w, "sólo en esta charla: alfa/grande · low", "Ctrl+S en /model")
+		keptNothing(t, kept)
+	})
+
+	t.Run("a model written whole", func(t *testing.T) {
+		w, c, kept := open(t, false, nil)
+		w.type_("/model alfa/grande\r")
+		c.chose(t, "alfa/grande", nil)
+		c.chose(t, "low", nil)
+		keeps(t, kept, "alfa/grande low")
+		shows(w, "y en las nuevas: alfa/grande · low")
+		w.type_("/model alfa/chico\r")
+		c.chose(t, "alfa/chico", nil)
+		c.chose(t, "low", nil)
+		shows(w, "sólo en esta charla: alfa/chico · low")
+		keptNothing(t, kept)
+	})
+
+	t.Run("the first time that cannot be saved is told", func(t *testing.T) {
+		w, c, _ := open(t, false, errors.New("disco lleno"))
+		listed(w)
+		w.type_("\r")
+		c.chose(t, "alfa/chico", nil)
+		c.chose(t, "low", nil)
+		shows(w, "no se pudo guardar", "disco lleno")
+	})
+
+	t.Run("a level of /effort is not kept", func(t *testing.T) {
+		w, c, kept := open(t, false, nil)
+		w.type_("/effort high\r")
+		c.chose(t, "high", nil)
+		keptNothing(t, kept)
+	})
+}
+
 func TestShellModelAndEffort(t *testing.T) {
 	const down, left, right, ctrlS = "\x1b[B", "\x1b[D", "\x1b[C", "\x13"
 	// open leaves /model listed on alfa/chico at low, and what is kept for the new
@@ -516,7 +632,7 @@ func TestShellModelAndEffort(t *testing.T) {
 		w, c := startCatalog(t, 30, all...)
 		w.happen(chat.Event{Type: chat.Model, Model: "alfa/chico"}, chat.Event{Type: chat.Effort, Effort: "low"})
 		w.type_("/model\r")
-		w.until("the list", func(s string) bool { return strings.Contains(s, "[low]") })
+		w.until("the list", func(s string) bool { return strings.Contains(s, "‹ low ›") })
 		return w, c, kept
 	}
 	shows := func(w *world, texts ...string) {
@@ -536,17 +652,17 @@ func TestShellModelAndEffort(t *testing.T) {
 
 	t.Run("the levels and the keys are those of the model marked", func(t *testing.T) {
 		w, _, _ := open(t, nil)
-		shows(w, "› chico  en uso", "off", "[low]", "high", "Enter", "Ctrl+S", "Esc")
+		shows(w, "› chico", "✓ en uso", "‹ low ›", "Enter", "Ctrl+S", "Esc")
 		w.type_(down)
-		shows(w, "› grande", "[low]", "max")
+		shows(w, "› grande", "‹ low ›")
 		w.type_(down)
-		w.until("no level marked", func(s string) bool { return strings.Contains(s, "› mediano") && !strings.Contains(s, "[") })
+		shows(w, "› mediano", "‹ — ›")
 	})
 
 	t.Run("enter applies the model and then the level", func(t *testing.T) {
 		w, c, kept := open(t, nil)
 		w.type_(down + right)
-		shows(w, "[high]")
+		shows(w, "‹ high ›")
 		w.type_("\r")
 		c.chose(t, "alfa/grande", nil)
 		c.chose(t, "high", nil)
@@ -621,13 +737,13 @@ func TestShellModelAndEffort(t *testing.T) {
 		keptNothing(t, kept)
 	})
 
-	t.Run("a model written whole changes only the model", func(t *testing.T) {
+	t.Run("a model written whole is chosen as in the list", func(t *testing.T) {
 		w, c, kept := open(t, nil)
 		w.type_("\x1b")
 		time.Sleep(4 * input.EscWait)
 		w.type_("/model alfa/grande\r")
 		c.chose(t, "alfa/grande", nil)
-		c.choseNothing(t)
+		c.chose(t, "low", nil)
 		keptNothing(t, kept)
 	})
 

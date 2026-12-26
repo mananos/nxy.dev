@@ -77,6 +77,7 @@ func (s *Session) extensionUI(line []byte) {
 	// a field of another shape leaves the rest of the request readable
 	_ = json.Unmarshal(line, &r)
 	switch kind := chat.AskKind(r.Method); {
+	case r.Method == "notify" && s.limitNotified(r.Message):
 	case r.Method == "notify":
 		s.emit(chat.Event{Type: chat.Notice, Level: cmp.Or(r.NotifyType, "info"), Text: r.Message})
 	case r.Method == "setStatus" && r.StatusKey == searchStatus:

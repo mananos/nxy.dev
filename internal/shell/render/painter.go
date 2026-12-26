@@ -151,7 +151,10 @@ func (p *Painter) Paint(v View) string {
 	if v.home && v.Menu != nil {
 		menu = foot
 		if len(menu) > 0 && len(menu[0]) == 0 { // without the row of air over it
-			menu, cursorRow = menu[1:], cursorRow-1
+			menu = menu[1:]
+			if cursorRow != noCursor {
+				cursorRow--
+			}
 		}
 		bare := v
 		bare.Menu = nil
@@ -185,7 +188,9 @@ func (p *Painter) Paint(v View) string {
 		for i, r := range menu[cut:] {
 			rows[from+i] = r
 		}
-		cursorRow = max(from+cursorRow-cut, 0) - at
+		if cursorRow != noCursor {
+			cursorRow = max(from+cursorRow-cut, 0) - at
+		}
 	}
 	p.width, p.room, p.top, p.left = v.Width, room, edgeRows+at-room, screen.left
 	p.talk.invert(rows[at-room:at], p.width)
@@ -236,7 +241,11 @@ func (p *Painter) Paint(v View) string {
 		light(out, lightPath(out, leash, line, screen.left), v.Now)
 	}
 	p.frame.Level = p.level()
-	return p.frame.Paint(out, full, v.Height, edgeRows+at+cursorRow, screen.left+cursorCol)
+	cursor := edgeRows + at + cursorRow
+	if cursorRow == noCursor {
+		cursor = -1
+	}
+	return p.frame.Paint(out, full, v.Height, cursor, screen.left+cursorCol)
 }
 
 // Close returns the conversation as it is left in a terminal that scrolls, from

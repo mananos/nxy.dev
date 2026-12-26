@@ -1,11 +1,14 @@
 package install
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mananos/nxy.dev/v2/internal/ptytest"
 	"github.com/mananos/nxy.dev/v2/internal/update"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
@@ -69,7 +72,7 @@ func TestUpdate(t *testing.T) {
 				c.said.Say("update.current", "version", "3.0.0", "channel", "stable"),
 				c.said.Say("update.offer", "version", "3.1.0"),
 				"Charlas más rápidas.",
-				c.said.Say("update.question"),
+				c.said.Say("update.question_written"),
 				c.said.Say("update.done", "version", "3.1.0"))
 			if strings.ContainsAny(r.Stdout, "\x1b\a") || strings.Contains(r.Stdout, "[31m") || strings.Contains(r.Stdout, "3.2.0") {
 				t.Errorf("%q: stdout=%q", c.answer, r.Stdout)
@@ -84,12 +87,53 @@ func TestUpdate(t *testing.T) {
 			g := fakeGitHub(t, fake, published{V: "3.1.0-beta.1"})
 			was := tree(t, filepath.Join(user, "shell"))
 			r := run(t, user, g, "es", answer, "--channel", "beta")
-			says(t, r, 0, es.Say("update.question"), es.Say("update.declined"))
+			says(t, r, 0, es.Say("update.question_written"), es.Say("update.declined"))
 			if got := tree(t, filepath.Join(user, "shell")); got != was {
 				t.Errorf("%q changed the shell:\n%s\nwas\n%s", answer, got, was)
 			}
 			if len(g.Asked) != 1 {
 				t.Errorf("%q downloaded: %v", answer, g.Asked)
+			}
+		}
+	})
+
+	t.Run("on a terminal it is chosen", func(t *testing.T) {
+		for _, c := range []struct {
+			keys      string
+			code      int
+			installed bool
+		}{{"\r", 0, false}, {"s\r", 0, false}, {"\x1b", 0, false}, {"\x03", 1, false}, {"\x1b[A\r", 0, true}} {
+			user := shellOn(t, "", "3.0.0")
+			g := fakeGitHub(t, fake, published{V: "3.0.0"}, published{V: "3.1.0", Notes: "Charlas más rápidas."})
+			t.Setenv("NXY_HOME", user)
+			t.Setenv("NXY_UPDATE_URL", g.Server.URL)
+			s, err := ptytest.Start([]string{filepath.Join(user, "shell", "3.0.0", exeName("nxy")), "update", "--lang", "es"}, nil, 120, 30)
+			if errors.Is(err, ptytest.ErrUnsupported) {
+				t.Skip(err)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			for _, text := range []string{es.Say("update.question"), "Charlas más rápidas."} {
+				if err := s.Expect(text, time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(700 * time.Millisecond) // until it takes keys
+			if err := s.Send(c.keys); err != nil {
+				t.Fatal(err)
+			}
+			if code, err := s.Wait(time.Minute); err != nil || code != c.code {
+				t.Fatalf("%q: exit %d, %v\n%s", c.keys, code, err, s.Output())
+			}
+			if strings.Contains(s.Output(), es.Say("update.question_written")) {
+				t.Errorf("%q: it asks to type:\n%s", c.keys, s.Output())
+			}
+			if c.installed {
+				state(t, user, "", "3.1.0", "3.0.0")
+			} else {
+				state(t, user, "", "3.0.0", "")
 			}
 		}
 	})

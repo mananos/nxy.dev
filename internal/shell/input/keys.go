@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 )
 
 // Kind is what a key does.
@@ -53,6 +55,11 @@ const (
 	MousePress // of the left button, as the two that follow
 	MouseDrag
 	MouseRelease
+	// What asks for the clipboard: Ctrl+V, and a press of the other two buttons,
+	// which carry where it happened too.
+	PasteKey
+	RightPress
+	MiddlePress
 )
 
 // Key is one key press, one whole paste or one thing the mouse did.
@@ -87,6 +94,7 @@ var controls = map[byte]Kind{
 	0x03: CtrlC, 0x04: CtrlD,
 	0x11: CtrlQ, 0x12: CtrlR, 0x13: CtrlS,
 	0x0f: CtrlO, 0x14: CtrlT,
+	0x16: PasteKey,         // Ctrl+V
 	0x1a: Undo, 0x1f: Undo, // Ctrl+Z, Ctrl+_
 }
 
@@ -151,25 +159,19 @@ func (d *Decoder) readPaste(out *[]Key) bool {
 	}
 	i += from
 	d.buf = append(d.buf, d.paste[i+len(pasteEnd):]...)
-	if text := clean(string(d.paste[:i])); text != "" {
-		*out = append(*out, Key{Kind: Paste, Text: text})
+	if k, ok := Pasted(string(d.paste[:i])); ok {
+		*out = append(*out, k)
 	}
 	d.paste, d.pasting = nil, false
 	return true
 }
 
-// clean leaves only text, new lines and tabs: a paste must not be able to drive
-// the terminal when it is drawn.
-func clean(s string) string {
-	s = strings.ToValidUTF8(s, "")
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "\n")
-	return strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
+// Pasted is the key of a pasted text, from the terminal or from the clipboard.
+// Only text, new lines and tabs are left in it: a paste must not be able to drive
+// the terminal when it is drawn. It reports false if nothing is left.
+func Pasted(text string) (Key, bool) {
+	text = canvas.Clean(strings.ToValidUTF8(text, ""), "\t")
+	return Key{Kind: Paste, Text: text}, text != ""
 }
 
 // next decodes the key at the start of the buffer and returns how many bytes it
@@ -450,6 +452,10 @@ func mouse(params string, last byte) (Key, bool) {
 		kind = MouseDrag
 	case button == 0:
 		kind = MouseRelease
+	case button == 1 && last == 'M':
+		kind = MiddlePress
+	case button == 2 && last == 'M':
+		kind = RightPress
 	default:
 		return Key{}, false
 	}

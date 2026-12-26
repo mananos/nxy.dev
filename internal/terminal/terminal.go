@@ -34,6 +34,11 @@ type Terminal struct {
 	full   bool // the full screen was asked for
 	shown  bool // and is on now: not while lent or closed
 
+	measure func() (cols, rows int, err error) // the size the console informs
+	look    func() consoleWindow               // the window of the console
+	tried   [2]int                             // the size of window the screen was last taken again for
+	writing sync.Mutex                         // held by what writes on the screen
+
 	closeErr error
 }
 
@@ -88,13 +93,21 @@ func Open(in, out *os.File) (*Terminal, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Terminal{in: in, out: out, input: make(chan []byte), before: before, control: out}
-	t.window = newWindow(t)
-	t.shut = sync.OnceFunc(func() { close(t.input) })
+	t := newTerminal(in, out, before)
 	if err := t.take(); err != nil {
 		return nil, err
 	}
 	return t, nil
+}
+
+// newTerminal is the terminal of in and out, not taken yet.
+func newTerminal(in, out *os.File, before state) *Terminal {
+	t := &Terminal{in: in, out: out, input: make(chan []byte), before: before, control: out}
+	t.window = newWindow(t)
+	t.measure = func() (int, int, error) { return size(t.out) }
+	t.look = func() consoleWindow { return lookAtWindow(t.out) }
+	t.shut = sync.OnceFunc(func() { close(t.input) })
+	return t
 }
 
 // take puts the terminal in raw mode and starts reading it; on failure it leaves
@@ -198,11 +211,25 @@ func (t *Terminal) Full(on bool) error {
 // and closes on Close or when the terminal is gone.
 func (t *Terminal) Input() <-chan []byte { return t.input }
 
-// Size is the size of the visible window.
-func (t *Terminal) Size() (cols, rows int, err error) { return size(t.out) }
+// Size is the size of the visible window. On the full screen it also takes it
+// again if conhost left it smaller than its window: then it gives one row less
+// this once, so that whoever draws sees a new size now and again at the next
+// look, and draws it all.
+func (t *Terminal) Size() (cols, rows int, err error) {
+	cols, rows, err = t.measure()
+	if err != nil || !t.mend(cols, rows) {
+		return cols, rows, err
+	}
+	cols, rows, err = t.measure()
+	return cols, max(rows-1, 1), err
+}
 
 // Write writes UTF-8 text and terminal sequences.
-func (t *Terminal) Write(p []byte) (int, error) { return t.out.Write(p) }
+func (t *Terminal) Write(p []byte) (int, error) {
+	t.writing.Lock()
+	defer t.writing.Unlock()
+	return t.out.Write(p)
+}
 
 // Lend leaves the terminal as it was before Open, stops reading it and calls run,
 // which may give it to another program. Then it discards what was typed and not

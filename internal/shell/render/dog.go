@@ -17,10 +17,11 @@ const (
 // of a drawing may be and still be its ground.
 const groundNear = 12
 
-// The drawings of the brand as they are shown, each made only once. Neither is
-// to be written on.
+// The drawings of the brand as they are shown, each made only once. None is to
+// be written on.
 var (
 	homeDog  = sync.OnceValue(func() []row { return shown(brand.Home(), brand.Home(), homeGround) })
+	tinyDog  = sync.OnceValue(func() []row { return shown(brand.Small(), brand.Small(), homeGround) })
 	smallDog = sync.OnceValue(func() []row { return shown(brand.Panel(), brand.Panel(), panelGround) })
 	offDog   = sync.OnceValue(func() []row { return shown(brand.Off(brand.Panel(), panelGround), brand.Panel(), panelGround) })
 )

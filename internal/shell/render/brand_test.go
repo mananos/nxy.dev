@@ -36,6 +36,7 @@ func TestBrandGround(t *testing.T) {
 		"home":  {brand.Home(), homeDog(), homeGround},
 		"panel": {brand.Panel(), smallDog(), panelGround},
 		"off":   {brand.Panel(), offDog(), panelGround},
+		"small": {brand.Small(), tinyDog(), homeGround},
 	} {
 		// whether a quarter is painted, outside the drawing none is
 		painted := func(x, y int) bool {

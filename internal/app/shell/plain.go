@@ -204,6 +204,7 @@ var plainTodos = map[chat.Trouble]string{
 	chat.TroubleServer:  "shell.plain.todo.server",
 	chat.TroubleCut:     "shell.plain.todo.cut",
 	chat.TroubleTooLong: "shell.plain.todo.too_long",
+	chat.TroubleCredits: "shell.plain.todo.credits",
 }
 
 // failure is a text of something that went wrong, with its kind if it has one.

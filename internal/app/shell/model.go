@@ -19,7 +19,10 @@ type picker struct {
 	kind    render.MenuKind
 	title   string
 	options []option
-	filter  string
+	// search is what the row of the search says while empty; a list without it
+	// is not searched, and writing does nothing
+	search string
+	filter string
 	// selected is one of the options that pass the filter.
 	selected int
 	loading  bool
@@ -113,8 +116,8 @@ func (s *shell) apart(run func() change) {
 
 // open shows a list, or with the value of one of its options chooses it at once.
 // Messages wait for a change, so that they go with what was chosen.
-func (s *shell) open(kind render.MenuKind, title, value string, list func() ([]option, error), miss func(*picker) string) {
-	p := &picker{kind: kind, title: title}
+func (s *shell) open(kind render.MenuKind, title, search, value string, list func() ([]option, error), miss func(*picker) string) {
+	p := &picker{kind: kind, title: title, search: search}
 	if value == "" {
 		p.loading, s.menu = true, p
 		s.apart(func() change {
@@ -124,6 +127,7 @@ func (s *shell) open(kind render.MenuKind, title, value string, list func() ([]o
 		return
 	}
 	s.changing++
+	apply := s.applier()
 	s.apart(func() change {
 		options, err := list()
 		if err != nil {
@@ -133,7 +137,7 @@ func (s *shell) open(kind render.MenuKind, title, value string, list func() ([]o
 			if then := options[i].then; then != nil {
 				return change{then: then}
 			}
-			return change{err: options[i].set()}
+			return apply(options[i], false)
 		}
 		p.options = options
 		return change{missed: p, why: miss(p)}
@@ -143,7 +147,8 @@ func (s *shell) open(kind render.MenuKind, title, value string, list func() ([]o
 // models lists the models by provider, each with its levels, and last the
 // providers that have to be signed in to.
 func (s *shell) models(arg string) {
-	s.open(render.MenuModel, s.Words.Say("shell.menu.model"), arg, s.modelOptions(arg), func(p *picker) string {
+	title, search := s.Words.Say("shell.menu.model"), s.Words.Say("shell.menu.search.model")
+	s.open(render.MenuModel, title, search, arg, s.modelOptions(arg), func(p *picker) string {
 		p.filter = arg
 		return ""
 	})
@@ -315,13 +320,21 @@ func signedOut(said *words.Words, providers []chat.Provider, models []chat.Model
 	return out
 }
 
-// take makes the change of o: the model and then its level, which the model
-// would else replace with its own. With keep both are also saved for the new
-// chats, once the engine took them.
+// take makes the change of o. With keep it is also saved for the new chats.
 func (s *shell) take(o option, keep bool) {
-	level, save, said := o.effort.level(), s.KeepDefaults, s.Words
+	apply := s.applier()
 	s.changing++
-	s.apart(func() change {
+	s.apart(func() change { return apply(o, keep) })
+}
+
+// applier is what makes the change of an option, apart: the model and then its
+// level, which the model would else replace with its own. A model is also saved
+// for the new chats, once the engine took it, with keep or if none is saved; and
+// it is said where it was left.
+func (s *shell) applier() func(option, bool) change {
+	save, has, said := s.KeepDefaults, s.HasDefaults, s.Words
+	return func(o option, keep bool) change {
+		level := o.effort.level()
 		if err := o.set(); err != nil {
 			return change{err: err}
 		}
@@ -330,23 +343,26 @@ func (s *shell) take(o option, keep bool) {
 				return change{err: err}
 			}
 		}
-		if !keep {
+		if !o.model || save == nil {
 			return change{}
-		}
-		if err := save(o.value, level); err != nil {
-			return change{said: said.Say("shell.model.unkept", "why", said.Error(err))}
 		}
 		what := o.value
 		if level != "" {
 			what += " · " + level
 		}
+		if !keep && (has == nil || has()) {
+			return change{said: said.Say("shell.model.once", "what", what)}
+		}
+		if err := save(o.value, level); err != nil {
+			return change{said: said.Say("shell.model.unkept", "why", said.Error(err))}
+		}
 		return change{said: said.Say("shell.model.kept", "what", what)}
-	})
+	}
 }
 
 // efforts lists the levels of the model in use.
 func (s *shell) efforts(arg string) {
-	s.open(render.MenuModel, s.Words.Say("shell.menu.effort"), arg, s.effortOptions(),
+	s.open(render.MenuModel, s.Words.Say("shell.menu.effort"), "", arg, s.effortOptions(),
 		func(*picker) string { return s.Words.Say("shell.level_unknown", "level", arg) })
 }
 
@@ -484,13 +500,11 @@ func (s *shell) menuKey(k input.Key) bool {
 	return true
 }
 
-// A yes or no is not filtered: typing leaves it on no, its last.
+// narrow filters a list that is searched; the others stay as they are.
 func (p *picker) narrow(filter string) {
-	if p.kind == render.MenuUpdate || p.kind == render.MenuSupply {
-		p.selected = max(len(p.options)-1, 0)
-		return
+	if p.search != "" {
+		p.filter, p.selected, p.moved = filter, 0, true
 	}
-	p.filter, p.selected, p.moved = filter, 0, true
 }
 
 // menuView is what is drawn of the list, which waits while there is a question.
@@ -499,14 +513,15 @@ func (s *shell) menuView() *render.Menu {
 	if p == nil || s.ask != nil {
 		return nil
 	}
-	m := &render.Menu{Kind: p.kind, Title: p.title, Filter: p.filter, Selected: p.selected, Empty: s.Words.Say("shell.menu.no_match")}
+	m := &render.Menu{Kind: p.kind, Title: p.title, Search: p.search, Filter: p.filter, Selected: p.selected, Empty: s.Words.Say("shell.menu.no_match")}
 	switch {
 	case p.loading:
 		m.Empty = s.Words.Say("shell.menu.loading")
 	case len(p.options) == 0:
 		m.Empty = s.Words.Say("shell.menu.empty")
 	}
-	if p.kind == render.MenuUpdate || p.kind == render.MenuSupply {
+	// a yes or no, and the levels, are left as they are with Esc
+	if p.kind == render.MenuUpdate || p.kind == render.MenuSupply || p.kind == render.MenuModel && p.search == "" {
 		m.Help = s.Words.Say("shell.update.keys")
 	}
 	if slices.ContainsFunc(p.options, func(o option) bool { return o.model }) {

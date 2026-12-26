@@ -304,6 +304,7 @@ var troubles = map[chat.Trouble]string{
 	chat.TroubleServer:  "shell.trouble.server",
 	chat.TroubleCut:     "shell.trouble.cut",
 	chat.TroubleTooLong: "shell.trouble.too_long",
+	chat.TroubleCredits: "shell.trouble.credits",
 }
 
 // TroubleWords names a kind of failure.
@@ -321,6 +322,7 @@ var todos = map[chat.Trouble][2]string{
 	chat.TroubleServer:  {"shell.todo.server", "shell.todo.server.again"},
 	chat.TroubleCut:     {"shell.todo.cut", "shell.todo.cut.again"},
 	chat.TroubleTooLong: {"shell.todo.too_long", "shell.todo.too_long.again"},
+	chat.TroubleCredits: {"shell.todo.credits", "shell.todo.credits.again"},
 }
 
 // todo says what to do about a failure told with why. One of no known kind that

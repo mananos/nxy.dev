@@ -147,6 +147,141 @@ func homeView(width, height int) View {
 		Width:  width, Height: height}
 }
 
+// dogAt says which dog the start has on screen: "above" the name with how many
+// rows it takes down to it, "beside" it, or "none".
+func dogAt(t *testing.T, s *screen, height int) (where string, rows int) {
+	t.Helper()
+	const blocks = "▀▄▌▐"
+	y := rowWith(s, height, "█▄  █")
+	if y < 0 {
+		return "none", 0
+	}
+	x := columnOf(s, y, "█▄  █")
+	left := func(y int) string {
+		var out []rune
+		for _, r := range s.Row(y) {
+			if Width(string(out))+Width(string(r)) > x {
+				break
+			}
+			out = append(out, r)
+		}
+		return string(out)
+	}
+	if strings.ContainsAny(left(y)+left(y+1)+left(y+2), blocks) {
+		return "beside", 0
+	}
+	for i := range y {
+		if strings.ContainsAny(s.Row(i), blocks) {
+			return "above", y - i
+		}
+	}
+	return "none", 0
+}
+
+func TestHomeSmallDog(t *testing.T) {
+	view := func(width, height int, recent bool) View {
+		v := homeView(width, height)
+		if !recent {
+			v.Recent = nil
+		}
+		return v
+	}
+	// taller and taller: the name, the small one beside it, and one on top
+	for _, recent := range []bool{false, true} {
+		var seen []string
+		for height := compactBelow; height <= 48; height++ {
+			s := painted(t, view(150, height, recent))
+			where, rows := dogAt(t, s, height)
+			if where == "above" {
+				where = map[bool]string{false: "medium", true: "big"}[rows > 20]
+			}
+			if logoRows(s) != 3 {
+				where = "no logo"
+			}
+			if len(seen) == 0 || seen[len(seen)-1] != where {
+				seen = append(seen, where)
+			}
+		}
+		// in a very low window the recent ones leave no room for the logo
+		if got := strings.TrimPrefix(strings.Join(seen, " "), "no logo "); got != "none beside medium big" {
+			t.Errorf("recent %v: from low to tall: %s", recent, got)
+		}
+	}
+
+	// beside: nine rows with the name centered in them, all of it centered
+	s := painted(t, view(150, 19, false))
+	if where, _ := dogAt(t, s, 19); where != "beside" {
+		t.Fatalf("19 rows: the dog is %s:\n%s", where, s.text())
+	}
+	y, x := rowWith(s, 19, "█▄  █"), columnOf(s, rowWith(s, 19, "█▄  █"), "█▄  █")
+	const dogWide, gap, nameWide = 22, 4, 20
+	if want := (150-dogWide-gap-nameWide)/2 + dogWide + gap; x != want {
+		t.Errorf("the name at column %d, want %d:\n%s", x, want, s.text())
+	}
+	above, under := 0, 0
+	for i := range 9 {
+		row := []rune(s.Row(y - 3 + i))
+		dog := strings.TrimSpace(string(row[:min(len(row), x-gap)]))
+		if len(row) > x-gap && strings.TrimSpace(string(row[x-gap:min(len(row), x)])) != "" {
+			t.Errorf("row %d of the dog reaches the name:\n%s", i, s.text())
+		}
+		if dog != "" && i < 3 {
+			above++
+		}
+		if dog != "" && i > 5 {
+			under++
+		}
+	}
+	if above == 0 || under == 0 {
+		t.Errorf("the dog is not above and under the name:\n%s", s.text())
+	}
+	if y-4 >= 0 && strings.TrimSpace(s.Row(y-4)) != "" {
+		t.Errorf("more than nine rows:\n%s", s.text())
+	}
+
+	// as wide as both, or only the name; also where a medium one is too wide
+	wideFor := func(main, height int) int { // the screen with a column of main cells
+		width := main
+		for alone(width, height, 0).main < main {
+			width++
+		}
+		return width
+	}
+	for _, c := range []struct {
+		width, height int
+		want          string
+	}{{wideFor(46, 19), 19, "beside"}, {wideFor(46, 19) - 1, 19, "none"}, {wideFor(47, 40), 40, "beside"}} {
+		s := painted(t, view(c.width, c.height, false))
+		if where, _ := dogAt(t, s, c.height); where != c.want || logoRows(s) != 3 {
+			t.Errorf("%dx%d: %s, want %s:\n%s", c.width, c.height, where, c.want, s.text())
+		}
+	}
+
+	// under a list it goes whole
+	v := view(150, 19, false)
+	v.List = &List{Title: "Comandos", Entries: []ListEntry{{Name: "model", About: "el modelo"}}, Total: 9}
+	s = painted(t, v)
+	list := rowWith(s, 19, "Comandos")
+	if list < 0 || logoRows(s) != 0 {
+		t.Fatalf("under a list:\n%s", s.text())
+	}
+	for i := range list {
+		if strings.ContainsAny(s.Row(i), "▀▄▌▐") {
+			t.Errorf("part of the dog is seen under a list:\n%s", s.text())
+			break
+		}
+	}
+
+	// without colors there is none
+	s = newScreen(t, 150, 19)
+	v = view(150, 19, false)
+	v.Words = es
+	s.write((&Painter{Words: es, NoColor: true}).Paint(v))
+	if where, _ := dogAt(t, s, 19); where != "none" || logoRows(s) != 3 {
+		t.Errorf("without colors: %s:\n%s", where, s.text())
+	}
+}
+
 func TestHomeWholeBlocks(t *testing.T) {
 	list := &List{Title: "Comandos", Entries: []ListEntry{{Name: "model", About: "el modelo"}}, Total: 9}
 	plain := painted(t, homeView(120, 34))
@@ -210,5 +345,13 @@ func TestHomeUnderMenu(t *testing.T) {
 	same(long, rowWith(long, 44, "╭"))
 	if logoRows(long) != 0 || strings.Contains(long.text(), "Seguir una") || !strings.Contains(long.text(), "modelo-11") {
 		t.Errorf("long menu:\n%s", long.text())
+	}
+
+	// nothing is written in a list without a search: there is no cursor
+	for _, entries := range []int{1, 12} {
+		if s := menu(entries); !s.CursorHidden() {
+			row, col := s.Cursor()
+			t.Errorf("%d entries: a cursor at %d,%d:\n%s", entries, row, col, s.text())
+		}
 	}
 }

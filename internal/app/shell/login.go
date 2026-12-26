@@ -28,7 +28,8 @@ func (s *shell) login(arg string) {
 		s.say(s.Words.Say("shell.login.busy"))
 		return
 	}
-	s.open(render.MenuLogin, s.Words.Say("shell.menu.login"), arg, s.loginOptions(), func(p *picker) string {
+	title, search := s.Words.Say("shell.menu.login"), s.Words.Say("shell.menu.search.login")
+	s.open(render.MenuLogin, title, search, arg, s.loginOptions(), func(p *picker) string {
 		p.filter = arg
 		return ""
 	})

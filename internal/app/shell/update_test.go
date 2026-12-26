@@ -138,8 +138,8 @@ func TestUpdateCommand(t *testing.T) {
 		leave(w)
 	})
 
-	t.Run("typing says no", func(t *testing.T) {
-		for _, keys := range []string{"n", up + "n", up + "\x7f"} {
+	t.Run("typing moves nothing", func(t *testing.T) {
+		for _, keys := range []string{"s", "y\x7f"} {
 			w, u := open(t, offer)
 			w.type_("/update\r")
 			visible(w, question)
