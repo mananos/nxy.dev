@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -233,9 +232,7 @@ func TestCompleteFiles(t *testing.T) {
 	open := func(t *testing.T) *world {
 		t.Helper()
 		w, _ := startCatalog(t, 30, func(c *Config, _ *catalog) {
-			c.Files = func(context.Context) []string {
-				return []string{"README.md", "cmd/nxy/shell.go", "docs/la guia.md", "mal\x1b[2Jo"}
-			}
+			c.Files = folder{data: map[string][]byte{"README.md": nil, "cmd/nxy/shell.go": nil, "docs/la guia.md": nil, "mal\x1b[2Jo": nil}}
 		})
 		return w
 	}

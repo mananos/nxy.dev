@@ -135,6 +135,9 @@ type Session struct {
 	written  map[string]edit
 	home     string // folder of nxy
 	provider string // of the last Model event
+	// sees says of each model, by provider/id, if it takes images; one Pi did
+	// not tell of is not there.
+	sees map[string]bool
 	// limit is the one the provider told of and that is still to be said; nil if
 	// none.
 	limit  *limitNote
@@ -173,9 +176,10 @@ type incoming struct {
 }
 
 type sendRequest struct {
-	later bool // it waits for the running turn to end
-	text  string
-	reply chan error
+	later  bool // it waits for the running turn to end
+	text   string
+	images []chat.Image
+	reply  chan error
 }
 
 // pending is a command waiting for its response.
@@ -183,6 +187,8 @@ type pending struct {
 	reply chan error
 	timer *time.Timer
 	turns int // turns opened when it was sent
+	// sent is its entry in the translator of the process, if it has images.
+	sent *sentMessage
 }
 
 type command struct {
@@ -194,7 +200,15 @@ type command struct {
 	ModelID           string `json:"modelId,omitempty"`
 	Level             string `json:"level,omitempty"`
 	// CustomInstructions is what a summary is to take care of.
-	CustomInstructions string `json:"customInstructions,omitempty"`
+	CustomInstructions string    `json:"customInstructions,omitempty"`
+	Images             []piImage `json:"images,omitempty"`
+}
+
+// piImage is an image as Pi takes it in a message.
+type piImage struct {
+	Type     string `json:"type"`
+	Data     []byte `json:"data"` // in base64
+	MimeType string `json:"mimeType"`
 }
 
 // envelope is what is read of the records that are not events of the chat.
@@ -207,11 +221,10 @@ type envelope struct {
 	// the providers.
 	providers string
 	Data      struct {
-		Disposition string `json:"disposition"`
-		Model       *struct {
-			Provider string `json:"provider"`
-			ID       string `json:"id"`
-		} `json:"model"`
+		Disposition string   `json:"disposition"`
+		Model       *piModel `json:"model"`
+		// Input is of set_model, whose data is the model itself.
+		Input         []string    `json:"input"`
 		ThinkingLevel string      `json:"thinkingLevel"`
 		SessionFile   string      `json:"sessionFile"`
 		Steering      []string    `json:"steering"` // of clear_queue
@@ -282,6 +295,7 @@ func Open(o Options) (*Session, error) {
 		opts:      o,
 		out:       newOutbox[chat.Event](),
 		pending:   map[string]*pending{},
+		sees:      map[string]bool{},
 	}
 	if err := s.launch(); err != nil {
 		return nil, err
@@ -318,12 +332,16 @@ func (s *Session) Events() <-chan chat.Event { return s.events }
 
 // Send gives Pi a message: it starts a turn, or is queued in the running one.
 // It waits for Pi to be ready and returns once Pi accepted or rejected it.
-func (s *Session) Send(text string) error { return s.give(sendRequest{text: text}) }
+// Images go with it in the order of their tags; to a model known not to see them
+// nothing is written, and it is ErrNoImages.
+func (s *Session) Send(text string, images ...chat.Image) error {
+	return s.give(sendRequest{text: text, images: images})
+}
 
 // SendLater is Send for a message that waits for the running turn to end instead
 // of going into it; with no turn it starts one all the same.
-func (s *Session) SendLater(text string) error {
-	return s.give(sendRequest{text: text, later: true})
+func (s *Session) SendLater(text string, images ...chat.Image) error {
+	return s.give(sendRequest{text: text, images: images, later: true})
 }
 
 func (s *Session) give(req sendRequest) error {
@@ -501,7 +519,7 @@ func (s *Session) read(p *process) {
 func (s *Session) write(c command) string {
 	s.lastID++
 	c.ID = strconv.Itoa(s.lastID)
-	line, _ := json.Marshal(c) // only strings: it cannot fail
+	line, _ := json.Marshal(c) // only strings and bytes: it cannot fail
 	s.proc.in.push(append(line, '\n'))
 	return c.ID
 }
@@ -525,6 +543,12 @@ func (s *Session) send(req sendRequest) {
 		req.reply <- s.missing
 		return
 	}
+	if len(req.images) > 0 {
+		if sees, known := s.sees[s.opts.Model]; known && !sees {
+			req.reply <- ErrNoImages
+			return
+		}
+	}
 	behavior, held := "steer", "steer" // of a turn going on, and of a compaction
 	if req.later {
 		behavior, held = "followUp", "follow_up"
@@ -533,8 +557,15 @@ func (s *Session) send(req sendRequest) {
 	if s.compacting {
 		c = command{Type: held, Message: req.text}
 	}
+	var sent *sentMessage
+	if len(req.images) > 0 {
+		for _, i := range req.images {
+			c.Images = append(c.Images, piImage{Type: imageBlock, Data: i.Data, MimeType: i.Type})
+		}
+		sent = s.proc.tr.expect(req.text, req.images)
+	}
 	id := s.write(c)
-	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id)}
+	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id), sent: sent}
 }
 
 // deadline is the time Pi has to answer the command with that id.
@@ -629,6 +660,12 @@ func (s *Session) receive(in incoming, closing bool) {
 }
 
 func (s *Session) response(r envelope) {
+	if m := r.Data.Model; m != nil {
+		s.learn(*m)
+	}
+	for _, m := range r.Data.Models {
+		s.learn(m)
+	}
 	if s.stopping != nil && r.ID == s.stopping.clear {
 		s.cleared(r)
 		return
@@ -669,6 +706,10 @@ func (s *Session) response(r envelope) {
 	p := s.pending[r.ID]
 	if p == nil {
 		return
+	}
+	// no message of the person will come of one Pi rejected or took for itself
+	if !r.Success || r.Data.Disposition == "handled" {
+		s.proc.tr.forget(p.sent)
 	}
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error

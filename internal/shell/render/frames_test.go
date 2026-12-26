@@ -345,7 +345,7 @@ var shots = map[string]func() shot{
 	},
 	"chat-sent": func() shot {
 		v := chatView(talkOf(turnDone))
-		v.Sent, v.SentAt, v.Project = "mandado recién", ago(3*time.Second), ""
+		v.Sent, v.Project = Sending{Text: "mandado recién", At: ago(3 * time.Second)}, ""
 		return shot{view: v}
 	},
 	"chat-list": func() shot {

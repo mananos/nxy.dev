@@ -12,8 +12,9 @@ type Line struct{ Start, End int }
 
 // Lay shares s out in the rows it is seen in, width cells each, cutting between
 // words; only a word longer than a row is cut. The spaces a row ends with stay
-// on it even if they do not fit. With no width, only new lines cut.
-func Lay(s string, width int) []Line {
+// on it even if they do not fit. With no width, only new lines cut. A whole
+// stretch of s goes as one character, unless it is wider than a row.
+func Lay(s string, width int, whole ...Line) []Line {
 	var out []Line
 	start, used := 0, 0
 	word, before := 0, 0 // where the last word of the row starts, and the cells before it
@@ -27,8 +28,21 @@ func Lay(s string, width int) []Line {
 			continue
 		}
 		w := cells(g)
+		tag := false
+		for _, span := range whole {
+			if span.Start != i {
+				continue
+			}
+			all := 0
+			for _, c := range clusters(s[span.Start:span.End]) {
+				all += cells(c)
+			}
+			if width <= 0 || all <= width {
+				g, w, tag = s[span.Start:span.End], all, true
+			}
+		}
 		space := g == " " || g == "\t"
-		if !space && spaced {
+		if tag || !space && spaced {
 			word, before = i, used
 		}
 		if !space && width > 0 && used > 0 && used+w > width {
@@ -42,7 +56,7 @@ func Lay(s string, width int) []Line {
 			}
 			word, before = start, 0
 		}
-		spaced = space
+		spaced = space || tag // what follows a whole one may start a row
 		used += w
 		i += len(g)
 	}

@@ -100,7 +100,7 @@ func (q *questions) take(w *words.Words, it chat.Item, since time.Time) {
 	if box, ok := q.kept[it.ID]; ok {
 		q.current.box = box
 	} else if it.Question.Prefill != "" {
-		q.current.box.Restore([]string{it.Question.Prefill})
+		q.current.box.Restore(drafts([]string{it.Question.Prefill}))
 	}
 }
 
@@ -233,7 +233,8 @@ func (a *asking) ownKey(w *words.Words, k input.Key) pressed {
 // the person's own to a list.
 func (a *asking) write(w *words.Words, k input.Key) pressed {
 	before := a.box.Text()
-	text, ok := a.box.Handle(k)
+	sent, ok := a.box.Handle(k)
+	text := sent.Text
 	if !ok {
 		if k.Kind != input.Enter || strings.TrimSpace(before) != "" {
 			return pressed{}
@@ -288,7 +289,7 @@ func (s *shell) answerKey(k input.Key) bool {
 	case got.answer != nil:
 		s.answer(*got.answer)
 		if got.own != "" {
-			s.msgs.add(got.own, false)
+			s.msgs.add(input.Draft{Text: got.own}, false)
 			s.dispatch()
 		}
 	}

@@ -15,6 +15,7 @@ const leaveWithin = 3 * time.Second
 func (s *shell) takers() []func(input.Key) bool {
 	return []func(input.Key) bool{
 		s.clip.waits, // a read of the clipboard holds what comes after it
+		s.gather,     // the letters that come at once, which may be a dragged file
 		s.pasteKey,
 		s.mouseKey,
 		s.memoryKey,
@@ -27,10 +28,12 @@ func (s *shell) takers() []func(input.Key) bool {
 		s.answerKey, // a question takes every key: the box is not seen, and keeps its draft
 		s.menuKey,
 		s.paneKey,
+		s.openKey, // Ctrl+G
 		s.listKey,
 		s.homeKey,
 		s.retryKey,
-		s.boxKey, // takes what is left
+		s.dropKey, // a paste that is only paths of images
+		s.boxKey,  // takes what is left
 	}
 }
 
@@ -139,11 +142,14 @@ func (s *shell) boxKey(k input.Key) bool {
 	if later {
 		k = input.Key{Kind: input.Enter}
 	}
+	if s.unseen(k) {
+		return true
+	}
 	before := s.box.Text()
-	text, ok := s.box.Handle(k)
+	draft, ok := s.box.Handle(k)
 	s.wrote(k, before)
 	if ok {
-		s.submit(text, later)
+		s.submit(draft, later)
 	}
 	return true
 }
@@ -159,14 +165,23 @@ func (s *shell) erase() bool {
 	return s.box.Clear()
 }
 
-// fit tells the boxes how wide they are seen and what is seen of a big paste.
+// drafts are messages of only text, as the box takes them back.
+func drafts(texts []string) (out []input.Draft) {
+	for _, text := range texts {
+		out = append(out, input.Draft{Text: text})
+	}
+	return out
+}
+
+// fit tells the boxes how wide they are seen and what is seen of a big paste or
+// of an image.
 func (s *shell) fit() {
 	boxes := []*input.Box{&s.box}
 	if a := s.asks.current; a != nil {
 		boxes = append(boxes, &a.box)
 	}
 	for _, b := range boxes {
-		b.Width, b.Label = s.painter.BoxWidth(s.cols), s.pasted
+		b.Width, b.Label, b.ImageTag = s.painter.BoxWidth(s.cols), s.pasted, s.imageTag
 	}
 }
 
@@ -177,6 +192,9 @@ func (s *shell) pasted(lines, letters int) string {
 	}
 	return s.Words.Say("shell.box.pasted_letters", "n", letters)
 }
+
+// imageTag is the tag of the nth image of a message.
+func (s *shell) imageTag(n int) string { return s.Words.Say("shell.box.image", "n", n) }
 
 // stop asks the engine to stop, apart: it may take long.
 func (s *shell) stop() {

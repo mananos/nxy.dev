@@ -6,12 +6,19 @@
 // request to sum up the conversation gets a summary, or, asked to take care of
 // "frenado", no answer until it is aborted. It says it spent a token each four
 // letters of what it was given. It is registered also under the name of the
-// bridge.
+// bridge. The model "ojos" takes images: to a message with them it says the type
+// and the width of each one, in order; "despacio" takes it a while to answer.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const textOf = (content: any): string =>
 	typeof content === "string" ? content : content.map((part: any) => part.text ?? "").join("");
+
+// The width of a PNG or a GIF, from its header.
+function widthOf(image: any): number {
+	const data = Buffer.from(image.data, "base64");
+	return image.mimeType === "image/gif" ? data.readUInt16LE(6) : data.readUInt32BE(16);
+}
 
 // The system messages say which tools are added and removed, in order.
 function declared(messages: any[]): string {
@@ -59,7 +66,8 @@ function stream(model: any, context: any, options?: any) {
 		stopReason: "pending",
 		timestamp: Date.now(),
 	};
-	queueMicrotask(() => {
+	const wait = context.messages.filter((m: any) => m.role !== "system").at(-1);
+	setTimeout(() => {
 		const last = context.messages.filter((m: any) => m.role !== "system").at(-1);
 		events.push({ type: "start", partial: output });
 		output.usage.input = Math.ceil(JSON.stringify(context.messages).length / 4);
@@ -85,6 +93,9 @@ function stream(model: any, context: any, options?: any) {
 			if (asked === "carpeta") reply = `carpeta: ${process.env.CLAUDE_CONFIG_DIR ?? ""}.`;
 			if (asked === "herramientas") reply = `herramientas: ${declared(context.messages)}.`;
 			if (asked === "memoria") reply = ofNxy(context.messages);
+			if (asked === "despacio") reply = "listo.";
+			const images = typeof last.content === "string" ? [] : last.content.filter((part: any) => part.type === "image");
+			if (images.length) reply = `imágenes: ${images.map((i: any) => `${i.mimeType} ${widthOf(i)}`).join(", ")}.`;
 		}
 		if (last.role === "toolResult" || reply) {
 			const text = reply || "resultado: " + textOf(last.content);
@@ -109,7 +120,7 @@ function stream(model: any, context: any, options?: any) {
 		}
 		events.push({ type: "done", reason: output.stopReason, message: output });
 		events.end();
-	});
+	}, textOf(wait.content) === "despacio" ? 2000 : 0);
 	return events;
 }
 
@@ -120,6 +131,15 @@ export default function (pi: ExtensionAPI) {
 		api: "prueba-api",
 		streamSimple: stream,
 		models: [
+			{
+				id: "ojos",
+				name: "Ojos",
+				reasoning: false,
+				input: ["text", "image"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 100000,
+				maxTokens: 1000,
+			},
 			{
 				id: "prueba",
 				name: "Prueba",

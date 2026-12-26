@@ -9,10 +9,10 @@ import (
 type Engine interface {
 	// Events is what happens in it. It is closed after Close.
 	Events() <-chan chat.Event
-	// Send gives it a message.
-	Send(text string) error
+	// Send gives it a message, with the images of its tags in order.
+	Send(text string, images ...chat.Image) error
 	// SendLater gives it a message that waits for the running turn to end.
-	SendLater(text string) error
+	SendLater(text string, images ...chat.Image) error
 	// Stop ends the running turn and returns what was waiting in the queue.
 	Stop() chat.Pending
 	// Answer replies to an open question.

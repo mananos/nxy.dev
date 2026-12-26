@@ -44,7 +44,7 @@ func (exploding) Commands() ([]chat.CommandInfo, error) {
 	return []chat.CommandInfo{{Name: "revisar"}}, nil
 }
 
-func (exploding) Send(string) error { panic("se rompió el motor") }
+func (exploding) Send(string, ...chat.Image) error { panic("se rompió el motor") }
 
 func TestCommandPanic(t *testing.T) {
 	w := &world{t: t, screen: &screen{input: make(chan []byte)}, engine: newEngine()}

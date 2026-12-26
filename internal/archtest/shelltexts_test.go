@@ -18,7 +18,7 @@ import (
 
 // shellPackages take every text the person reads from internal/words.
 var shellPackages = []string{"internal/shell/render", "internal/shell/canvas", "internal/shell/brand", "internal/app/shell", "internal/app/conversation",
-	"internal/app/brief", "internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update", "internal/kit"}
+	"internal/app/brief", "internal/picture", "internal/session", "internal/store/sessions", "internal/host/pi", "internal/terminal", "internal/update", "internal/kit"}
 
 // shellFiles are the files of cmd/nxy that are the shell: the rest of the
 // command is of the plugin, whose texts are its own.
@@ -170,6 +170,17 @@ var notTexts = map[string]string{
 	"linux":                         "name of a system",
 	"-selection":                    "argument of xclip",
 	"clipboard":                     "argument of xclip",
+	"--list-types":                  "argument of wl-paste",
+	"-t":                            "argument of xclip",
+	"TARGETS":                       "what xclip is asked for to know the types",
+	"UTF8_STRING":                   "type of a text in X11",
+	"STRING":                        "type of a text in X11",
+	"TEXT":                          "type of a text in X11",
+	"text/plain":                    "type of a text",
+	"wl-clipboard":                  "name of a package",
+	"WT_SESSION":                    "variable of the environment of Windows Terminal",
+	"PNG":                           "name of a format of the clipboard of Windows",
+	"RegisterClipboardFormatW":      "function of Windows",
 	"user32.dll":                    "library of Windows",
 	"OpenClipboard":                 "function of Windows",
 	"EmptyClipboard":                "function of Windows",
@@ -197,6 +208,30 @@ var notTexts = map[string]string{
 	"RIFF":                          "mark of a WAV file",
 	"WAVEfmt ":                      "mark of a WAV file",
 	"data":                          "mark of a WAV file",
+
+	"image/png":         "type of an image",
+	"image/jpeg":        "type of an image",
+	"image/gif":         "type of an image",
+	"image/webp":        "type of an image",
+	"image/bmp":         "type of an image",
+	"\x89PNG\r\n\x1a\n": "mark of a PNG file",
+	"GIF87a":            "mark of a GIF file",
+	"GIF89a":            "mark of a GIF file",
+	"WEBP":              "mark of a WebP file",
+	"VP8 ":              "mark of a WebP file",
+	"VP8L":              "mark of a WebP file",
+	"VP8X":              "mark of a WebP file",
+	"BM":                "mark of a BMP file",
+	"Exif\x00\x00":      "mark of the EXIF of a JPEG",
+	"nxy-shell-image-":  "start of the name of a folder",
+	"image-%d%s":        "name of a file",
+	".png":              "end of the name of a file",
+	".jpg":              "end of the name of a file",
+	".gif":              "end of the name of a file",
+	".webp":             "end of the name of a file",
+	"xdg-open":          "program that opens a file",
+	"II":                "byte order of an EXIF",
+	"MM":                "byte order of an EXIF",
 
 	`^#{1,6}\s+(.*)$`:           "pattern of markdown",
 	`^(\s*)[-*+]\s+(.*)$`:       "pattern of markdown",

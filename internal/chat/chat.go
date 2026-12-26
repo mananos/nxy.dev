@@ -46,6 +46,7 @@ type Item struct {
 	Trouble   Trouble         `json:"trouble,omitempty"` // of a notice of a failure
 	Question  *Ask            `json:"question,omitempty"`
 	Answer    *Answer         `json:"answer,omitempty"`
+	Images    []Picture       `json:"images,omitempty"` // see Event.Images
 	// Began is when the item appeared, and Ended when a tool or a question was
 	// closed, or when the last of what was thought came. Zero if not known: what
 	// was cut has no end. They come from the
@@ -124,7 +125,7 @@ func (c *Chat) apply(e Event, at time.Time) int {
 	case TurnEnded:
 		return c.end(e, at)
 	case User:
-		return c.add(Item{Kind: KindUser, ID: e.ID, Text: e.Text})
+		return c.add(Item{Kind: KindUser, ID: e.ID, Text: e.Text, Images: e.Images})
 	case Text:
 		return c.write(KindText, e, at)
 	case Thinking:

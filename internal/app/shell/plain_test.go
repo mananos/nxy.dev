@@ -31,7 +31,7 @@ func (o *oneShot) Snapshot() (chat.Chat, int)                        { return o.
 func (o *oneShot) Follow(context.Context, int) <-chan session.Record { return o.records }
 func (o *oneShot) Commands() ([]chat.CommandInfo, error)             { return described(o.names), nil }
 
-func (o *oneShot) Send(text string) error {
+func (o *oneShot) Send(text string, _ ...chat.Image) error {
 	o.said = append(o.said, text)
 	for i := range o.events {
 		o.records <- session.Record{N: i + 1, Event: &o.events[i]}

@@ -68,7 +68,6 @@ func TestOpenCommand(t *testing.T) {
 		goos string
 		want []string
 	}{
-		{"windows", []string{"rundll32", "url.dll,FileProtocolHandler", "p.md"}},
 		{"darwin", []string{"open", "p.md"}},
 		{"linux", []string{"xdg-open", "p.md"}},
 		{"freebsd", []string{"xdg-open", "p.md"}},

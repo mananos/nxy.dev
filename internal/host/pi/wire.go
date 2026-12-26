@@ -17,18 +17,19 @@ const maxLine = 16 << 20
 // readLines gives line every JSONL record of r. Records are cut only at LF,
 // because U+2028 and U+2029 are valid inside a JSON string, and lose a final
 // CR. One longer than maxLine is discarded up to its LF and reported to
-// dropped, and reading goes on. The slice given to line is only valid during
+// dropped, unless it is one that is not read, and reading goes on. The slice given to line is only valid during
 // the call. It returns nil at the end of r.
 func readLines(r io.Reader, line func([]byte), dropped func()) error {
 	br := bufio.NewReaderSize(r, 64<<10)
 	var buf []byte
-	over := false
+	over, unread := false, false
 	for {
 		chunk, err := br.ReadSlice('\n')
 		if !over {
 			buf = append(buf, chunk...)
 			if len(buf) > maxLine+len("\r\n") {
-				buf, over = nil, true
+				over, unread = true, wholeTurn(buf)
+				buf = nil
 			}
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
@@ -37,11 +38,13 @@ func readLines(r io.Reader, line func([]byte), dropped func()) error {
 		record := bytes.TrimSuffix(bytes.TrimSuffix(buf, []byte("\n")), []byte("\r"))
 		switch {
 		case over || len(record) > maxLine:
-			dropped()
+			if !unread && !wholeTurn(record) {
+				dropped()
+			}
 		case len(buf) > 0:
 			line(record)
 		}
-		buf, over = buf[:0], false
+		buf, over, unread = buf[:0], false, false
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -49,6 +52,12 @@ func readLines(r io.Reader, line func([]byte), dropped func()) error {
 			return err
 		}
 	}
+}
+
+// wholeTurn says that a record repeats the messages of a turn or of a run, with
+// the data of their images: nxy does not read it, so losing it is not told.
+func wholeTurn(record []byte) bool {
+	return bytes.HasPrefix(record, []byte(`{"type":"agent_end"`)) || bytes.HasPrefix(record, []byte(`{"type":"turn_end"`))
 }
 
 // outbox is a queue without a limit between who produces and a goroutine that

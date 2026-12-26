@@ -29,13 +29,36 @@ type Screen interface {
 	Chime()
 	// Copy puts a text in the clipboard. It may take long.
 	Copy(text string) error
-	// Paste reads the text of the clipboard, or with selection what is selected
-	// with the mouse; empty if there is none. It may take long.
-	Paste(selection bool) (string, error)
+	// Paste reads the text of the clipboard or, if it holds none, the bytes of
+	// its image; with selection, the text selected with the mouse. Both empty if
+	// there is nothing. It may take long.
+	Paste(selection bool) (text string, image []byte, err error)
+	// TakesCtrlV reports whether the terminal keeps Ctrl+V for its own paste.
+	TakesCtrlV() bool
 	// Lend leaves the terminal as it was, calls run, which may give it to another
 	// program, and takes it back, without what was typed meanwhile. An error
 	// means run was not called, or that the terminal could not be taken back.
 	Lend(run func()) error
+}
+
+// Files are the files of the project that an @ offers, by their path from the
+// folder.
+type Files interface {
+	// List gives them. It may take long, like Read.
+	List(ctx context.Context) []string
+	// Read gives what one of them holds: never one with keys or from outside the
+	// folder.
+	Read(name string) ([]byte, error)
+	// ReadPath gives what a file named by hand holds, by its full path, also from
+	// outside the folder: never one with keys or of the network.
+	ReadPath(path string) ([]byte, error)
+}
+
+// Viewer is what Files also is when an image can be shown with the viewer of
+// the system.
+type Viewer interface {
+	// OpenImage shows it, without waiting for the viewer. It may take long.
+	OpenImage(image chat.Image) error
 }
 
 // Entered is how the program of a provider ended, after signing in or not.
@@ -52,10 +75,11 @@ type Chat interface {
 	// Follow gives the records saved after from. It is closed once there will be
 	// no more, or when ctx is cancelled.
 	Follow(ctx context.Context, from int) <-chan session.Record
-	// Send gives the engine a message. It may take long.
-	Send(text string) error
+	// Send gives the engine a message, with the images of its tags in order. It
+	// may take long.
+	Send(text string, images ...chat.Image) error
 	// SendLater is Send for a message that waits for the running turn to end.
-	SendLater(text string) error
+	SendLater(text string, images ...chat.Image) error
 	// Answer replies to an open question. It may take long.
 	Answer(id string, a chat.Answer) error
 	// Stop ends the running turn and returns what was waiting in the queue. It

@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
@@ -50,19 +51,29 @@ var own = map[string]ownCommand{
 
 // submit takes a message of the box: a command of the shell runs at once, and
 // the rest waits its turn to be sent; later, for the running turn to end.
-func (s *shell) submit(text string, later bool) {
+func (s *shell) submit(d input.Draft, later bool) {
 	s.unhint()
-	if name, arg, ok := command(text); ok && own[name].run != nil && !strings.Contains(text, "\n") {
-		if s.feed.switching && name != "exit" {
-			s.box.Restore([]string{text})
+	if name, arg, ok := command(d.Text); ok && own[name].run != nil && !strings.Contains(d.Text, "\n") {
+		switch {
+		case s.feed.switching && name != "exit":
+			s.box.Restore([]input.Draft{d})
 			s.underWay(s.Words.Say("shell.opening"))
-			return
+		case len(d.Images) > 0:
+			s.box.Restore([]input.Draft{d})
+			s.warn(s.Words.Say("shell.image.command", "command", name))
+		default:
+			own[name].run(s, arg)
 		}
-		own[name].run(s, arg)
+		return
+	}
+	// messages that came back together may add up to too much
+	if s.pics.over(d.Images) {
+		s.box.Restore([]input.Draft{d})
+		s.warn(s.Words.Say("shell.image.too_much", "max", s.pics.most>>20))
 		return
 	}
 	s.installs.newer = ""
-	s.msgs.add(text, later)
+	s.msgs.add(d, later)
 	s.dispatch()
 }
 
@@ -83,7 +94,7 @@ type offered struct {
 // back to the box if nobody knows it.
 func (s *shell) checked(o offered) {
 	m := s.msgs.sending
-	name, _ := unsure(m.text)
+	name, _ := unsure(m.draft.Text)
 	switch {
 	case m.stopped:
 		s.delivered(words.NewFault("shell.turn.stopped"))
@@ -92,9 +103,9 @@ func (s *shell) checked(o offered) {
 	case has(o.commands, name):
 		s.send(m)
 	default:
-		text := s.msgs.drop()
+		dropped := s.msgs.drop()
 		s.warn(s.Words.Say("shell.unknown_command", "command", name))
-		s.restore(text)
+		s.restore(dropped)
 	}
 }
 
@@ -105,7 +116,7 @@ func has(commands []chat.CommandInfo, name string) bool {
 
 // restore puts back in the box what was not sent, with what waited behind it,
 // and reports whether there was any.
-func (s *shell) restore(first ...string) bool {
+func (s *shell) restore(first ...input.Draft) bool {
 	all := s.msgs.takeBack(first...)
 	s.box.Restore(all)
 	return len(all) > 0
@@ -114,9 +125,9 @@ func (s *shell) restore(first ...string) bool {
 // give sends m the way it was asked for.
 func give(engine Chat, m *message) error {
 	if m.later {
-		return engine.SendLater(m.text)
+		return engine.SendLater(m.draft.Text, drafted(m.draft)...)
 	}
-	return engine.Send(m.text)
+	return engine.Send(m.draft.Text, drafted(m.draft)...)
 }
 
 func (s *shell) help(string) {

@@ -106,6 +106,7 @@ func (s *shell) next(t *times) outcome {
 
 // typed takes what was read of the terminal.
 func (s *shell) typed(t *times, b []byte) outcome {
+	s.pics.drag.read(time.Now())
 	keys := s.keys.Feed(b)
 	if s.press(keys) {
 		return goAway

@@ -152,12 +152,14 @@ type engine struct {
 func (e *engine) Snapshot() (chat.Chat, int)                        { return chat.Chat{}, 0 }
 func (e *engine) Follow(context.Context, int) <-chan session.Record { return e.records }
 
-func (e *engine) Send(text string) error {
+func (e *engine) Send(text string, _ ...chat.Image) error {
 	e.sent <- text
 	return <-e.results
 }
 
-func (e *engine) SendLater(text string) error { return e.Send(later + text) }
+func (e *engine) SendLater(text string, images ...chat.Image) error {
+	return e.Send(later+text, images...)
+}
 
 func (e *engine) Stop() chat.Pending {
 	e.stops <- struct{}{}

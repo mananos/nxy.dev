@@ -107,6 +107,7 @@ func (s *shell) entered(c change) {
 	s.alerts.another()
 	s.list.another()
 	s.msgs.another()
+	s.names.chosen = ""
 	s.signing.unusable = o.Missing
 	s.chat, s.feed.last = o.Chat.Snapshot()
 	s.heading = o.Chat.Title()

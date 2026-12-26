@@ -46,11 +46,9 @@ type Config struct {
 	// empty without git; with no Project there is no header.
 	Project string
 	Branch  func() string
-	// Files reads the files of the project that an @ offers, by their path from
-	// the folder; nil if none are.
-	Files   func(context.Context) []string
-	NoAsk   bool // tools run without asking
-	NoColor bool // the terminal is given no color
+	Files   Files // of the project, that an @ offers; nil if none are
+	NoAsk   bool  // tools run without asking
+	NoColor bool  // the terminal is given no color
 	// NoAnimation: nothing moves on the screen; nor does it with NoColor.
 	NoAnimation bool
 	// NoSound: the end of a turn and a question do not sound.
@@ -142,6 +140,7 @@ type shell struct {
 	files       projectFiles // that an @ offers
 	requests                 // about the model
 	clip        clipboard    // the read of it under way, if any
+	pics        pictures     // the images added to the box
 
 	ctx   context.Context           // ends when Run returns
 	backs chan func(*shell) outcome // what comes back from what runs apart
@@ -193,6 +192,7 @@ func build(ctx context.Context, c Config) *shell {
 	c.InfoFor, c.ErrorFor = cmp.Or(c.InfoFor, infoFor), cmp.Or(c.ErrorFor, errorFor)
 	c.Away = max(0, cmp.Or(c.Away, awayAfter))
 	s := &shell{Config: c, ctx: ctx, backs: make(chan func(*shell) outcome)}
+	s.pics.most = mostImages
 	s.alerts.touched = time.Now()
 	s.painter.Words, s.painter.NoColor, s.painter.Color256 = c.Words, c.NoColor, c.Color256
 	snapshot, last := c.Chat.Snapshot()
@@ -260,6 +260,7 @@ func (s *shell) record(r session.Record, ok bool) {
 		s.readBranch()
 	}
 	if r.Event.Type == chat.Model {
+		s.names.chosen = ""
 		s.signing.unusable = false
 		s.menu.restand()
 	}
@@ -277,7 +278,14 @@ func (s *shell) dispatch() {
 	if m == nil {
 		return
 	}
-	_, m.command = unsure(m.text)
+	// the model may have changed while it waited
+	if len(m.draft.Images) > 0 && s.blind() {
+		s.restore(s.msgs.drop())
+		s.msgs.retried = true
+		s.unhint()
+		return
+	}
+	_, m.command = unsure(m.draft.Text)
 	s.msgs.expect(m, s.chat.Turn.Running)
 	engine := s.Chat
 	if m.command {
@@ -405,7 +413,13 @@ func (s *shell) view() render.View {
 	c.Compacting = c.Compacting || s.summing.running // also before the engine says so
 	since := s.summing.seen(c.Compacting, now)
 	c.Queue = s.msgs.queued(s.chat, c.Queue)
+	s.fit()
+	images, touched := s.box.Images()
+	blind := len(images) > 0 && s.blind() && s.asks.current == nil
 	hint := s.notice.text
+	if hint == "" && blind { // for as long as it is so
+		hint = s.Words.Say("shell.image.blind", "model", cmp.Or(s.names.of(s.model()), s.model()))
+	}
 	if hint == "" {
 		hint = s.installs.ongoing(s.Words)
 	}
@@ -415,7 +429,6 @@ func (s *shell) view() render.View {
 	if s.leaving != nil {
 		hint = s.Words.Say("shell.leave_hint")
 	}
-	s.fit()
 	typed, cursor := s.box.Shown()
 	v := render.View{
 		ModelName: s.names.of(s.chat.Model),
@@ -425,8 +438,15 @@ func (s *shell) view() render.View {
 		Now: now, Title: s.heading, Project: s.Project, Branch: s.branch.name, Animate: s.animates(),
 		NoRetry: s.noRetry(), SummingSince: since,
 	}
-	if text, at, ok := s.msgs.sent(s.chat); ok {
-		v.Sent, v.SentAt = text, at
+	for i := range images {
+		images[i].Unseen, images[i].CtrlVTaken = blind, s.Screen.TakesCtrlV()
+	}
+	if len(images) > 0 {
+		images[opened(images, touched)].Opens = true
+	}
+	v.Images = images
+	if d, at, ok := s.msgs.sent(s.chat); ok {
+		v.Sent = render.Sending{Text: d.Text, Images: shownImages(d), At: at}
 	}
 	for _, r := range s.recents.list {
 		v.Recent = append(v.Recent, r.Recent)

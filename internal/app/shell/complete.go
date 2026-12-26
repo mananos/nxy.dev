@@ -152,7 +152,7 @@ func (s *shell) readFiles() {
 	}
 	files := s.Files
 	s.aside(func(ctx context.Context, back comeBack) {
-		all := files(ctx)
+		all := files.List(ctx)
 		back(drawn(func(s *shell) { s.files.took(all) }))
 	})
 }
@@ -248,11 +248,15 @@ func (s *shell) listKey(k input.Key) bool {
 		s.list.move(found, at, 1)
 	case mentioning && !following:
 		s.list.picked, s.list.on = "", false
-		path := chosen.word
-		if strings.ContainsFunc(path, unicode.IsSpace) {
-			path = `"` + path + `"`
+		written := chosen.word
+		if strings.ContainsFunc(written, unicode.IsSpace) {
+			written = `"` + written + `"`
 		}
-		s.box.Name(path)
+		if input.ImageName.MatchString(chosen.word) {
+			s.attachFile(chosen.word, written)
+			break
+		}
+		s.box.Name(written)
 	case k.Kind == input.Tab && following:
 		s.list.picked = chosen.key
 		s.box.Replace("/" + command + " " + chosen.word)
@@ -263,14 +267,14 @@ func (s *shell) listKey(k input.Key) bool {
 	case following:
 		s.list.on = false
 		s.box.Replace("/" + command + " " + chosen.word)
-		if text, ok := s.box.Handle(k); ok {
+		if sent, ok := s.box.Handle(k); ok {
 			// what the list of the command would run, which the loop does; the
 			// rest is set as the command with its argument
 			if then := chosen.option.then; then != nil {
 				s.unhint()
 				then(s)
 			} else {
-				s.submit(text, false)
+				s.submit(sent, false)
 			}
 		}
 	default:
@@ -280,8 +284,8 @@ func (s *shell) listKey(k input.Key) bool {
 			break
 		}
 		s.box.Replace("/" + chosen.word)
-		if text, ok := s.box.Handle(k); ok {
-			s.submit(text, false)
+		if sent, ok := s.box.Handle(k); ok {
+			s.submit(sent, false)
 		}
 	}
 	return true

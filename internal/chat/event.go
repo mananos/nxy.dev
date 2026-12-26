@@ -106,6 +106,24 @@ type Change struct {
 	Text   string `json:"text,omitempty"`
 }
 
+// Picture is what is saved of an image of a message: never its data.
+type Picture struct {
+	Name   string `json:"name,omitempty"` // empty if it came from no file
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+// Image is an image that goes with a message, as the model is given it. It is
+// not saved: its Picture is.
+type Image struct {
+	Picture
+	Type string // the media type of Data
+	Data []byte
+	// WasWidth and WasHeight are the size it had before being shrunk; 0 if it
+	// was not.
+	WasWidth, WasHeight int
+}
+
 // Event is one thing that happened in a conversation. Type says which of the
 // other fields are meaningful.
 type Event struct {
@@ -139,6 +157,8 @@ type Event struct {
 	// nothing to anyone else.
 	Session string      `json:"session,omitempty"`
 	Context *ContextUse `json:"context,omitempty"`
+	// Images are those of a message of the person, in the order of their tags.
+	Images []Picture `json:"images,omitempty"`
 }
 
 // ContextUse is how full the conversation is, in tokens. A nil field is not
@@ -159,6 +179,8 @@ type ModelInfo struct {
 	Window   *int   `json:"window,omitempty"` // nil if not known
 	// Efforts are the thinking levels it has, lowest first; none if not known.
 	Efforts []string `json:"efforts,omitempty"`
+	// Images says if it sees images; nil if not known.
+	Images *bool `json:"images,omitempty"`
 }
 
 // CommandInfo is a command the engine takes in a message, without the /.

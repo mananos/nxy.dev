@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 )
 
 // message is one that waits to be given to the engine, or was, and Send has not
 // returned yet.
 type message struct {
-	text    string
+	draft   input.Draft
 	later   bool // it waits for the running turn to end
 	command bool // of the engine, not of the shell
 	items   int  // of the conversation when it was given
@@ -35,21 +35,86 @@ type outbox struct {
 	held     []message     // what waited here when the stop was asked for
 	stopped  *chat.Pending // what Stop returned
 
-	rejected string // the message refused for lack of a login, until one is made
+	rejected []input.Draft // refused for lack of a login, until one is made
+	// given are the messages with images that the engine took, the oldest first:
+	// it gives back and tells only their text
+	given []message
 	// retried: the failure was tried again, or a message went back to the box
 	// since, until a turn starts or ends
 	retried bool
 }
 
 // add puts a message after those that wait; later, for the running turn to end.
-func (q *outbox) add(text string, later bool) {
-	q.waiting = append(q.waiting, message{text: text, later: later})
+func (q *outbox) add(d input.Draft, later bool) {
+	q.waiting = append(q.waiting, message{draft: d, later: later})
 }
 
 // retry adds again the message of a turn that failed.
-func (q *outbox) retry(text string) {
+func (q *outbox) retry(d input.Draft) {
 	q.retried = true
-	q.add(text, false)
+	q.add(d, false)
+}
+
+// keptGiven is how many bytes of images of the messages given are kept.
+const keptGiven = 64 << 20
+
+// keep remembers m, which the engine took, if it has images, and forgets the
+// oldest ones past what is kept.
+func (q *outbox) keep(m message) {
+	if len(m.draft.Images) == 0 {
+		return
+	}
+	q.given = append(q.given, m)
+	total := 0
+	for i := len(q.given) - 1; i >= 0; i-- {
+		for _, image := range q.given[i].draft.Images {
+			total += len(image.Data)
+		}
+		if total > keptGiven {
+			q.given = slices.Delete(q.given, 0, i+1)
+			return
+		}
+	}
+}
+
+// recall is the message given with that text and those images, if it is still in
+// memory.
+func (q *outbox) recall(text string, pictures []chat.Picture) (input.Draft, bool) {
+	for _, m := range slices.Backward(q.given) {
+		if m.draft.Text == text && slices.Equal(shownImages(m.draft), pictures) {
+			return m.draft, true
+		}
+	}
+	return input.Draft{}, false
+}
+
+// recovered are the messages the engine had queued, each with its images. Those
+// still queued are the last given of their text.
+func (q *outbox) recovered(queued chat.Pending) []input.Draft {
+	used := make([]bool, len(q.given))
+	take := func(texts []string, later bool) []input.Draft {
+		out := drafts(texts)
+		for i := len(out) - 1; i >= 0; i-- {
+			found := -1
+			for j, m := range slices.Backward(q.given) {
+				if used[j] || m.draft.Text != out[i].Text {
+					continue
+				}
+				if found < 0 {
+					found = j
+				}
+				if m.later == later {
+					found = j
+					break
+				}
+			}
+			if found >= 0 {
+				used[found], out[i] = true, q.given[found].draft
+			}
+		}
+		return out
+	}
+	return append(take(queued.Steering, false), take(queued.FollowUp, true)...)
 }
 
 // next is the message to be sent now, on its way from here on; nil if there is
@@ -91,7 +156,7 @@ func (q *outbox) awaiting(off context.CancelFunc) {
 // get there, with no stop asked for, gives back its text and those behind it, to
 // go back to the box. wait reports that the engine took the one shown, which from
 // then on is not to be waited for long.
-func (q *outbox) delivered(err error) (back []string, wait bool) {
+func (q *outbox) delivered(err error) (back []input.Draft, wait bool) {
 	m := q.sending
 	q.sending = nil
 	if err != nil && q.coming == m {
@@ -99,7 +164,8 @@ func (q *outbox) delivered(err error) (back []string, wait bool) {
 	}
 	switch {
 	case err == nil:
-		q.rejected = ""
+		q.rejected = nil
+		q.keep(*m)
 		if q.coming != m {
 			return nil, false
 		}
@@ -115,27 +181,27 @@ func (q *outbox) delivered(err error) (back []string, wait bool) {
 	q.retried = true // it goes with Enter, from the box
 	var p *chat.Problem
 	login := errors.As(err, &p) && p.Trouble == chat.TroubleLogin
-	back = q.takeBack(m.text)
+	back = q.takeBack(m.draft)
 	if login { // as it goes back to the box
-		q.rejected = strings.Join(back, "\n")
+		q.rejected = back
 	}
 	return back, false
 }
 
-// drop takes away the message on its way, which is not to be sent, and gives its
-// text.
-func (q *outbox) drop() string {
+// drop takes away the message on its way, which is not to be sent, and gives
+// it.
+func (q *outbox) drop() input.Draft {
 	m := q.sending
 	q.sending = nil
 	if q.coming == m {
 		q.expectNo()
 	}
-	return m.text
+	return m.draft
 }
 
 // takeBack gives first and what waits, which waits no more.
-func (q *outbox) takeBack(first ...string) []string {
-	all := append(first, texts(q.waiting)...)
+func (q *outbox) takeBack(first ...input.Draft) []input.Draft {
+	all := append(first, waiting(q.waiting)...)
 	q.waiting = nil
 	return all
 }
@@ -184,24 +250,24 @@ func (q *outbox) stoppedWith(queued chat.Pending) { q.stopped = &queued }
 
 // settle ends the stop, once the engine stopped and the message on its way, if
 // any, has its answer: it gives what goes back to the box.
-func (q *outbox) settle() (back []string, ok bool) {
+func (q *outbox) settle() (back []input.Draft, ok bool) {
 	if !q.stopping || q.stopped == nil || q.sending != nil {
 		return nil, false
 	}
-	back = slices.Concat(q.stopped.Steering, q.stopped.FollowUp, texts(q.held))
+	back = append(q.recovered(*q.stopped), waiting(q.held)...)
 	q.stopping, q.stopped, q.held = false, nil, nil
 	return back, true
 }
 
-// unreject gives the message refused for lack of a login, if any, only once.
-func (q *outbox) unreject() string {
-	text := q.rejected
-	q.rejected = ""
-	return text
+// unreject gives the messages refused for lack of a login, if any, only once.
+func (q *outbox) unreject() []input.Draft {
+	back := q.rejected
+	q.rejected = nil
+	return back
 }
 
 // another forgets what was of the conversation that was left.
-func (q *outbox) another() { q.rejected, q.retried = "", false }
+func (q *outbox) another() { q.rejected, q.given, q.retried = nil, nil, false }
 
 // pending reports whether a message waits or is on its way, or a stop is.
 func (q *outbox) pending() bool {
@@ -218,11 +284,11 @@ func (q *outbox) showing() bool { return q.coming != nil }
 func (q *outbox) unanswered() bool { return q.coming != nil || q.sending != nil }
 
 // sent is the message to show as the last of the conversation c, and since when.
-func (q *outbox) sent(c chat.Chat) (text string, at time.Time, ok bool) {
+func (q *outbox) sent(c chat.Chat) (d input.Draft, at time.Time, ok bool) {
 	if m := q.coming; m != nil && !m.arrived(c) {
-		return m.text, m.at, true
+		return m.draft, m.at, true
 	}
-	return "", time.Time{}, false
+	return input.Draft{}, time.Time{}, false
 }
 
 // queued is the queue of the engine with what waits here added, leaving out what
@@ -236,9 +302,9 @@ func (q *outbox) queued(c chat.Chat, queue chat.Pending) chat.Pending {
 	queue.Steering, queue.FollowUp = slices.Clip(queue.Steering), slices.Clip(queue.FollowUp)
 	for _, m := range here {
 		if m.later {
-			queue.FollowUp = append(queue.FollowUp, m.text)
+			queue.FollowUp = append(queue.FollowUp, m.draft.Text)
 		} else {
-			queue.Steering = append(queue.Steering, m.text)
+			queue.Steering = append(queue.Steering, m.draft.Text)
 		}
 	}
 	return queue
@@ -246,18 +312,26 @@ func (q *outbox) queued(c chat.Chat, queue chat.Pending) chat.Pending {
 
 // arrived reports whether the conversation c already shows a message being sent.
 func (m *message) arrived(c chat.Chat) bool {
-	if slices.Contains(c.Queue.Steering, m.text) || slices.Contains(c.Queue.FollowUp, m.text) {
+	if slices.Contains(c.Queue.Steering, m.draft.Text) || slices.Contains(c.Queue.FollowUp, m.draft.Text) {
 		return true
 	}
 	return slices.ContainsFunc(c.Items[min(m.items, len(c.Items)):], func(it chat.Item) bool {
-		return it.Kind == chat.KindUser && it.Text == m.text
+		return it.Kind == chat.KindUser && it.Text == m.draft.Text
 	})
 }
 
-// texts are those of the messages.
-func texts(all []message) (out []string) {
+// waiting are the drafts of the messages.
+func waiting(all []message) (out []input.Draft) {
 	for _, m := range all {
-		out = append(out, m.text)
+		out = append(out, m.draft)
+	}
+	return out
+}
+
+// texts are those of the drafts.
+func texts(all []input.Draft) (out []string) {
+	for _, d := range all {
+		out = append(out, d.Text)
 	}
 	return out
 }

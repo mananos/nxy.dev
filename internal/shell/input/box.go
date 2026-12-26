@@ -1,11 +1,14 @@
 package input
 
 import (
+	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 )
 
@@ -14,19 +17,22 @@ import (
 // The cursor moves by what is seen as one character (an accent or an emoji made
 // of several runes counts once), and up and down go by the rows that are seen.
 //
-// A big paste is held as one character, negative so that nothing typed is taken
-// for it: what is seen of it is its Label and what is sent is all of it.
+// A big paste and an image are held as one character, negative so that nothing
+// typed is taken for it. Of a big paste what is seen is its Label and what is
+// sent is all of it; of an image, both are its ImageTag.
 type Box struct {
 	// Width is the cells of a row of the box; 0 if rows are only those of the text.
 	Width int
 	// Label says what is seen of a big paste.
 	Label func(lines, letters int) string
+	// ImageTag is the tag of the image that is the nth of its message.
+	ImageTag func(n int) string
 
 	text   []rune
 	cursor int
 	goal   int // column kept while moving up and down
 	moving bool
-	pastes []string // the big ones, by their character
+	held   []held // big pastes and images, by their character
 
 	steps []step // to undo, the last one at the end
 	run   edit   // of the last step, which the same one goes on
@@ -34,6 +40,12 @@ type Box struct {
 	history [][]rune
 	back    int    // how many entries back is shown, 0 for the draft
 	draft   []rune // what was being written before going back
+}
+
+// held is what one character stands for: a big paste or an image.
+type held struct {
+	paste string
+	image *chat.Image // nil for a paste
 }
 
 // step is what the box held before a change.
@@ -56,6 +68,9 @@ const (
 	bigLines   = 10
 	bigLetters = 1000
 )
+
+// keptImages is how many bytes of images the messages before keep.
+const keptImages = 64 << 20
 
 // maxSteps is how many changes can be undone.
 const maxSteps = 200
@@ -80,17 +95,21 @@ func (b *Box) Shown() (string, int) {
 func (b *Box) shown() (string, []int) {
 	var out strings.Builder
 	at := make([]int, len(b.text)+1)
+	n := 0
 	for i, r := range b.text {
 		at[i] = out.Len()
 		if r >= 0 {
 			out.WriteRune(r)
 			continue
 		}
-		p := b.pasted(r)
-		if b.Label == nil {
+		switch h := b.at(r); {
+		case h.image != nil:
+			n++
+			out.WriteString(b.tag(n))
+		case b.Label == nil:
 			out.WriteString("[…]")
-		} else {
-			out.WriteString(b.Label(lineCount(p), utf8.RuneCountInString(p)))
+		default:
+			out.WriteString(b.Label(lineCount(h.paste), utf8.RuneCountInString(h.paste)))
 		}
 	}
 	at[len(b.text)] = out.Len()
@@ -99,26 +118,157 @@ func (b *Box) shown() (string, []int) {
 
 func lineCount(s string) int { return strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1 }
 
-func (b *Box) pasted(r rune) string { return b.pastes[-int(r)-1] }
+func (b *Box) at(r rune) *held { return &b.held[-int(r)-1] }
+
+// image is the one the character r stands for, nil if it is not one.
+func (b *Box) image(r rune) *chat.Image {
+	if r >= 0 {
+		return nil
+	}
+	return b.at(r).image
+}
+
+func (b *Box) tag(n int) string {
+	if b.ImageTag == nil {
+		return fmt.Sprintf("[image %d]", n)
+	}
+	return b.ImageTag(n)
+}
 
 // expand is text with the big pastes whole.
-func (b *Box) expand(text []rune) string {
+func (b *Box) expand(text []rune) string { return b.draftOf(text).Text }
+
+// draftOf is text as a message.
+func (b *Box) draftOf(text []rune) Draft {
 	var out strings.Builder
+	var images []Placed
 	for _, r := range text {
-		if r >= 0 {
+		switch image := b.image(r); {
+		case r >= 0:
 			out.WriteRune(r)
-		} else {
-			out.WriteString(b.pasted(r))
+		case image != nil:
+			at := out.Len()
+			out.WriteString(b.tag(len(images) + 1))
+			images = append(images, Placed{Image: *image, At: at, End: out.Len()})
+		default:
+			out.WriteString(b.at(r).paste)
 		}
 	}
-	return out.String()
+	return Draft{Text: out.String(), Images: images}
+}
+
+// Images are those of the box, each placed in what is Shown, and which of them
+// the cursor touches: the one ahead of it, or else the one behind; -1 if none.
+func (b *Box) Images() ([]Placed, int) {
+	_, at := b.shown()
+	var out []Placed
+	before, after := -1, -1
+	for i, r := range b.text {
+		image := b.image(r)
+		if image == nil {
+			continue
+		}
+		switch b.cursor {
+		case i:
+			after = len(out)
+		case i + 1:
+			before = len(out)
+		}
+		out = append(out, Placed{Image: *image, At: at[i], End: at[i+1]})
+	}
+	if after >= 0 {
+		return out, after
+	}
+	return out, before
+}
+
+// tags are the stretches of what is shown that are the tag of an image.
+func (b *Box) tags() (out []Line) {
+	images, _ := b.Images()
+	for _, p := range images {
+		out = append(out, Line{p.At, p.End})
+	}
+	return out
+}
+
+// Attach puts an image at the cursor; with overMention it takes the place of the
+// mention there is, as a name does.
+func (b *Box) Attach(image chat.Image, overMention bool) {
+	r := b.hold(held{image: &image})
+	if overMention && b.mentioned() >= 0 {
+		b.name([]rune{r})
+		return
+	}
+	b.save(alone)
+	b.insert([]rune{r})
+	b.moving, b.run = false, alone
+}
+
+// Drop pastes what was dragged to the terminal and puts images in its place, as
+// Swap does with what came as keys.
+func (b *Box) Drop(pasted string, images []chat.Image) {
+	from := b.cursor
+	b.Handle(Key{Kind: Paste, Text: pasted})
+	b.swap(from, images)
+}
+
+// Swap puts images, parted by a space, in place of written, which has to be what
+// is just before the cursor. Undone, it gives written back, and again takes it
+// out. It reports false if written is not there.
+func (b *Box) Swap(written string, images []chat.Image) bool {
+	old := []rune(written)
+	from := b.cursor - len(old)
+	if from < 0 || !slices.Equal(b.text[from:b.cursor], old) {
+		return false
+	}
+	b.swap(from, images)
+	return true
+}
+
+// swap puts images in place of what is from there to the cursor.
+func (b *Box) swap(from int, images []chat.Image) {
+	var put []rune
+	for i, image := range images {
+		if i > 0 {
+			put = append(put, ' ')
+		}
+		put = append(put, b.hold(held{image: &image}))
+	}
+	// what was written is one step to undo, in however many it came
+	for n := len(b.steps); n > 0; n-- {
+		s := b.steps[n-1]
+		if s.cursor < from || s.cursor > b.cursor || !slices.Equal(s.text, slices.Concat(b.text[:s.cursor], b.text[b.cursor:])) {
+			break
+		}
+		b.steps = b.steps[:n-1]
+	}
+	written := step{slices.Clone(b.text), b.cursor}
+	b.text = slices.Delete(b.text, from, b.cursor)
+	b.cursor = from
+	b.run = alone
+	b.save(alone)
+	b.text, b.cursor = slices.Clone(written.text), written.cursor
+	b.save(alone)
+	b.text = slices.Delete(b.text, from, b.cursor)
+	b.cursor = from
+	b.insert(put)
+	b.moving, b.run = false, alone
+}
+
+// hold keeps h and gives the character that stands for it.
+func (b *Box) hold(h held) rune {
+	b.held = append(b.held, h)
+	return rune(-len(b.held))
 }
 
 // fold is s with what was pasted big held as one character again.
 func (b *Box) fold(s string) []rune {
 	out := []rune(s)
-	for n, p := range b.pastes {
-		whole := []rune(p)
+	for n, h := range b.held {
+		if h.image != nil {
+			continue
+		}
+		whole := []rune(h.paste)
 		for i := 0; i+len(whole) <= len(out); i++ {
 			if out[i] == whole[0] && slices.Equal(out[i:i+len(whole)], whole) {
 				out = slices.Replace(out, i, i+len(whole), rune(-n-1))
@@ -126,6 +276,22 @@ func (b *Box) fold(s string) []rune {
 		}
 	}
 	return out
+}
+
+// unfold is a message as the box holds it, each image where it was placed.
+func (b *Box) unfold(d Draft) []rune {
+	var out []rune
+	from := 0
+	for _, p := range d.Images {
+		if p.At < from || p.End < p.At || p.End > len(d.Text) {
+			continue
+		}
+		out = append(out, b.fold(d.Text[from:p.At])...)
+		image := p.Image
+		out = append(out, b.hold(held{image: &image}))
+		from = p.End
+	}
+	return append(out, b.fold(d.Text[from:])...)
 }
 
 // Replace puts s in place of what is being written, as a completion does.
@@ -150,14 +316,16 @@ func (b *Box) mentioned() int {
 	for i > 0 && b.text[i-1] >= 0 && !unicode.IsSpace(b.text[i-1]) {
 		i--
 	}
-	if i == b.cursor || b.text[i] != '@' || i > 0 && b.text[i-1] < 0 {
+	if i == b.cursor || b.text[i] != '@' || i > 0 && b.text[i-1] < 0 && b.image(b.text[i-1]) == nil {
 		return -1
 	}
 	return i
 }
 
 // Name puts s, with a space behind, in place of the mention and its @.
-func (b *Box) Name(s string) {
+func (b *Box) Name(s string) { b.name([]rune(s)) }
+
+func (b *Box) name(s []rune) {
 	at := b.mentioned()
 	if at < 0 {
 		return
@@ -167,9 +335,9 @@ func (b *Box) Name(s string) {
 	b.cursor = at
 	spaced := b.cursor < len(b.text) && unicode.IsSpace(b.text[b.cursor])
 	if !spaced {
-		s += " "
+		s = append(s, ' ')
 	}
-	b.insert([]rune(s))
+	b.insert(s)
 	if spaced {
 		b.cursor++
 	}
@@ -177,11 +345,17 @@ func (b *Box) Name(s string) {
 }
 
 // Restore puts messages that were queued back, ahead of what is being written.
-func (b *Box) Restore(queued []string) {
+func (b *Box) Restore(queued []Draft) {
 	if len(queued) == 0 {
 		return
 	}
-	s := b.fold(strings.Join(queued, "\n"))
+	var s []rune
+	for i, d := range queued {
+		if i > 0 {
+			s = append(s, '\n')
+		}
+		s = append(s, b.unfold(d)...)
+	}
 	if len(b.text) > 0 {
 		s = append(append(s, '\n'), b.text...)
 	}
@@ -207,7 +381,7 @@ func (b *Box) Clear() bool {
 
 // Handle applies a key. It returns the message and true when the key sends it.
 // Keys that belong to whoever runs the box (Esc, Tab, Ctrl+C, Ctrl+D) do nothing.
-func (b *Box) Handle(k Key) (string, bool) {
+func (b *Box) Handle(k Key) (Draft, bool) {
 	moving := b.moving
 	b.moving = false
 	switch k.Kind {
@@ -260,35 +434,91 @@ func (b *Box) Handle(k Key) (string, bool) {
 		b.moving = moving
 		b.vertical(k.Kind)
 	}
-	return "", false
+	return Draft{}, false
 }
 
-func (b *Box) enter() (string, bool) {
+func (b *Box) enter() (Draft, bool) {
 	// a backslash at the end of a line asks for a new one, for terminals that
 	// send neither Ctrl+J nor Alt+Enter
 	if c := b.cursor; c > 0 && b.text[c-1] == '\\' && c == b.lineEnd(c) {
 		b.save(alone)
 		b.text[c-1] = '\n'
 		b.back = 0
-		return "", false
+		return Draft{}, false
 	}
-	s := b.Text()
-	if strings.TrimSpace(s) == "" {
-		return "", false
+	d := b.draftOf(b.text)
+	if strings.TrimSpace(d.Text) == "" {
+		return Draft{}, false
 	}
 	b.remember()
 	b.set(nil)
-	b.back, b.steps, b.run = 0, nil, alone
-	return s, true
+	b.back, b.steps, b.draft, b.run = 0, nil, nil, alone
+	b.release()
+	return d, true
 }
 
 // remember adds what the box holds to the messages before, as the last one.
 func (b *Box) remember() {
-	s := b.Text()
-	b.history = slices.DeleteFunc(b.history, func(h []rune) bool { return b.expand(h) == s })
+	d := b.draftOf(b.text)
+	b.history = slices.DeleteFunc(b.history, func(h []rune) bool { return same(b.draftOf(h), d) })
 	b.history = append(b.history, slices.Clone(b.text))
 	if n := len(b.history) - Kept; n > 0 {
 		b.history = slices.Delete(b.history, 0, n)
+	}
+	b.trimImages()
+}
+
+// same reports whether two messages say and show the same.
+func same(x, y Draft) bool {
+	return x.Text == y.Text && slices.EqualFunc(x.Images, y.Images, func(p, q Placed) bool {
+		return p.At == q.At && p.Name == q.Name && bytes.Equal(p.Data, q.Data)
+	})
+}
+
+// trimImages forgets the oldest messages with images once those of the newer
+// ones take all that is kept.
+func (b *Box) trimImages() {
+	total := 0
+	counted := map[*chat.Image]bool{}
+	for i, h := range slices.Backward(slices.Clone(b.history)) {
+		images := false
+		for _, r := range h {
+			if image := b.image(r); image != nil {
+				images = true
+				if !counted[image] {
+					counted[image] = true
+					total += len(image.Data)
+				}
+			}
+		}
+		if images && total > keptImages {
+			b.history = slices.Delete(b.history, i, i+1)
+		}
+	}
+}
+
+// release lets go of the data of the images nothing can bring back.
+func (b *Box) release() {
+	used := map[rune]bool{}
+	mark := func(text []rune) {
+		for _, r := range text {
+			if r < 0 {
+				used[r] = true
+			}
+		}
+	}
+	mark(b.text)
+	mark(b.draft)
+	for _, h := range b.history {
+		mark(h)
+	}
+	for _, s := range b.steps {
+		mark(s.text)
+	}
+	for i := range b.held {
+		if b.held[i].image != nil && !used[rune(-i-1)] {
+			b.held[i].image = &chat.Image{}
+		}
 	}
 }
 
@@ -357,8 +587,7 @@ func (b *Box) paste(s string) {
 		b.insert([]rune(s))
 		return
 	}
-	b.pastes = append(b.pastes, s)
-	b.insert([]rune{rune(-len(b.pastes))})
+	b.insert([]rune{b.hold(held{paste: s})})
 }
 
 func (b *Box) insert(r []rune) {
@@ -381,7 +610,7 @@ func (b *Box) remove(from, to int, kind edit) {
 func (b *Box) vertical(kind Kind) {
 	s, at := b.shown()
 	p := at[b.cursor]
-	rows := Lay(s, b.Width)
+	rows := Lay(s, b.Width, b.tags()...)
 	i := len(rows) - 1
 	for i > 0 && rows[i].Start > p {
 		i--
@@ -525,7 +754,7 @@ func regional(r rune) bool { return r >= 0x1f1e6 && r <= 0x1f1ff }
 // class tells spaces, words and the rest apart, by the first rune of a character.
 func (b *Box) class(i int) int {
 	switch r := b.text[i]; {
-	case r < 0: // a big paste is a word of its own
+	case r < 0: // a big paste or an image is a word of its own
 		return int(r)
 	case unicode.IsSpace(r):
 		return 0

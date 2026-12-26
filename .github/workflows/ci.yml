@@ -43,11 +43,11 @@ jobs:
         run: choco install ripgrep fd -y --no-progress
       # No model nor account: the tests use the RPC commands bash and get_messages, and a
       # provider of testdata that calls nothing.
-      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory and trusts the folder or not
+      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images and trusts the folder or not
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages' -count=1 -v
       - name: the shell holds a conversation with the real Pi
         timeout-minutes: 10
         env:
@@ -63,9 +63,53 @@ jobs:
         run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
       # A simulated terminal on both systems (ConPTY on Windows), with the fake Pi:
       # go test ./... runs them too; here they are seen by their name.
-      - name: the screen of the shell, writing, reading and pasting in it, and the shell without a terminal
+      - name: the screen of the shell, writing, reading, pasting and images in it, and the shell without a terminal
         timeout-minutes: 10
-        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellWindow|TestShellFluid|TestShellRead|TestShellPlain|TestPaste' -count=1 -v
+        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellWindow|TestShellFluid|TestShellRead|TestShellPlain|TestPaste|TestShellImages' -count=1 -v
+      # The real clipboard: the picture of a file is put in it and read back as
+      # Ctrl+V reads it. On Linux X11 is that of Xvfb and Wayland that of a sway
+      # without a screen.
+      - name: install what has a clipboard without a screen
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y xclip xvfb wl-clipboard sway
+      - name: read an image from the clipboard of X11
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        env:
+          NXY_CLIPBOARD_IMAGE: ${{ github.workspace }}/docs/assets/brand/perro-diagrama.png
+        run: xvfb-run -a sh -ec 'xclip -selection clipboard -t image/png -i "$NXY_CLIPBOARD_IMAGE" >/dev/null 2>&1; sleep 1; go test ./internal/terminal/ -run "^TestPasteImage$" -count=1 -v'
+      - name: read an image from the clipboard of Wayland
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          NXY_CLIPBOARD_IMAGE: ${{ github.workspace }}/docs/assets/brand/perro-diagrama.png
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c /dev/null >"$RUNNER_TEMP/sway.log" 2>&1 &
+          sway=$!
+          trap 'kill $sway' EXIT
+          socket=""
+          for _ in $(seq 100); do
+            socket=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -n 1) && break
+            sleep 0.1
+          done
+          if [ -z "$socket" ]; then cat "$RUNNER_TEMP/sway.log"; exit 1; fi
+          export WAYLAND_DISPLAY="$socket"
+          wl-copy --type image/png <"$NXY_CLIPBOARD_IMAGE" >/dev/null 2>&1
+          go test ./internal/terminal/ -run '^TestPasteImage$' -count=1 -v
+      # Windows PowerShell starts in the single-threaded apartment the clipboard
+      # asks for.
+      - name: read an image from the clipboard of Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: powershell
+        env:
+          NXY_CLIPBOARD_IMAGE: ${{ github.workspace }}\docs\assets\brand\perro-diagrama.png
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          [System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile($env:NXY_CLIPBOARD_IMAGE))
+          go test ./internal/terminal/ -run '^TestPasteImage$' -count=1 -v
       # nxy update and /update against a fake server, without going to the internet.
       # bash, also on Windows: it stops at the first command that fails.
       - name: update the shell, from a fake server

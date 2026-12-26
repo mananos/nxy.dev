@@ -71,7 +71,7 @@ func spoken(w *world) {
 // panics is an engine whose Send panics.
 type panics struct{ *engine }
 
-func (panics) Send(string) error { panic("se rompió el envío") }
+func (panics) Send(string, ...chat.Image) error { panic("se rompió el envío") }
 
 func TestShellFullScreen(t *testing.T) {
 	for name, keys := range map[string]string{"/exit": "/exit\r", "ctrl+c": "\x03\x03"} {

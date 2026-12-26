@@ -288,7 +288,10 @@ func TestShellLoginFlow(t *testing.T) {
 		t.Setenv("PATH", bin)
 		w.openBridge()
 		w.send("/login claude-bridge\r")
-		w.expect("encontré claude")
+		// the warning starts where the box does and may be cut between those words
+		w.shows("the program that is missing", func(screen string) bool {
+			return strings.Contains(strings.Join(strings.Fields(screen), " "), "encontré claude")
+		})
 		w.send("sigo\r")
 		w.expect("eco:sigo")
 		w.quit()

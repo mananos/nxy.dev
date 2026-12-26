@@ -43,6 +43,7 @@ const (
 	CtrlT
 	CtrlQ
 	CtrlR
+	CtrlG
 	PageUp
 	PageDown
 	Undo        // Ctrl+Z or Ctrl+_
@@ -55,8 +56,8 @@ const (
 	MousePress // of the left button, as the two that follow
 	MouseDrag
 	MouseRelease
-	// What asks for the clipboard: Ctrl+V, and a press of the other two buttons,
-	// which carry where it happened too.
+	// What asks for the clipboard: Ctrl+V or Alt+V, and a press of the other two
+	// buttons, which carry where it happened too.
 	PasteKey
 	RightPress
 	MiddlePress
@@ -94,6 +95,7 @@ var controls = map[byte]Kind{
 	0x03: CtrlC, 0x04: CtrlD,
 	0x11: CtrlQ, 0x12: CtrlR, 0x13: CtrlS,
 	0x0f: CtrlO, 0x14: CtrlT,
+	0x07: CtrlG,
 	0x16: PasteKey,         // Ctrl+V
 	0x1a: Undo, 0x1f: Undo, // Ctrl+Z, Ctrl+_
 }
@@ -224,6 +226,8 @@ func (d *Decoder) escape(out *[]Key) int {
 		emit(WordRight)
 	case 'd':
 		emit(WordDelete)
+	case 'v':
+		emit(PasteKey)
 	default:
 		if c < 0x20 { // another key right after Esc
 			emit(Esc)
@@ -392,6 +396,8 @@ func modified(code, m int) (Key, bool) {
 			return is(WordRight)
 		case 'd':
 			return is(WordDelete)
+		case 'v':
+			return is(PasteKey)
 		}
 	case 0:
 		if code > utf8.MaxRune || !unicode.IsPrint(r) || r >= firstPrivate && r <= lastPrivate {

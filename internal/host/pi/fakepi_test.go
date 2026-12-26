@@ -169,17 +169,28 @@ func plantClaude(dir string) error {
 	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// fakeImage is an image of a command, or of a message of Pi.
+type fakeImage struct {
+	Type     string `json:"type"`
+	Data     []byte `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+// shrunkNote is what Pi adds to a message whose image it shrank.
+const shrunkNote = "\n\n[Image: original 4000x100, displayed at 2000x50. Multiply coordinates by 2.00 to map to original image.]"
+
 // fakeEntry is one line of the log of the fake.
 type fakeEntry struct {
-	Argv          []string `json:"argv,omitempty"`
-	Providers     string   `json:"providers,omitempty"` // NXY_PROVIDERS
-	Words         string   `json:"words,omitempty"`     // NXY_WORDS
-	Brief         string   `json:"brief,omitempty"`     // NXY_BRIEF
-	Tools         string   `json:"tools,omitempty"`     // NXY_TOOLS
-	Type          string   `json:"type,omitempty"`
-	Message       string   `json:"message,omitempty"`
-	StreamingMode string   `json:"streamingBehavior,omitempty"`
-	ID            string   `json:"id,omitempty"`
+	Argv          []string    `json:"argv,omitempty"`
+	Providers     string      `json:"providers,omitempty"` // NXY_PROVIDERS
+	Words         string      `json:"words,omitempty"`     // NXY_WORDS
+	Brief         string      `json:"brief,omitempty"`     // NXY_BRIEF
+	Tools         string      `json:"tools,omitempty"`     // NXY_TOOLS
+	Type          string      `json:"type,omitempty"`
+	Images        []fakeImage `json:"images,omitempty"`
+	Message       string      `json:"message,omitempty"`
+	StreamingMode string      `json:"streamingBehavior,omitempty"`
+	ID            string      `json:"id,omitempty"`
 	// of set_model and set_thinking_level
 	Provider string `json:"provider,omitempty"`
 	ModelID  string `json:"modelId,omitempty"`
@@ -214,8 +225,19 @@ func respond(id string, data any) {
 
 func disposition(id, d string) { respond(id, map[string]string{"disposition": d}) }
 
-func userMessage(text string) string {
-	quoted, _ := json.Marshal(text)
+func userMessage(text string, images ...fakeImage) string {
+	var content any = text
+	if len(images) > 0 { // as Pi delivers them
+		if strings.HasPrefix(text, "achicada") {
+			text += shrunkNote
+		}
+		blocks := []any{map[string]string{"type": "text", "text": text}}
+		for _, i := range images {
+			blocks = append(blocks, i)
+		}
+		content = blocks
+	}
+	quoted, _ := json.Marshal(content)
 	return `{"type":"message_start","message":{"role":"user","content":` + string(quoted) + `}}`
 }
 
@@ -226,11 +248,12 @@ var fakeModels = []struct {
 	Name          string `json:"name"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	levels        []string
-	own           string // the level the model brings
+	own           string   // the level the model brings
+	Input         []string `json:"input,omitempty"` // only in some modes
 }{
-	{"anthropic", "opus", "Opus", 200000, []string{"off", "low", "high"}, "high"},
-	{"anthropic", "sonnet", "Sonnet", 200000, []string{"off", "low", "high"}, "off"},
-	{"otro", "casa/chico", "Chico", 0, []string{"off"}, "off"},
+	{"anthropic", "opus", "Opus", 200000, []string{"off", "low", "high"}, "high", nil},
+	{"anthropic", "sonnet", "Sonnet", 200000, []string{"off", "low", "high"}, "off", nil},
+	{"otro", "casa/chico", "Chico", 0, []string{"off"}, "off", nil},
 }
 
 func fakePi() {
@@ -245,6 +268,12 @@ func fakePi() {
 	}
 	models := fakeModels
 	switch os.Getenv(fakeModeVar) {
+	case "con imágenes": // the third one does not tell
+		models = slices.Clone(models)
+		models[0].Input, models[1].Input = []string{"text", "image"}, []string{"text"}
+	case "sin ojos":
+		models = slices.Clone(models)
+		models[0].Input = []string{"text"}
 	case "sin modelos":
 		models = models[:0]
 	case "puente":
@@ -451,7 +480,7 @@ func fakePi() {
 			}
 			say(`{"type":"queue_update","steering":[`+steering+`],"followUp":[`+followUp+`]}`,
 				`{"type":"queue_update","steering":[],"followUp":[]}`,
-				userMessage(c.Message), message, delta("visto"), settled)
+				userMessage(c.Message, c.Images...), message, delta("visto"), settled)
 			running = false
 			continue
 		}
@@ -662,7 +691,7 @@ func fakePi() {
 			_, _ = io.ReadFull(blocked{}, make([]byte, 1))
 		default:
 			disposition(c.ID, "started")
-			say(start, userMessage(text), message, delta("ho"), delta("la"),
+			say(start, userMessage(text, c.Images...), message, delta("ho"), delta("la"),
 				`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"hola"}],"stopReason":"stop"}}`,
 				settled)
 		}

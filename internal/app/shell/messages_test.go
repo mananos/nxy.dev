@@ -3,17 +3,19 @@ package shell
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 )
 
 func TestMessages(t *testing.T) {
 	said := func(texts ...string) *outbox {
 		q := &outbox{}
 		for _, text := range texts {
-			q.add(text, false)
+			q.add(input.Draft{Text: text}, false)
 		}
 		return q
 	}
@@ -30,10 +32,10 @@ func TestMessages(t *testing.T) {
 
 	t.Run("one at a time, in order", func(t *testing.T) {
 		q := said("uno")
-		q.add("dos", true)
-		q.add("tres", false)
+		q.add(input.Draft{Text: "dos"}, true)
+		q.add(input.Draft{Text: "tres"}, false)
 		m := q.next(4, now)
-		if m == nil || m.text != "uno" || m.items != 4 || !m.at.Equal(now) {
+		if m == nil || m.draft.Text != "uno" || m.items != 4 || !m.at.Equal(now) {
 			t.Fatalf("first: %+v", m)
 		}
 		if q.next(4, now) != nil {
@@ -47,9 +49,9 @@ func TestMessages(t *testing.T) {
 		queue = q.queued(has, has.Queue)
 		same(t, "steering", queue.Steering, "uno", "tres")
 		if back, _ := q.delivered(nil); back != nil {
-			t.Fatalf("back: %q", back)
+			t.Fatalf("back: %+v", back)
 		}
-		if m := q.next(4, now); m == nil || m.text != "dos" || !m.later {
+		if m := q.next(4, now); m == nil || m.draft.Text != "dos" || !m.later {
 			t.Fatalf("second: %+v", m)
 		}
 	})
@@ -63,7 +65,7 @@ func TestMessages(t *testing.T) {
 		if q.showing() || !q.pending() || !q.noRetry() {
 			t.Fatal("stopping: nothing is shown ahead, and something is going on")
 		}
-		q.add("tres", false)
+		q.add(input.Draft{Text: "tres"}, false)
 		if q.next(0, now) != nil {
 			t.Fatal("sent while stopping")
 		}
@@ -75,14 +77,14 @@ func TestMessages(t *testing.T) {
 			t.Fatal("settled before Send returned")
 		}
 		if back, wait := q.delivered(errors.New("stopped")); back != nil || wait {
-			t.Fatalf("a stopped one is not a failure: %q %v", back, wait)
+			t.Fatalf("a stopped one is not a failure: %+v %v", back, wait)
 		}
 		back, ok := q.settle()
 		if !ok {
 			t.Fatal("not settled")
 		}
-		same(t, "back to the box", back, "a", "b", "uno", "dos")
-		if m := q.next(0, now); m == nil || m.text != "tres" {
+		same(t, "back to the box", texts(back), "a", "b", "uno", "dos")
+		if m := q.next(0, now); m == nil || m.draft.Text != "tres" {
 			t.Fatalf("what was written while stopping: %+v", m)
 		}
 	})
@@ -91,8 +93,8 @@ func TestMessages(t *testing.T) {
 		q := said("uno", "dos")
 		q.expect(q.next(0, now), false)
 		back, _ := q.delivered(errors.New("boom"))
-		same(t, "back", back, "uno", "dos")
-		if q.showing() || q.pending() || !q.noRetry() || q.unreject() != "" {
+		same(t, "back", texts(back), "uno", "dos")
+		if q.showing() || q.pending() || !q.noRetry() || q.unreject() != nil {
 			t.Fatal("nothing is left but not to try again")
 		}
 		q.recorded(chat.TurnStarted)
@@ -103,7 +105,7 @@ func TestMessages(t *testing.T) {
 		q = said("uno", "dos")
 		q.next(0, now)
 		q.delivered(&chat.Problem{Trouble: chat.TroubleLogin})
-		if got := q.unreject(); got != "uno\ndos" || q.unreject() != "" {
+		if got := strings.Join(texts(q.unreject()), "\n"); got != "uno\ndos" || q.unreject() != nil {
 			t.Fatalf("rejected for the login: %q", got)
 		}
 	})
@@ -116,8 +118,8 @@ func TestMessages(t *testing.T) {
 			return q, m
 		}
 		q, _ := shown("uno")
-		if text, at, ok := q.sent(chat.Chat{}); !ok || text != "uno" || !at.Equal(now) {
-			t.Fatalf("not shown ahead: %q %v", text, ok)
+		if d, at, ok := q.sent(chat.Chat{}); !ok || d.Text != "uno" || !at.Equal(now) {
+			t.Fatalf("not shown ahead: %q %v", d.Text, ok)
 		}
 		if _, _, ok := q.sent(user("uno")); ok {
 			t.Fatal("shown twice")
@@ -154,7 +156,7 @@ func TestMessages(t *testing.T) {
 		}
 
 		q, _ = shown("/nada")
-		if got := q.drop(); got != "/nada" || q.showing() || q.pending() {
+		if got := q.drop().Text; got != "/nada" || q.showing() || q.pending() {
 			t.Fatalf("dropped: %q", got)
 		}
 
