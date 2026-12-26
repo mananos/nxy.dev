@@ -18,9 +18,13 @@ import (
 // has the colors and the moves of the cursor. They say nothing of what is right:
 // they are for the drawing to be moved around without any of it changing.
 
-// pinnedNow is the clock of the frames. It is a local time, and the times of the
-// conversations are too: what is shown of them does not go by the time zone.
-var pinnedNow = time.Date(2026, 5, 20, 12, 0, 0, 0, time.Local)
+// pinnedNow is the clock of the frames. The time zone is pinned with it, for all
+// the tests of the package: the light of who works goes by the absolute time, and
+// the hours shown go by the local one.
+var pinnedNow = func() time.Time {
+	time.Local = time.FixedZone("frames", -3*60*60)
+	return time.Date(2026, 5, 20, 12, 0, 0, 0, time.Local)
+}()
 
 // ago is a time d before the clock.
 func ago(d time.Duration) time.Time { return pinnedNow.Add(-d) }
