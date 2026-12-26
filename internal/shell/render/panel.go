@@ -25,30 +25,29 @@ func panelSections(v View, width int, noColor bool) []section {
 		func(s section) bool { return len(s) == 0 })
 }
 
-// dogRows is the dog that goes on top of the panel, from the column of the
-// leash to the end: lit while there is work or a question, off at rest. There is
-// none where there is no room for it, nor without colors.
-func dogRows(s sides, live, noColor bool) []row {
-	if !s.dog || noColor {
-		return nil
+// dogRows is the biggest dog that fits whole, up to that of panelDogFrom, over
+// the sections of a panel of panel cells, in at most free rows, centered from
+// the column next to the conversation to the end: lit while there is work or a
+// question, off at rest. Without colors it has that of the terminal. It is nil
+// if none fits.
+func dogRows(panel, free int, live, noColor bool) []row {
+	dogs := Dogs(noColor)
+	if !live && !noColor {
+		dogs = offDogs()
 	}
-	art := smallDog()
-	if !live {
-		art = offDog()
-	}
-	width := s.panel - 2
-	out := make([]row, len(art))
-	for y, cells := range art {
-		from := (len(cells) - width) / 2 // as much is cut at each side
-		for i := from; i < from+width; i++ {
-			c := canvas.Cell{Text: " ", Width: 1}
-			if i >= 0 && i < len(cells) {
-				c = cells[i]
-			}
-			out[y] = append(out[y], c)
+	width := panel - 2
+	for _, art := range dogs[panelDogFrom:] {
+		dog := row(art[0]).width()
+		if len(art) > free || dog > width {
+			continue
 		}
+		out := make([]row, len(art))
+		for y, cells := range art {
+			out[y] = indented(cells, (width-dog)/2)
+		}
+		return out
 	}
-	return out
+	return nil
 }
 
 var weekdays = [...]string{

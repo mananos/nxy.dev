@@ -11,9 +11,6 @@ import (
 // separator is the row under the header of a table, which makes it one.
 var separator = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
 
-// columnGap are the cells left between two columns, which is what tells them apart.
-const columnGap = 3
-
 type alignment int
 
 const (

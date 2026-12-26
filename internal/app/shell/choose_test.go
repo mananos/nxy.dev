@@ -77,40 +77,44 @@ func (c *choice) resize(cols, rows int) {
 	c.screen.cols, c.screen.rows, c.screen.shown = cols, rows, nil
 }
 
-// dogRows are how many rows of the dog are seen, and of how many.
+// dogRows are how many rows are seen of the dog that is seen the most, and of
+// how many.
 func (c *choice) dogRows() (seen, of int) {
-	logo := ""
-	for _, r := range render.Logo(false) {
-		for _, cell := range r {
-			logo += cell.Text
+	visible := c.screen.visible()
+	for _, dog := range render.Dogs(false) {
+		found, rows := 0, dogText(dog)
+		for _, row := range rows {
+			if strings.Contains(visible, row) {
+				found++
+			}
 		}
-		logo += "\n"
+		if of == 0 || found*of > seen*len(rows) {
+			seen, of = found, len(rows)
+		}
 	}
-	for _, r := range render.SmallDog() {
+	return seen, of
+}
+
+// dogText are the rows of a dog that are long enough to be told apart.
+func dogText(dog [][]canvas.Cell) []string {
+	var out []string
+	for _, r := range dog {
 		row := ""
 		for _, cell := range r {
 			row += cell.Text
 		}
-		if row = strings.TrimSpace(row); len([]rune(row)) < 6 || strings.Contains(logo, row) {
-			continue
-		}
-		of++
-		if strings.Contains(c.screen.visible(), row) {
-			seen++
+		if row = strings.TrimSpace(row); len([]rune(row)) >= 6 {
+			out = append(out, row)
 		}
 	}
-	return seen, of
+	return out
 }
 
 // whole reports whether all of the text is seen, however it was wrapped.
 func (c *choice) whole() bool {
 	var seen []string
 	for _, row := range strings.Split(c.screen.visible(), "\n") {
-		r := []rune(row)
-		if at := strings.Index(row, "   "); at >= 0 && len(r) > 100 {
-			r = r[50:] // past the dog
-		}
-		seen = append(seen, strings.Fields(string(r))...)
+		seen = append(seen, strings.Fields(row)...)
 	}
 	text := " " + strings.Join(seen, " ") + " "
 	for _, w := range strings.Fields(chooseText + " uno dos tres cuatro") {
@@ -199,7 +203,7 @@ func TestChoose(t *testing.T) {
 			check(false, true)
 		}
 		c.resize(150, 45)
-		c.sees("▀")
+		c.sees(dogText(render.Dogs(false)[0])[0])
 		c.sees("Esc salir")
 		check(true, true)
 

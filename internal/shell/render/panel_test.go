@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
-	"github.com/mananos/nxy.dev/v2/internal/shell/brand"
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -110,7 +110,7 @@ func TestPanel(t *testing.T) {
 
 	// too narrow for it: the line under the box says it
 	s, _ := drawn(t, at(119, 30))
-	mustContain(t, s.text(), "casa · grande · effort medium · contexto 36k/200k (18%) · gasto $0.50")
+	mustContain(t, s.text(), "casa · grande · esfuerzo medium · contexto 36k/200k (18%) · gasto $0.50")
 	if strings.Contains(s.text(), "├") || strings.Contains(s.text(), "quedan") {
 		t.Errorf("a panel at 119 cells:\n%s", s.text())
 	}
@@ -119,13 +119,13 @@ func TestPanel(t *testing.T) {
 		t.Errorf("20x5:\n%s", got)
 	}
 
-	// the dog goes first, and then the panel
+	// a narrow screen has no panel
 	for _, c := range []struct {
 		width, height int
-		panel, dog    bool
-	}{{150, 44, true, true}, {130, 30, true, false}, {120, 30, true, false}, {119, 44, false, false}, {20, 5, false, false}} {
+		panel         bool
+	}{{150, 44, true}, {130, 30, true}, {120, 30, true}, {119, 44, false}, {20, 5, false}} {
 		got := columns(c.width, c.height)
-		if (got.panel > 0) != c.panel || got.dog != c.dog || got.left+got.main+got.panel > c.width {
+		if (got.panel > 0) != c.panel || got.left+got.main+got.panel > c.width {
 			t.Errorf("%dx%d: %+v", c.width, c.height, got)
 		}
 	}
@@ -183,7 +183,7 @@ func TestPanel(t *testing.T) {
 	mustContain(t, s.text(), "since 2026-12-24", "164k context left")
 
 	// another view takes the place of the conversation, not of the panel
-	v := at(150, 44)
+	v := at(150, 70) // its window, in the middle, is under the sections
 	v.Pane = &Page{Words: es, Title: "Otra vista", Lines: []string{"algo"}}
 	s, _ = drawn(t, v)
 	mustContain(t, s.text(), "Otra vista", "├─ Total del carrito")
@@ -217,7 +217,7 @@ func TestPanel(t *testing.T) {
 func TestHeader(t *testing.T) {
 	v := View{Project: "tienda", Branch: "fix/envio", Chat: talked(36000)}
 	s, _ := drawn(t, v)
-	if got := s.Row(1); !strings.HasPrefix(got, "   tienda  ·  fix/envio") {
+	if got := s.Row(1); !strings.HasPrefix(got, "   > NXY_    tienda  ·  fix/envio") {
 		t.Errorf("header: %q", got)
 	}
 	if got := []rune(s.Row(2))[:columns(150, 44).left+columns(150, 44).main]; strings.TrimSpace(string(got)) != "" {
@@ -235,7 +235,7 @@ func TestHeader(t *testing.T) {
 
 	// without git, only the project
 	s, _ = drawn(t, View{Project: "tienda", Chat: chat.Chat{Items: underway}})
-	if got := s.Row(1); strings.TrimSpace(got) != "tienda" {
+	if got := s.Row(1); strings.TrimSpace(got) != "> NXY_    tienda" {
 		t.Errorf("without git: %q", got)
 	}
 
@@ -266,8 +266,8 @@ func TestHeader(t *testing.T) {
 		said  []string
 		not   []string
 	}{
-		{limited, 80, []string{"grande  medium   18%   gasto $0.50   faltan 148k para resumir"}, []string{"de contexto"}},
-		{talked(36000), 80, []string{"18%   gasto $0.50   quedan 164k de contexto"}, []string{"resumir"}},
+		{limited, 90, []string{"grande  medium   18%   gasto $0.50   faltan 148k para resumir"}, []string{"de contexto"}},
+		{talked(36000), 90, []string{"18%   gasto $0.50   quedan 164k de contexto"}, []string{"resumir"}},
 		{limited, 60, []string{"18%   gasto $0.50"}, []string{"resumir"}},
 		{limited, 38, []string{"grande  medium   18%"}, []string{"gasto", "resumir"}},
 	} {
@@ -283,9 +283,113 @@ func TestHeader(t *testing.T) {
 		}
 	}
 	// a header with no place for who answers leaves the spend under the box
-	s, _ = drawn(t, View{Project: "tienda", NoAsk: true, Trial: "3.1.0-beta.1", Chat: limited, Width: 36, Height: 24})
+	s, _ = drawn(t, View{Project: "tienda", NoAsk: true, Trial: "3.1.0-beta.1", Chat: limited, Width: 30, Height: 24})
 	if got := s.text(); strings.Contains(got, "grande") || strings.Count(got, "gasto $0.50") != 1 {
 		t.Errorf("the spend is lost:\n%s", got)
+	}
+}
+
+// TestHeaderMark: the header starts with the mark and, as it narrows, gives up
+// what matters least first; the project is cut at the end and the warnings stay.
+func TestHeaderMark(t *testing.T) {
+	limited := talked(36000)
+	limited.Context.Limit = ptr(183616)
+	said := func(r row) string {
+		var out strings.Builder
+		for _, c := range r {
+			out.WriteString(c.Text)
+		}
+		return strings.TrimRight(out.String(), " ")
+	}
+	// between is left and right at the two ends of width cells
+	between := func(left, right string, width int) string {
+		if right == "" {
+			return left
+		}
+		return left + strings.Repeat(" ", width-Width(left)-Width(right)) + right
+	}
+	const (
+		full   = "> NXY_    tienda  ·  fix/envio"
+		bare   = "tienda  ·  fix/envio"
+		all    = "grande  medium   18%   gasto $0.50   faltan 148k para resumir"
+		spent  = "grande  medium   18%   gasto $0.50"
+		effort = "grande  medium   18%"
+		share  = "grande   18%"
+	)
+	view := func(width int) View {
+		return View{Words: es, Project: "tienda", Branch: "fix/envio", Chat: limited, Width: width, Height: 24}
+	}
+	for _, c := range []struct {
+		width       int
+		left, right string
+	}{
+		{93, full, all},
+		{92, full, spent},
+		{66, full, spent},
+		{65, full, effort},
+		{52, full, effort},
+		{51, full, share},
+		{44, full, share},
+		{43, full, "grande"},
+		{38, full, "grande"},
+		{37, bare, "grande"},
+		{28, bare, "grande"},
+		{27, "tienda", "grande"},
+		{14, "tienda", "grande"},
+		{13, "tienda", ""},
+		{6, "tienda", ""},
+		{4, "tie…", ""},
+	} {
+		rows, answers := header(view(c.width), false)
+		if got, want := said(rows[0]), between(c.left, c.right, c.width); got != want {
+			t.Errorf("%d: %q, want %q", c.width, got, want)
+		}
+		if answers != (c.right != "") {
+			t.Errorf("%d: answers %v", c.width, answers)
+		}
+	}
+
+	// with the panel, which says who answers, only where the person is
+	for width, want := range map[int]string{100: full, 30: full, 29: bare, 20: bare, 19: "tienda", 4: "tie…"} {
+		v := view(width)
+		v.paneled = true
+		if got := said(headerRows(v, false)[0]); got != want {
+			t.Errorf("paneled %d: %q, want %q", width, got, want)
+		}
+	}
+
+	// the warnings are not taken out
+	noAsk := es.Say("shell.footer.no_ask")
+	trial := es.Say("shell.trial", "version", "3.1.0-beta.1")
+	v := view(Width(noAsk) + 8)
+	v.NoAsk = true
+	if got, want := said(headerRows(v, false)[0]), between("tienda", noAsk, v.Width); got != want {
+		t.Errorf("no ask: %q, want %q", got, want)
+	}
+	for _, paneled := range []bool{false, true} {
+		v = view(Width(trial) + Width(noAsk) + 3 + 8)
+		v.NoAsk, v.Trial, v.paneled = true, "3.1.0-beta.1", paneled
+		notices := trial + "   " + noAsk
+		if got, want := said(headerRows(v, false)[0]), between("tienda", notices, v.Width); got != want {
+			t.Errorf("both warnings, paneled %v: %q, want %q", paneled, got, want)
+		}
+	}
+	v = view(20)
+	v.NoAsk, v.Trial = true, "3.1.0-beta.1"
+	rows := headerRows(v, false)
+	if !strings.Contains(said(rows[0]), noAsk) || !strings.HasPrefix(trial, strings.TrimSuffix(said(rows[1]), "…")) {
+		t.Errorf("narrow: %q and %q", said(rows[0]), said(rows[1]))
+	}
+
+	// the > and the _ are gold, and without colors the mark is read all the same
+	s, _ := drawn(t, View{Project: "tienda", Branch: "fix/envio", Chat: limited})
+	for col, glyph := range map[int]string{3: ">", 8: "_"} {
+		if got := s.Cell(1, col); got.Text != glyph || got.Style.Fg != canvas.Gold {
+			t.Errorf("column %d: %q in %v", col, got.Text, got.Style.Fg)
+		}
+	}
+	if got := said(headerRows(view(93), true)[0]); !strings.HasPrefix(got, full) {
+		t.Errorf("without colors: %q", got)
 	}
 }
 
@@ -296,7 +400,7 @@ func TestLeash(t *testing.T) {
 	check := func(v View) {
 		t.Helper()
 		const down, section, turn, rule = "│", "├", "╯", "─"
-		v.Title, v.Width, v.Height = "Total del carrito", width, height
+		v.Words, v.Title, v.Width, v.Height = es, "Total del carrito", width, height
 		s, _ := drawn(t, v)
 		plate := -1
 		for y := range height {
@@ -309,7 +413,19 @@ func TestLeash(t *testing.T) {
 			t.Fatalf("the leash does not turn into the box:\n%s", s.text())
 		}
 		sections := 0
-		for y := len(brand.Panel()) + 1; y < plate; y++ { // it starts under the dog
+		// it starts under the dog that fits, which is inside the margin
+		_, edge := margins(width, height)
+		which := panelDog(v, plate-edge)
+		if which < 0 {
+			t.Fatalf("no dog fits:\n%s", s.text())
+		}
+		under := edge + len(Dogs(false)[which])
+		for y := range under {
+			if got := cell(s.Row(y), col); got == down || got == section {
+				t.Errorf("the leash crosses the dog on row %d:\n%s", y, s.text())
+			}
+		}
+		for y := under; y < plate; y++ {
 			switch got := cell(s.Row(y), col); got {
 			case section:
 				sections++
@@ -355,7 +471,7 @@ func TestLeash(t *testing.T) {
 	v := View{Words: es, Chat: talked(36000), Title: "t", Width: width, Height: height,
 		Menu: &Menu{Kind: MenuModel, Title: "Elegí", Entries: []MenuEntry{{Text: "uno"}}}}
 	s, _ := drawn(t, v)
-	mustContain(t, s.text(), "╭─ Elegí ", "┬────╯")
+	mustContain(t, s.text(), "╭─ Elegí ", "╭─ nxy ", "┬────╯") // behind the window
 }
 
 // TestTrial: a version of trial is on the screen at every size, with or without

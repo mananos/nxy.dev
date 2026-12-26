@@ -25,12 +25,12 @@ func leashStyle(working, waits, noColor bool) canvas.Style {
 	return canvas.Style{Fg: canvas.Border}
 }
 
-// leashed puts the panel beside the rows of a screen of height rows. The dog is
-// on top of it if the sections fit under it, and the leash starts below, with a
-// row of air before them. It
+// leashed puts the panel beside the rows of a screen of height rows. On top of
+// it goes the dog that fits over the sections, none if dogless, and the leash
+// starts below, with a row of air before them. It
 // joins the frame of the box, on row plate; with no plate, -1, it ends over the
 // box, which starts on row at. The sections are cut where the leash ends.
-func leashed(rows []row, sections []section, s sides, plate, at, height int, working, waits, noColor bool) []row {
+func leashed(rows []row, sections []section, s sides, plate, at, height int, working, waits, dogless, noColor bool) []row {
 	st := leashStyle(working, waits, noColor)
 	last := plate
 	if plate < 0 {
@@ -52,10 +52,11 @@ func leashed(rows []row, sections []section, s sides, plate, at, height int, wor
 		}
 		heads = under
 	}
-	dog := dogRows(s, working || waits, noColor)
-	if len(dog)+len(content) > last+1 {
-		dog = nil
+	free := last + 1 - len(content)
+	if dogless {
+		free = 0
 	}
+	dog := dogRows(s.panel, free, working || waits, noColor)
 
 	blank := func(n int) []canvas.Cell { return canvas.Cells(strings.Repeat(" ", max(n, 0)), canvas.Style{}) }
 	out := make([]row, max(height, len(rows)))

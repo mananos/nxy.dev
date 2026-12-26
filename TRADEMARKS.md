@@ -17,6 +17,6 @@ Estos elementos **no** están cubiertos por la Apache License 2.0, que cubre sol
 
 ## Si hacés un fork
 
-Sacá la carpeta `resources/`, cambiá los dibujos del perro en `internal/shell/brand/` (`panel.json`, `home.json` y `small.json`) y usá otro nombre y otro logo.
+Sacá la carpeta `resources/`, cambiá los dibujos del perro en `internal/shell/brand/` (`dog.json`) y usá otro nombre y otro logo.
 
 Este texto es una guía simple, no es asesoramiento legal.

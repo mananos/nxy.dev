@@ -93,14 +93,25 @@ func TestShellGlyphs(t *testing.T) {
 			})
 		}
 	}
-	for _, pattern := range []string{"internal/words/locales/*.json", "internal/shell/brand/*.json"} {
+	// the drawings, and only they, are also made of braille
+	var braille strings.Builder
+	for r := rune(0x2800); r <= 0x28ff; r++ {
+		braille.WriteRune(r)
+	}
+	for pattern, excused := range map[string]string{
+		"internal/words/locales/*.json": "",
+		"internal/shell/brand/*.json":   braille.String(),
+	} {
 		for _, path := range glob(pattern) {
 			for i, line := range strings.Split(read(path), "\n") {
-				check(fmt.Sprintf("%s:%d", filepath.Base(path), i+1), line, "")
+				check(fmt.Sprintf("%s:%d", filepath.Base(path), i+1), line, excused)
 			}
 		}
 	}
 
+	if bad := badGlyphs("\u2800\u28f4\u28ff", ""); len(bad) != 3 {
+		t.Errorf("braille passes outside the drawings: %q", string(bad))
+	}
 	if bad := badGlyphs("▘▚▟✗•−", ""); len(bad) != 6 {
 		t.Errorf("passes: %q", string(bad))
 	}

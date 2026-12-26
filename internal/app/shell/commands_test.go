@@ -129,7 +129,7 @@ func TestShellLanguages(t *testing.T) {
 	}
 	languages := map[string]texts{
 		"es": {
-			help:       []string{"Ayuda", "Teclas", "Comandos", "elige el modelo", "elige otra charla", "le pone nombre", "esta explicación"},
+			help:       []string{"Ayuda", "Escribir", "Comandos", "elige el modelo", "elige otra charla", "le pone nombre", "esta explicación"},
 			unknown:    "No conozco /inventado. /help muestra los comandos.",
 			usage:      "Escribí el nombre: /rename nombre",
 			renamed:    "La charla ahora se llama «Lo del login».",
@@ -145,7 +145,7 @@ func TestShellLanguages(t *testing.T) {
 			leave:      "Ctrl+C otra vez para salir",
 		},
 		"en": {
-			help:       []string{"Help", "Keys", "Commands", "choose the model", "choose another chat", "name the chat", "this help"},
+			help:       []string{"Help", "Typing", "Commands", "choose the model", "choose another chat", "name the chat", "this help"},
 			unknown:    "I don't know /inventado. /help shows the commands.",
 			usage:      "Type the name: /rename name",
 			renamed:    "The chat is now called \"Lo del login\".",
@@ -172,6 +172,8 @@ func TestShellLanguages(t *testing.T) {
 				w := begin(t, newEngine(), Config{}, lang)
 				w.tall()
 				w.type_("/help\r")
+				w.expect("Ctrl+J")
+				w.pageThrough() // under the name at the start it does not all fit
 				w.expect("--resume")
 				shown := w.screen.text()
 				for _, text := range want.help {
@@ -350,7 +352,7 @@ func TestShellCommands(t *testing.T) {
 		c.levels <- []string{"off", "low", "high"}
 		w.happen(chat.Event{Type: chat.Effort, Effort: "low"})
 		w.type_("/effort\r")
-		w.expect("Elegí el effort")
+		w.expect("Elegí el esfuerzo")
 		w.expect("off")
 		w.expect("› low")
 		w.expect("high")
@@ -421,7 +423,11 @@ func TestShellCommands(t *testing.T) {
 	t.Run("help explains keys and commands", func(t *testing.T) {
 		w, _ := startCatalog(t, 40)
 		w.type_("/help\r")
-		for _, text := range []string{"Ayuda", "Enter", "Ctrl+J", "Esc", "Ctrl+C", "/model ", "/effort", "/help", "--resume"} {
+		for _, text := range []string{"Ayuda", "/model ", "/effort", "/help"} {
+			w.expect(text)
+		}
+		w.pageThrough() // under the name at the start it does not all fit
+		for _, text := range []string{"Enter", "Ctrl+J", "Ctrl+C", "Esc", "--resume"} {
 			w.expect(text)
 		}
 		shown := w.screen.text()

@@ -532,11 +532,19 @@ func (s *shell) menuView() *render.Menu {
 		}
 	}
 	for _, o := range p.shown() {
-		entry := o.entry
-		if o.effort != nil {
-			entry.Levels, entry.Level = o.effort.levels, o.effort.marked
-		}
-		m.Entries = append(m.Entries, entry)
+		m.Entries = append(m.Entries, o.menuEntry())
+	}
+	for _, o := range p.options {
+		m.All = append(m.All, o.menuEntry())
 	}
 	return m
+}
+
+// menuEntry is the line of o in its list.
+func (o option) menuEntry() render.MenuEntry {
+	entry := o.entry
+	if o.effort != nil {
+		entry.Levels, entry.Level = o.effort.levels, o.effort.marked
+	}
+	return entry
 }

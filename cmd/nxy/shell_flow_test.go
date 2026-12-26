@@ -68,13 +68,16 @@ func TestShellFlow(t *testing.T) {
 	// The hint of the shell may show until the notice of the engine comes, and
 	// goes away with it: only what is drawn from the notice on counts.
 	const notice = "pedido"
-	w.expect(notice)
 	w.expect("¿Con cuál seguimos?")
+	time.Sleep(time.Second)
+	// the window of the list may cover the notice before it is ever drawn: it is
+	// read once that is closed
+	w.send("\x1b")
+	w.expect(notice)
 	time.Sleep(time.Second)
 	got := w.s.Output()
 	if after := got[strings.LastIndex(got, notice):]; strings.Contains(after, "disponible") {
 		t.Fatalf("said twice:\n%s", got)
 	}
-	w.send("\x1b")
 	w.quit()
 }

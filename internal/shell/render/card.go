@@ -13,10 +13,6 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// cardRows is the most that is shown of the lines of an edit while its turn goes
-// on.
-const cardRows = 20
-
 // What is behind the lines of a card that are taken off and added.
 var (
 	removedBehind = canvas.RGB(0x28161a)

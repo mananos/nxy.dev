@@ -128,73 +128,107 @@ func TestShellTrustLook(t *testing.T) {
 		}
 	}
 
-	// the name over the question, the options and their keys
+	// the name over the question, the options and their keys, with the big dog
+	// at their left, also without colors
 	want := `
-   █▄  █ ▀▄ ▄▀ █   █
-   █ ▀▄█  ▄▀▄   ▀█▀
-   ▀   ▀ ▀   ▀   ▀   ▀▀
+▀▄   █▄  █ ▀▄ ▄▀ █   █
+ ▄▀  █ ▀▄█  ▄▀▄   ▀█▀
+▀    ▀   ▀ ▀   ▀   ▀   ▀▀
 
-   ¿Confiás en esta carpeta?
-   ~/proyectos/tienda-nueva
+¿Confiás en esta carpeta?
+~/proyectos/tienda-nueva
 
-   Trae cosas que pueden correr código en tu PC:
-   · .pi/extensions
+Trae cosas que pueden correr código en tu PC:
+· .pi/extensions
 
-   AGENTS.md y CLAUDE.md se leen igual, elijas lo que elijas.
-   El sí y el no quedan guardados. Para cambiarlos: nxy shell --trust
+AGENTS.md y CLAUDE.md se leen igual, elijas lo que elijas.
+El sí y el no quedan guardados. Para cambiarlos: nxy shell --trust
 
-     Sí, cargarlas
-     No, abrir la charla sin eso
-   › Ahora no, preguntame la próxima vez
+  Sí, cargarlas
+  No, abrir la charla sin eso
+› Ahora no, preguntame la próxima vez
 
-   ↑↓ elegir    Enter confirmar    Esc ahora no`
-	if got := screen("es", canvas.NoColor, 100, 40, dir, ".pi/extensions"); got != want {
+↑↓ elegir    Enter confirmar    Esc ahora no`
+	text := func(r [][]canvas.Cell, y int) (out string) {
+		for _, c := range r[y] {
+			out += c.Text
+		}
+		return out
+	}
+	const left = 3 + 41 + 3 // the margin, the big dog and the margin again
+	var side []string
+	for y, row := range rows("es", canvas.NoColor, 120, 40, dir, ".pi/extensions") {
+		r := []rune(row)
+		beside := ""
+		if len(r) > left {
+			beside = string(r[left:])
+		}
+		side = append(side, beside)
+		dog := ""
+		if y >= 1 && y <= 23 {
+			dog = text(render.Dogs(true)[0], y-1)
+		}
+		if got := strings.TrimRight(string(r[min(len(r), 3):min(len(r), left)]), " "); got != strings.TrimRight(dog, " ") {
+			t.Errorf("row %d of the dog without colors: %q, want %q", y, got, dog)
+		}
+	}
+	if got := strings.TrimRight(strings.Join(side, "\n"), "\n"); got != want {
 		t.Errorf("without colors:\n%q\nwant\n%q", got, want)
 	}
 
-	// the dog whole or not at all
-	dog := func(got []string) (seen, of int) {
-		logo := "█▄  █ ▀▄ ▄▀ █   █\n█ ▀▄█  ▄▀▄   ▀█▀\n▀   ▀ ▀   ▀   ▀   ▀▀"
-		for _, r := range render.SmallDog() {
-			row := ""
-			for _, cell := range r {
-				row += cell.Text
-			}
-			if row = strings.TrimSpace(row); len([]rune(row)) < 6 || strings.Contains(logo, row) {
-				continue
-			}
-			of++
-			if strings.Contains(strings.Join(got, "\n"), row) {
-				seen++
+	// the biggest dog that fits, whole, or none
+	dog := func(got []string) string {
+		all := strings.Join(got, "\n")
+		braille := 0
+		for _, row := range got {
+			if strings.ContainsFunc(row, func(r rune) bool { return r >= 0x2800 && r <= 0x28ff }) {
+				braille++
 			}
 		}
-		return seen, of
-	}
-	beside := false
-	for _, cols := range []int{20, 40, 60, 90, 100, 110, 140, 200} {
-		for _, height := range []int{6, 10, 14, 20, 24, 30, 45, 60} {
-			got := rows("es", canvas.TrueColor, cols, height, dir, ".pi/extensions")
-			seen, of := dog(got)
-			if seen != 0 && seen != of {
-				t.Errorf("%dx%d: %d of %d rows of the dog:\n%s", cols, height, seen, of, strings.Join(got, "\n"))
-			}
-			beside = beside || seen > 0
-			for _, r := range got {
-				if canvas.Width(r) > cols {
-					t.Errorf("%dx%d: a row does not fit: %q", cols, height, r)
+		if braille == 0 {
+			return "none"
+		}
+		for i, art := range render.Dogs(true) {
+			whole, of := true, 0
+			for y := range art {
+				if row := strings.TrimSpace(text(art, y)); row != "" {
+					of++
+					whole = whole && strings.Contains(all, row)
 				}
 			}
-			// the options stay in sight
-			if height >= 10 && cols >= 60 {
-				has(strings.Join(got, "\n"), "Sí, cargarlas", "No, abrir la charla sin eso", "› Ahora no", "Esc")
+			if whole && of == braille {
+				return []string{"big", "medium", "small"}[i]
 			}
 		}
+		return "part"
 	}
-	if !beside {
-		t.Error("there is never a dog")
-	}
-	if seen, _ := dog(rows("es", canvas.NoColor, 200, 60, dir)); seen != 0 {
-		t.Error("a dog without colors")
+	for _, level := range []canvas.Level{canvas.TrueColor, canvas.NoColor} {
+		for _, c := range []struct {
+			cols int
+			want string
+		}{{200, "big"}, {84, "medium"}, {70, "small"}, {60, "none"}} {
+			got := rows("es", level, c.cols, 60, dir, ".pi/extensions")
+			if is := dog(got); is != c.want {
+				t.Errorf("%d columns: %s, want %s:\n%s", c.cols, is, c.want, strings.Join(got, "\n"))
+			}
+		}
+		for _, cols := range []int{20, 40, 60, 90, 100, 110, 140, 200} {
+			for _, height := range []int{6, 10, 14, 20, 24, 30, 45, 60} {
+				got := rows("es", level, cols, height, dir, ".pi/extensions")
+				if is := dog(got); is == "part" {
+					t.Errorf("%dx%d: part of a dog:\n%s", cols, height, strings.Join(got, "\n"))
+				}
+				for _, r := range got {
+					if canvas.Width(r) > cols {
+						t.Errorf("%dx%d: a row does not fit: %q", cols, height, r)
+					}
+				}
+				// the options stay in sight
+				if height >= 10 && cols >= 60 {
+					has(strings.Join(got, "\n"), "Sí, cargarlas", "No, abrir la charla sin eso", "› Ahora no", "Esc")
+				}
+			}
+		}
 	}
 
 	// narrow: the words go on in the next row
@@ -206,7 +240,17 @@ func TestShellTrustLook(t *testing.T) {
 	has(low, "¿Confiás en esta carpeta?", "sin mostrar", "› Ahora no", "PgUp/PgDn")
 
 	asked := func(lang string, brings ...string) string {
-		return screen(lang, canvas.NoColor, 100, 60, dir, brings...)
+		var out []string // what is beside the big dog, with the margin of the question
+		for _, row := range rows(lang, canvas.NoColor, 150, 60, dir, brings...) {
+			r := []rune(row)
+			if len(r) > left {
+				row = "   " + string(r[left:])
+			} else {
+				row = ""
+			}
+			out = append(out, row)
+		}
+		return strings.Join(out, "\n")
 	}
 	both := asked("es", ".pi/settings.json", ".pi/themes", ".agents/skills")
 	has(both, "en tu PC:\n   · .pi/settings.json\n   · .agents/skills\n", "Además trae, sin código que correr:\n   · .pi/themes\n", "Sí, cargarlas")

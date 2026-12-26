@@ -36,8 +36,8 @@ type MemoryItem struct {
 	Seen        int      // times a learning came up
 }
 
-// Memory is the memory of the project, in place of the conversation: the Painter
-// draws its own box under it.
+// Memory is the memory of the project, a view in a frame: the Painter puts what
+// is searched and the keys under it.
 type Memory struct {
 	Words   *words.Words
 	NoColor bool
@@ -45,7 +45,10 @@ type Memory struct {
 	Loading bool
 	Failed  string // why there is no memory; empty if there is
 	// Sections are what is shown of each: with a search, only what matches it.
-	Sections          [MemorySections][]MemoryItem
+	Sections [MemorySections][]MemoryItem
+	// All are those of each, searched or not: the window is as tall as the longest
+	// asks for while it is searched. Empty if Sections are all.
+	All               [MemorySections][]MemoryItem
 	Section, Selected int
 	Query             string
 	Cursor            int // byte of Query the cursor is before
@@ -53,7 +56,8 @@ type Memory struct {
 	Confirm           bool // the chosen one is about to be deleted
 	Yes               bool // while it is asked, yes is marked and not no
 
-	top int // the first row of the list that is shown
+	top     int      // the first row of the list that is shown
+	through scrolled // what of the list is not seen on the last Rows
 }
 
 // chosen is the item the arrows are on.
@@ -147,12 +151,60 @@ func (m *Memory) detail(it MemoryItem) []line {
 	return out
 }
 
-// memoryIndent are the cells before what an item says, after its alias.
-const memoryIndent = 7
+// cut are the rows of lines of the memory on width cells.
+func (m *Memory) cut(width int, lines ...line) []row {
+	return wrapAll(margined(lines), width, m.NoColor)
+}
 
-// memoryRoomy are the rows from which the memory keeps all its air, even if its
-// list has to be gone through.
-const memoryRoomy = 16
+// aliased is the alias of an item and what goes after it, among items.
+func aliased(items []MemoryItem) func(MemoryItem) (alias, pad string) {
+	column := 0
+	for _, it := range items {
+		column = max(column, Width(oneLine(it.Alias)))
+	}
+	return func(it MemoryItem) (alias, pad string) {
+		alias = oneLine(it.Alias)
+		return alias, strings.Repeat(" ", max(memoryIndent-2-Width(alias), column-Width(alias)+1))
+	}
+}
+
+// opened are the rows of the chosen item.
+func (m *Memory) opened(it MemoryItem, alias, pad string, width int) []row {
+	out := m.cut(width, line{spans: []span{{"› ", attention}, {alias + pad, attention}, {oneLine(it.Text), bold}}, hang: memoryIndent})
+	return append(out, m.cut(width, m.detail(it)...)...)
+}
+
+// full are the rows of the longest section on width cells, with its air and
+// whichever of its items is chosen.
+func (m *Memory) full(width int) int {
+	if m.Failed != "" || m.Loading {
+		return 0
+	}
+	all := m.All
+	if len(all[MemoryRules])+len(all[MemoryGlobal])+len(all[MemoryLearnings]) == 0 {
+		all = m.Sections
+	}
+	tabs, _, _ := m.tabs()
+	head, ruled := len(m.cut(width, tabs)), 0
+	if head == 1 {
+		ruled = 1
+	}
+	most := 0
+	for section, items := range all {
+		need := len(m.cut(width, text(m.Words.Say("shell.memory.empty"), dim)))
+		if len(items) > 0 {
+			name, tallest := aliased(items), 0
+			for _, it := range items {
+				alias, pad := name(it)
+				tallest = max(tallest, len(m.opened(it, alias, pad, width)))
+			}
+			need = tallest + 2*(len(items)-1) // the others, each after an empty row
+		}
+		about := len(m.cut(width, text(m.Words.Say(memoryAbout[section]), dim)))
+		most = max(most, head+ruled+about+1+need)
+	}
+	return most
+}
 
 // Rows are the sections and the items of the one chosen, with that one opened
 // and always in view.
@@ -160,7 +212,7 @@ func (m *Memory) Rows(width, height int) [][]canvas.Cell {
 	if height <= 0 {
 		return nil
 	}
-	cut := func(lines ...line) []row { return wrapAll(margined(lines), width, m.NoColor) }
+	cut := func(lines ...line) []row { return m.cut(width, lines...) }
 	said := func(s string) []row { return cut(text(s, dim)) }
 	var head, list []row
 	from, to := 0, 0 // the rows of the chosen one
@@ -171,18 +223,10 @@ func (m *Memory) Rows(width, height int) [][]canvas.Cell {
 		list = said(m.Words.Say("shell.memory.loading"))
 	default:
 		items := m.Sections[m.Section]
-		column := 0
-		for _, it := range items {
-			column = max(column, Width(oneLine(it.Alias)))
-		}
-		aliased := func(it MemoryItem) (alias, pad string) {
-			alias = oneLine(it.Alias)
-			return alias, strings.Repeat(" ", max(memoryIndent-2-Width(alias), column-Width(alias)+1))
-		}
+		name := aliased(items)
 		opened := func(it MemoryItem) []row {
-			alias, pad := aliased(it)
-			out := cut(line{spans: []span{{"› ", attention}, {alias + pad, attention}, {oneLine(it.Text), bold}}, hang: memoryIndent})
-			return append(out, cut(m.detail(it)...)...)
+			alias, pad := name(it)
+			return m.opened(it, alias, pad, width)
 		}
 		tabs, start, size := m.tabs()
 		head = cut(tabs)
@@ -225,7 +269,7 @@ func (m *Memory) Rows(width, height int) [][]canvas.Cell {
 				list = append(list, row{})
 			}
 			if i != m.Selected {
-				alias, pad := aliased(it)
+				alias, pad := name(it)
 				list = append(list, cut(line{spans: []span{{"  ", plain}, {alias + pad, dim}, {oneLine(it.Text), plain}}, cut: true})...)
 				continue
 			}
@@ -240,12 +284,25 @@ func (m *Memory) Rows(width, height int) [][]canvas.Cell {
 	room := height - len(head)
 	m.top = max(min(m.top, from), min(to-room, from))
 	m.top = max(min(m.top, len(list)-room), 0)
-	list = list[m.top:min(m.top+room, len(list))]
+	to = min(m.top+room, len(list))
+	m.through = scrolled{at: len(head), rows: to - m.top, above: m.top, below: len(list) - to}
+	list = list[m.top:to]
 	var out [][]canvas.Cell
 	for _, r := range slices.Concat(head, list) {
 		out = append(out, r)
 	}
 	return out
+}
+
+// keyRows are the rows of the keys, as many whether it is searched or not, for
+// the window not to move.
+func (m *Memory) keyRows(width int, noColor bool) []row {
+	out := keyRows(m.keys(), width, noColor)
+	most := len(out)
+	for _, key := range []string{"shell.memory.keys", "shell.memory.keys_searching", "shell.memory.keys_empty"} {
+		most = max(most, len(keyRows(m.Words.Say(key), width, noColor)))
+	}
+	return append(out, make([]row, most-len(out))...)
 }
 
 // keys are those that do something as the view is.
@@ -286,59 +343,28 @@ func (m *Memory) confirmRows(it MemoryItem, width, room int, noColor bool) []row
 	return out
 }
 
-// memoryBox is the box of the memory, in at most room rows if it can: what is
-// searched, or the question before deleting, and the keys under it.
-func memoryBox(v View, m *Memory, room int, noColor bool) (out []row, cursorRow, cursorCol int) {
-	framed := v.Height >= compactBelow
-	inner := v.Width
-	if framed {
-		inner = max(v.Width-2, 1)
+// memoryAsks is what goes under the list, width cells wide and in at most room
+// rows if it can: what is searched, with the column of the cursor in it, or the
+// question before deleting, with noCursor.
+func memoryAsks(m *Memory, width, room int, noColor bool) (out []row, cursorCol int) {
+	if it, ok := m.chosen(); ok && m.Confirm {
+		return m.confirmRows(it, width, room, noColor), noCursor
 	}
 	styles := theme(noColor)
-	var input []row
-	if it, ok := m.chosen(); ok && m.Confirm {
-		avail := room
-		if framed {
-			avail = room - 2 // the lines of the frame
-		}
-		input = m.confirmRows(it, inner, max(avail, 1), noColor)
-		cursorRow = noCursor
-	} else {
-		lead := canvas.Cells(" / ", styles[bold])
-		shown := Clean(m.Query) // not oneLine: a space just written is seen
-		at := len(Clean(m.Query[:min(max(m.Cursor, 0), len(m.Query))]))
-		// of a long search the end is what is seen
-		for Width(shown) > max(inner-4, 1) && at > 0 {
-			g, _ := canvas.Cluster(shown)
-			shown, at = shown[len(g):], max(at-len(g), 0)
-		}
-		cursorCol = 3 + Width(shown[:min(at, len(shown))])
-		said := canvas.Cells(shown, styles[plain])
-		if shown == "" && !m.Searching {
-			said = canvas.Cells(m.Words.Say("shell.memory.search"), styles[dim])
-		}
-		input = []row{canvas.Truncate(append(row(lead), said...), inner)}
+	lead := canvas.Cells(" / ", styles[bold])
+	shown := Clean(m.Query) // not oneLine: a space just written is seen
+	at := len(Clean(m.Query[:min(max(m.Cursor, 0), len(m.Query))]))
+	// of a long search the end is what is seen
+	for Width(shown) > max(width-4, 1) && at > 0 {
+		g, _ := canvas.Cluster(shown)
+		shown, at = shown[len(g):], max(at-len(g), 0)
 	}
-	if !framed {
-		return input[:min(len(input), max(room, 1))], cursorRow, cursorCol
+	cursorCol = 3 + Width(shown[:min(at, len(shown))])
+	said := canvas.Cells(shown, styles[plain])
+	if shown == "" && !m.Searching {
+		said = canvas.Cells(m.Words.Say("shell.memory.search"), styles[dim])
 	}
-	name := m.Words.Say("shell.box.memory")
-	if p := oneLine(m.Project); p != "" {
-		name += " · " + p
-	}
-	st := edge(m.Confirm, noColor)
-	out = []row{frameTop(titleOf(name, !m.Confirm, m.Confirm, nil, noColor), nil, v.Width, st)}
-	for _, r := range input {
-		out = append(out, sided(r, v.Width, st))
-	}
-	out = append(out, frameBottom(v.Width, st))
-	if len(out) < room {
-		out = append(out, indented(keyRow(m.keys(), max(v.Width-talkMargin, 1), noColor), talkMargin))
-	}
-	if cursorRow != noCursor {
-		cursorRow = 1
-	}
-	return out, cursorRow, cursorCol + 1
+	return []row{canvas.Truncate(append(row(lead), said...), width)}, cursorCol
 }
 
 // Folded is s as it is searched, without case or accents.

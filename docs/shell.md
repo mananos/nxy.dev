@@ -71,9 +71,9 @@ Si elegís que no:
 La primera vez que abrís `nxy shell` en una carpeta, en una terminal, pregunta si confiás en ella y muestra qué trae de lo que Pi sólo carga con confianza: lo de `.pi` y las carpetas `.agents/skills` de ella y de las de arriba. Pregunta aunque hoy no traiga nada.
 
 ```
-   █▄  █ ▀▄ ▄▀ █   █
-   █ ▀▄█  ▄▀▄   ▀█▀
-   ▀   ▀ ▀   ▀   ▀   ▀▀
+   ▀▄   █▄  █ ▀▄ ▄▀ █   █
+    ▄▀  █ ▀▄█  ▄▀▄   ▀█▀
+   ▀    ▀   ▀ ▀   ▀   ▀   ▀▀
 
    ¿Confiás en esta carpeta?
    ~/proyectos/tienda-nueva
@@ -93,7 +93,7 @@ La primera vez que abrís `nxy shell` en una carpeta, en una terminal, pregunta 
 
 Cuenta como código lo que puede correr algo en tu PC: los ajustes (`.pi/settings.json`), MCP (`.pi/mcp.json`), las extensiones y las skills (`.pi/skills` y `.agents/skills`). Lo demás (comandos, temas e instrucciones) se nombra aparte. Si no trae nada que corra código lo dice, y si no trae nada propio las opciones hablan de lo que sume después. Con `NO_COLOR` se ve igual, sin colores.
 
-La pregunta ocupa la pantalla y se redibuja al cambiar el tamaño de la ventana. Con colores y lugar suficiente, a la izquierda va el perro, entero; si no entra entero no va, y queda el nombre arriba, o sólo el texto. Los renglones se cortan entre palabras según el ancho. Si el alto no alcanza, las opciones quedan a la vista y el texto se recorre con PgUp, PgDn o la rueda.
+La pregunta ocupa la pantalla y se redibuja al cambiar el tamaño de la ventana. A la izquierda va el perro, dibujado con puntitos (braille), en el más grande de sus tres tamaños que entre entero; si no entra ninguno queda la marca arriba, o sólo el texto. El ejemplo es el de una ventana sin lugar para el perro. En el inicio de la charla pasa lo mismo: el grande o el mediano van sobre la marca, el chico a su lado, y si no entra ninguno queda sólo la marca (`> NXY_` en un renglón cuando no entra en bloques). Sin colores se ve igual, con el color de la terminal. Los renglones se cortan entre palabras según el ancho. Si el alto no alcanza, las opciones quedan a la vista y el texto se recorre con PgUp, PgDn o la rueda.
 
 Se contesta con ↑↓ y Enter. Viene marcada «Ahora no», y recién toma teclas medio segundo después de aparecer: lo que venías escribiendo no contesta.
 
@@ -134,6 +134,8 @@ Los permisos y las preguntas del agente se contestan eligiendo. Las opciones tom
 | Enter | Confirma la elegida |
 | Tab | Si hay más de una pregunta, muestra la siguiente sin contestar |
 | Esc | Frena |
+
+Lo que abrís vos (las listas, `/help`, `/memory`, `/update`) se ve en una ventana sobre la charla, que queda atenuada detrás con su caja y su panel, con las teclas adentro y el mismo color de marco en todas. La ventana deja aire alrededor y lo que no entra se recorre, con la misma barra de recorrido de la charla en su borde derecho; sólo en una terminal de menos de 80 columnas o 24 renglones ocupa todo. En el inicio, sin charla detrás, la lista queda debajo de la marca. Los permisos y las preguntas del agente no usan la ventana: van en el lugar de la caja y cierran la que estuviera abierta.
 
 Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí o no de instalar y actualizar se contestan igual: `↑↓` eligen, Enter confirma y Esc cierra sin cambiar nada. Sólo `/model`, `/sessions` y `/login` tienen un renglón **Buscar** que recibe lo que escribís y achica la lista; en las demás escribir no hace nada. En `/model` cada modelo muestra a la derecha su esfuerzo, el de la elegida entre `‹ ›` (`←→` lo cambia), y el que está en uso lleva `✓ en uso`; en una ventana angosta no se ve el esfuerzo de los otros.
 
@@ -189,6 +191,24 @@ El título de la terminal dice siempre cómo va, con el nombre del proyecto: tra
 
 Además suena una vez cuando termina un turno o te hace una pregunta, sólo si hace 10 segundos que no tocás una tecla: un tono bajo y corto en Windows y la campana de la terminal en el resto. Lo que frenaste vos no suena. Se apaga con `nxy config set shell.sound false`.
 
+## La pantalla
+
+En la charla, el renglón de arriba dice dónde estás y quién contesta: la marca (`> NXY_`, con el `>` y el `_` en dorado), el proyecto, la rama y, a la derecha, el modelo, el esfuerzo, el % de contexto usado, el gasto y lo que falta para resumir (o el contexto que queda). Con el panel (desde 120 columnas) arriba van sólo la marca, el proyecto y la rama: el resto lo dice el panel.
+
+Si no entra todo, se saca en este orden:
+
+1. Lo que falta para resumir
+2. El gasto
+3. El esfuerzo
+4. El % de contexto
+5. La marca
+6. La rama
+7. El modelo
+
+El proyecto se corta al final. Los avisos (que no se piden permisos, que la versión es de prueba) no se sacan. Si no hay lugar ni para el modelo, el gasto queda bajo la caja. En una ventana de menos de 10 renglones no hay renglón de arriba.
+
+El perro va en el inicio y en la pregunta de confianza; en la charla, sólo en el panel, y ahí como mucho el mediano: si no entra entero va el chico y, si tampoco, ninguno.
+
 ## Leer
 
 Los pasos siguen a la vista al terminar el turno, cada uno con hasta 3 renglones de lo que dijo y cuántos faltan (si falta uno solo, se muestra ese renglón):
@@ -208,7 +228,7 @@ Si al terminar el turno estás leyendo más arriba o marcando con el mouse, las 
 
 ## La memoria del proyecto
 
-`/memory` muestra, en el lugar de la charla, lo que nxy recuerda, en tres secciones: **Reglas** (las del proyecto), **De todos tus proyectos** y **Aprendizajes**. La sección elegida queda subrayada (sin color, además entre corchetes) y debajo un renglón dice qué es:
+`/memory` muestra lo que nxy recuerda, en una ventana como la de las listas (en el inicio, debajo de la marca), con el buscador y las teclas adentro. La ventana es tan alta como la sección más larga, así no cambia al pasar de una a otra ni al buscar. `/help` se abre igual, en dos columnas (la tecla o el comando y qué hace) y por grupos, primero los comandos, y si no entra se recorre con `↑↓`, la rueda, RePág y AvPág. Las tres secciones: **Reglas** (las del proyecto), **De todos tus proyectos** y **Aprendizajes**. La sección elegida queda subrayada (sin color, además entre corchetes) y debajo un renglón dice qué es:
 
 | Sección | Qué tiene |
 | --- | --- |
@@ -225,8 +245,8 @@ En una ventana baja se sacan primero los renglones vacíos entre elementos, desp
 | `↑` `↓` | Mueve la elección |
 | `←` `→` | Cambia de sección |
 | `/` | Busca por palabras, sin distinguir mayúsculas ni acentos; Enter deja de escribir y Esc quita la búsqueda |
-| `B` o Supr | Pregunta antes de borrar, con dos opciones en el lugar de la caja: «No», marcada, y «Sí, borrarla». `↑↓` eligen, Enter confirma y Esc es no; no hay letra que confirme. En inglés se pide con `D`. Mientras se busca, sólo Supr |
-| Esc | Vuelve a la charla |
+| `B` o Supr | Pregunta antes de borrar, con dos opciones dentro de la ventana, en el lugar del buscador: «No», marcada, y «Sí, borrarla». `↑↓` eligen, Enter confirma y Esc es no; no hay letra que confirme. En inglés se pide con `D`. Mientras se busca, sólo Supr |
+| Esc | Cierra la ventana |
 
 Borrar vale para las charlas nuevas: la que está abierta sigue teniendo lo que sabía al empezar. Si llega una pregunta o un permiso, la vista se cierra.
 
@@ -279,7 +299,7 @@ El canal que pidas se guarda si aceptás, o si no hay nada que bajar. Si decís 
 
 ## `/update` en la shell
 
-Escribir `/update` hace lo mismo sin salir de la charla, en tu canal guardado (el canal se cambia sólo con `nxy update --channel`). Muestra la versión y qué cambia en el lugar de la charla, y pregunta con dos opciones, «No» marcada y «Sí, instalarla», en el lugar de la caja: las notas se recorren con la rueda, RePág y AvPág, `↑↓` y Enter eligen, y Esc o «No» cierran las dos sin cambiar nada. Enter solo es no.
+Escribir `/update` hace lo mismo sin salir de la charla, en tu canal guardado (el canal se cambia sólo con `nxy update --channel`). Muestra la versión y qué cambia en una ventana sobre la charla (en el inicio, debajo de la marca), y en la misma ventana, debajo, pregunta con dos opciones, «No» marcada y «Sí, instalarla»: las notas se recorren con la rueda, RePág y AvPág, `↑↓` y Enter eligen, y Esc o «No» cierran todo sin cambiar nada. Enter solo es no. La pregunta de instalar lo que le falta a un proveedor, en `/login`, se ve igual.
 
 La descarga corre aparte: podés seguir conversando y salir cuando quieras (salir la cancela y todo queda como estaba). Sólo hay una a la vez, y al terminar la charla dice que la nueva se usa al volver a abrir y cómo volver atrás. `/update` anda aunque el aviso de abajo esté apagado. En una copia que no es la de la shell instalada muestra el renglón para instalarla.
 

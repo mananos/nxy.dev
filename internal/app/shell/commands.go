@@ -134,5 +134,5 @@ func give(engine Chat, m *message) error {
 
 func (s *shell) help(string) {
 	s.pane = &render.Page{Words: s.Words, NoColor: s.NoColor, Title: s.Words.Say("shell.help_title"),
-		Lines: strings.Split(s.Words.Say("shell.help"), "\n")} // a row each
+		Lines: strings.Split(s.Words.Say("shell.help"), "\n"), Columns: true}
 }

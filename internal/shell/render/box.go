@@ -1,6 +1,7 @@
 package render
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -23,10 +24,6 @@ const (
 	MenuUpdate
 	MenuSupply
 )
-
-// compactBelow are the rows of a screen under which the box of messages is only
-// what is written: the conversation needs the rest.
-const compactBelow = 10
 
 // askScroll is how the text of a question that does not fit whole is gone
 // through.
@@ -120,6 +117,24 @@ func idle(v View) []span {
 	return out
 }
 
+// keyRows are the keys of said in rows of at most width cells: what has no room
+// on a row goes on in the next one.
+func keyRows(said string, width int, noColor bool) []row {
+	var keys []string
+	for _, k := range strings.Split(said, " · ") {
+		if n := len(keys) - 1; n >= 0 && keyRow(keys[n]+" · "+k, math.MaxInt, noColor).width() <= width {
+			keys[n] += " · " + k
+			continue
+		}
+		keys = append(keys, k)
+	}
+	var out []row
+	for _, k := range keys {
+		out = append(out, keyRow(k, width, noColor))
+	}
+	return out
+}
+
 // keyRow is a row of keys and what each does, told apart by " · " in said; a key
 // ends at a tab, or at the first space.
 func keyRow(said string, width int, noColor bool) row {
@@ -161,13 +176,6 @@ func window(box []row, at, most int) ([]row, int) {
 	from := min(max(at-most+1, 0), len(box)-most)
 	return box[from : from+most], at - from
 }
-
-// The box takes up to a part of the height of the screen, and never under these
-// rows.
-const (
-	boxPercent = 30
-	boxLeast   = 5
-)
 
 // capped are the rows of what is written that are shown, at most avail of them,
 // and where the cursor is in them. When some are left out, a last one, of at most
@@ -382,7 +390,7 @@ func questionBox(v View, it chat.Item, above []row, room int, noColor bool) (kep
 		if spare >= 1 && len(pinned) > 0 {
 			gap = []row{{}}
 		}
-		if spare >= 3 && v.Height >= dogFromHeight {
+		if spare >= 3 && v.Height >= tallFrom {
 			top, under = []row{{}}, []row{{}}
 		}
 	}

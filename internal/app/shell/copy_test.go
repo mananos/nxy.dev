@@ -232,7 +232,7 @@ func TestShellCopy(t *testing.T) {
 		w.type_(press(at) + release(at))
 		b.copiedNothing(t)
 		w.type_("/help\r")
-		keys := w.find("Teclas")
+		keys := w.find("Comandos")
 		w.type_(drag(keys, keys.plus(4)))
 		b.copiedNothing(t)
 	})

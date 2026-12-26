@@ -66,9 +66,10 @@ type View struct {
 }
 
 // bottom is what goes below the conversation, leaving it at least a row, where
-// the cursor is in it, the row of the plate of the box, -1 if it has none, and
-// how the question in it is gone through.
-func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, scroll askScroll) {
+// the cursor is in it, the row of the plate of the box, -1 if it has none, how
+// the question in it is gone through and the rows seen of a view in the place of
+// the box.
+func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, scroll askScroll, shown int) {
 	room := max(v.Height-2*v.margin-1, 1)
 
 	var foot []row
@@ -101,20 +102,22 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	above := append([]row{{}}, wrapAll(margined(statusLines(v)), v.Width, noColor)...)
 	var box []row
 	plated := true
-	memory, remembering := v.Pane.(*Memory)
 	switch q := asked(v); {
-	case remembering && v.Menu == nil && q == nil:
-		box, cursorRow, cursorCol = memoryBox(v, memory, max(room-len(above), 1), noColor)
-		plated = v.Height >= compactBelow
-	case v.Find != nil && v.Menu == nil && q == nil:
+	case v.Find != nil && v.Menu == nil && v.Pane == nil && q == nil:
 		box, cursorRow, cursorCol = findBox(v, max(room-len(above), 1), noColor)
 		plated = v.Height >= compactBelow
-	case v.Menu != nil:
-		wide, pad := v.Width, 0
-		if v.home { // in the column of the box, which it takes the place of
-			wide, pad = boxColumn(v, noColor)
+	case v.Menu != nil || v.Pane != nil: // at the start; over a conversation it is a window
+		// in the column of the box, which it takes the place of
+		wide, pad := boxColumn(v, noColor)
+		most := max(room-len(above), min(room, boxListLeast))
+		most = max(most-len(logo), min(most, menuLeast)) // the name keeps its place over it
+		if paneOf(v) != nil {
+			quiet := v
+			quiet.Hint = "" // it is said over it
+			box, cursorRow, cursorCol, shown = paneRows(quiet, wide, most, v.Height >= compactBelow, false, noColor)
+		} else {
+			box, cursorRow, cursorCol = menuRows(v.Words, *v.Menu, wide, most, v.Height >= compactBelow, noColor)
 		}
-		box, cursorRow, cursorCol = menuRows(v.Words, *v.Menu, wide, max(room-len(above), min(room, 4)), v.Height >= compactBelow, noColor)
 		if pad > 0 {
 			cursorCol += pad
 			for i := range box {
@@ -124,12 +127,19 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	case q != nil:
 		above, box, cursorRow, cursorCol, scroll = questionBox(v, v.Chat.Items[askedAt(v)], above, room, noColor)
 	default:
-		listed := 0                   // the rows the list asks for
-		if v.List != nil && !v.home { // at the start it is drawn over, moving nothing
+		listed := 0 // the rows the list asks for
+		if v.List != nil {
 			listed = min(len(v.List.Entries), listMost) + 2
+			if v.home { // its place is kept whatever it has, so nothing moves
+				listed = listMost + 2
+			}
 		}
 		box, cursorRow, cursorCol = writeBox(v, room, len(above)+listed, noColor)
-		if v.List != nil && !v.home { // what is going on gives way to it
+		switch {
+		case v.List == nil:
+		case v.home:
+			above = append(above, homeList(v, room-len(box), len(above), noColor)...)
+		default: // what is going on gives way to it
 			above = append(above, listOver(v, v.Width, room-len(box), noColor)...)
 		}
 		plated = v.Height >= compactBelow
@@ -153,7 +163,21 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	if cursorRow != noCursor {
 		cursorRow += len(above)
 	}
-	return out, cursorRow, cursorCol, plate, scroll
+	return out, cursorRow, cursorCol, plate, scroll, shown
+}
+
+// homeList is the place of the list over the box at the start, in at most free
+// rows of which over are taken: the list is at its end, and the name keeps its
+// place over it.
+func homeList(v View, free, over int, noColor bool) []row {
+	kept := max(min(listMost+2, max(free-over-len(logo), min(free, homeListLeast))), 0)
+	wide, pad := homeColumn(v.Width)
+	list := listOver(v, wide, kept, noColor)
+	out := make([]row, kept-len(list), kept)
+	for _, r := range list {
+		out = append(out, indented(r, pad))
+	}
+	return out
 }
 
 // boxColumn is the column of the box at the start, or of the list in its place:
@@ -186,6 +210,12 @@ func statusLines(v View) []line {
 	for _, m := range c.Queue.FollowUp {
 		queued(v.Words.Say("shell.status.follow_up", "message", oneLine(m)))
 	}
+	return append(out, hintLines(v)...)
+}
+
+// hintLines is what whoever runs the shell has to say.
+func hintLines(v View) []line {
+	var out []line
 	for _, l := range strings.Split(v.Hint, "\n") {
 		if said := oneLine(strings.TrimPrefix(l, chat.Command)); said != "" {
 			out = append(out, text(said, attention))
@@ -284,9 +314,9 @@ func footerLines(v View) []line {
 	var said []string
 	if v.home {
 		// the line of the box says who answers
-	} else if !v.paneled && headerModel(v, false) != nil { // the header says the rest
+	} else if !v.paneled && len(headerModel(v, false).model) > 0 { // the header says the rest
 		// the spend goes there, or nowhere if it does not fit; only a header
-		// without a place for any of it leaves it here
+		// without a place even for the model leaves it here
 		if _, answers := header(v, false); !answers {
 			if spent := spentWords(v.Words, c.Usage); spent != "" {
 				said = []string{spent}

@@ -119,8 +119,9 @@ func (r *remembering) refresh() {
 	v.Query = r.search.Text()
 	_, v.Cursor = r.search.Shown()
 	sought := strings.Fields(render.Folded(v.Query))
-	v.Sections = [render.MemorySections][]render.MemoryItem{}
+	v.Sections, v.All = [render.MemorySections][]render.MemoryItem{}, [render.MemorySections][]render.MemoryItem{}
 	add := func(section int, it render.MemoryItem) {
+		v.All[section] = append(v.All[section], it)
 		if matching(it, sought) {
 			v.Sections[section] = append(v.Sections[section], it)
 		}

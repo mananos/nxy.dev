@@ -10,8 +10,8 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// Menu is a list that takes the place of the box: to choose from, or only to be
-// read.
+// Menu is a list to choose from, or only to be read: over a conversation it is in
+// a window, and at the start it takes the place of the box.
 type Menu struct {
 	Kind  MenuKind
 	Title string
@@ -21,6 +21,9 @@ type Menu struct {
 	Filter  string      // what was written to narrow the list
 	Empty   string      // said when there are no entries
 	Entries []MenuEntry // the ones that pass the filter
+	// All are those of the list, filtered or not: it keeps the size they ask for
+	// while it is searched. Nil if Entries are all.
+	All []MenuEntry
 	// Selected is the entry chosen; of a list only to be read, the first row
 	// shown.
 	Selected int
@@ -41,26 +44,58 @@ type MenuEntry struct {
 	Level  int
 }
 
-// menuRows draws a menu in at most most rows, which scroll to keep the
-// selected entry in view, and finds where the cursor goes: after what is written
-// in the search, and nowhere in a list without one. A framed one has its title on
-// the line and its help under the frame.
+// menuRows draws a menu in at most most rows, with its help under it. It is how
+// a list is seen out of a window. A framed one has its title on the line.
 func menuRows(w *words.Words, m Menu, width, most int, framed, noColor bool) (out []row, cursorRow, cursorCol int) {
-	cursorRow = noCursor
 	n, lead := most-1, 0
 	if framed {
 		n, lead = most-2, talkMargin
 	}
 	var foot []row
 	if n >= 2 {
-		n--
-		if m.Info {
-			said := cmp.Or(m.Help, w.Say("shell.menu.help_info"))
-			foot = wrap(line{spans: []span{{said, dim}}, cut: true}, width-lead, noColor)
-		} else {
-			foot = []row{keyRow(cmp.Or(m.Help, w.Say("shell.menu.help")), width-lead, noColor)}
-		}
+		foot = menuKeys(w, m, width-lead, noColor)
+		foot = foot[:min(len(foot), n-1)]
+		n -= len(foot)
 	}
+	title, body, cursorRow, cursorCol, through := menuBody(w, m, width, n, framed, noColor)
+	st := edge(true, noColor) // every window has the frame of the lists
+	head := row(canvas.Truncate(title, width))
+	if framed {
+		head = frameTop(title, nil, width, st)
+	}
+	out = []row{head}
+	for _, r := range body {
+		if framed {
+			r = sided(r, width, st)
+		}
+		out = append(out, r)
+	}
+	if framed {
+		out = append(out, frameBottom(width, st))
+		sidebar(out, through, width, st)
+	}
+	for _, r := range foot {
+		out = append(out, indented(r, lead))
+	}
+	return out, cursorRow, min(cursorCol, max(width-1, 0))
+}
+
+// menuKeys are the rows that say which keys a menu takes, of width cells.
+func menuKeys(w *words.Words, m Menu, width int, noColor bool) []row {
+	said := "shell.menu.help"
+	if m.Info {
+		said = "shell.menu.help_info"
+	}
+	return keyRows(cmp.Or(m.Help, w.Say(said)), width, noColor)
+}
+
+// menuBody is what a menu of width cells says on the line of its title, and the
+// rows under it, at most n of them, which scroll to keep the selected entry in
+// view. The cursor goes after what is written in the search, and nowhere in a
+// list without one: its row counts that of the title, and its column the sides
+// of a framed one.
+func menuBody(w *words.Words, m Menu, width, n int, framed, noColor bool) (title []canvas.Cell, out []row, cursorRow, cursorCol int, through scrolled) {
+	cursorRow = noCursor
 	// the list has a space on each side of the frame; the models have more room:
 	// further from the side, and air around
 	inner, indent, airy := width, 0, false
@@ -74,29 +109,21 @@ func menuRows(w *words.Words, m Menu, width, most int, framed, noColor bool) (ou
 	// not oneLine: a space just written is seen
 	filter := strings.ReplaceAll(Clean(m.Filter), "\n", " ")
 
-	var title []canvas.Cell
 	var onTitle []span // what was written, with no row for it
 	if m.Info {
-		title = canvas.Cells(m.Title, theme(noColor)[bold])
+		title = titleOf(m.Title, false, true, nil, noColor)
 	} else {
 		if !searched && m.Search != "" && filter != "" {
 			onTitle = []span{{filter, plain}}
 		}
 		title = titleOf(m.Title, false, true, onTitle, noColor)
 	}
-	st := edge(!m.Info, noColor)
-	head := row(canvas.Truncate(title, width))
-	if framed {
-		// the corner, a piece of line and a space are before the title
-		head = frameTop(title, nil, width, st)
-	}
 	if onTitle != nil {
 		cursorRow, cursorCol = 0, row(title).width()
-		if framed {
+		if framed { // the corner, a piece of line and a space are before it
 			cursorCol += 3
 		}
 	}
-	out = []row{head}
 
 	if n > 0 {
 		var search []row
@@ -121,7 +148,29 @@ func menuRows(w *words.Words, m Menu, width, most int, framed, noColor bool) (ou
 			}
 			n--
 		}
-		rows, chosen := listRows(w, m, inner, n, noColor)
+		// air is what the rows of a list have around them in n rows
+		air := func(rows []row, n int) (before, after int) {
+			switch {
+			case airy && len(rows) <= n-2:
+				return 1, 1
+			case searched && len(rows) < n:
+				return 1, 0
+			}
+			return 0, 0
+		}
+		if !m.Info { // what is only read takes what there is
+			n = min(n, menuMost)
+		}
+		// the rows that all the entries ask for are those it takes
+		if m.All != nil {
+			full := m
+			full.Entries, full.Selected = m.All, 0
+			all, _, _, _ := listRows(w, full, inner, n, noColor)
+			before, after := air(all, n)
+			n = before + len(all) + after
+		}
+		rows, chosen, above, below := listRows(w, m, inner, n, noColor)
+		listed := len(rows)
 		for i := range rows {
 			rows[i] = indented(rows[i], indent)
 		}
@@ -132,26 +181,15 @@ func menuRows(w *words.Words, m Menu, width, most int, framed, noColor bool) (ou
 			}
 			rows[chosen] = striped(rows[chosen:chosen+1], selectedBehind, side)[0]
 		}
-		switch {
-		case airy && len(rows) <= n-2:
-			rows = append(append([]row{{}}, rows...), row{})
-		case searched && len(rows) < n:
-			rows = append([]row{{}}, rows...)
+		before, after := air(rows, n)
+		through = scrolled{at: len(search) + before, rows: listed, above: above, below: below}
+		rows = append(append(make([]row, before), rows...), make([]row, after)...)
+		for m.All != nil && len(rows) < n {
+			rows = append(rows, row{})
 		}
-		for _, r := range append(search, rows...) {
-			if framed {
-				r = sided(r, width, st)
-			}
-			out = append(out, r)
-		}
+		out = append(search, rows...)
 	}
-	if framed {
-		out = append(out, frameBottom(width, st))
-	}
-	for _, r := range foot {
-		out = append(out, indented(r, lead))
-	}
-	return out, cursorRow, min(cursorCol, max(width-1, 0))
+	return title, out, cursorRow, cursorCol, through
 }
 
 // effortSaid is the level of the entry chosen, between the marks of the keys
@@ -185,9 +223,9 @@ func noteOf(w *words.Words, m Menu) string {
 	return w.Say("shell.menu.current")
 }
 
-// listRows are the n rows of the entries that are shown, and which of them is
-// that of the chosen one, -1 for none.
-func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int) {
+// listRows are the n rows of the entries that are shown, which of them is
+// that of the chosen one, -1 for none, and how many are over and under them.
+func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int, int, int) {
 	var all []line
 	var group []int               // of each line, the one that names its group; -1 for none
 	at, header, below := 0, -1, 0 // below: the rows of the chosen one after its own
@@ -198,7 +236,7 @@ func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int) {
 	for _, e := range m.Entries {
 		names = max(names, Width(oneLine(e.Text)))
 	}
-	column := max(names+3, min(width/3, 28))
+	column := max(names+3, min(width/menuColumnPart, menuColumnMost))
 	// gap are the cells between the name of the one in use and its mark
 	gap := func(name string) int {
 		if levels > 0 && 2+column+Width(note) <= width-levels-2 {
@@ -268,7 +306,8 @@ func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int) {
 			rows = append(rows, wrap(l, width, noColor)...)
 		}
 		from := max(min(m.Selected, len(rows)-n), 0)
-		return rows[from:min(from+n, len(rows))], -1
+		to := min(from+n, len(rows))
+		return rows[from:to], -1, from, len(rows) - to
 	}
 	from := max(min(at-n/2, len(all)-n), 0)
 	if n > below {
@@ -286,24 +325,32 @@ func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int) {
 	if len(m.Entries) > 0 && at-from < len(rows) {
 		chosen = at - from
 	}
-	return rows, chosen
+	return rows, chosen, from, len(all) - from - len(shown)
 }
 
 // menuWidth are the cells a framed list takes for none of its lines to be cut.
 func menuWidth(w *words.Words, m Menu, noColor bool) int {
-	note, levels := 2+Width(noteOf(w, m)), effortWidth(m.Entries)
+	help := keyRow(cmp.Or(m.Help, w.Say("shell.menu.help")), math.MaxInt, noColor).width() + talkMargin
+	return max(menuEntries(w, m, noColor), help)
+}
+
+// menuEntries are those it takes for none of its entries to be cut.
+func menuEntries(w *words.Words, m Menu, noColor bool) int {
+	all := m.All // it is as wide while it is searched
+	if all == nil {
+		all = m.Entries
+	}
+	note, levels := 2+Width(noteOf(w, m)), effortWidth(all)
 	if levels > 0 {
 		levels += 2
 	}
 	entries := 0
-	for _, e := range m.Entries {
+	for _, e := range all {
 		n := 2 + Width(oneLine(e.Text)) // after the mark of the chosen one
 		if e.Current {
 			n += note
 		}
 		entries = max(entries, n+levels, Width(oneLine(e.Group)))
 	}
-	entries += 5 // the frame, the room at its sides and that of the models
-	help := keyRow(cmp.Or(m.Help, w.Say("shell.menu.help")), math.MaxInt, noColor).width() + talkMargin
-	return max(entries, help)
+	return entries + 5 // the frame, the room at its sides and that of the models
 }

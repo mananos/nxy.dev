@@ -132,19 +132,13 @@ func TestShellPane(t *testing.T) {
 	t.Cleanup(func() { delete(own, "prueba") })
 
 	for command, shown := range map[string]string{"/help": "Ayuda", "/prueba": "vista de prueba"} {
-		t.Run(command+" takes the place of the conversation only, and esc goes back", func(t *testing.T) {
+		t.Run(command+" is a window over the conversation, and esc goes back", func(t *testing.T) {
 			w := start(t)
 			long(w)
 			w.type_(pageUp)
 			before := w.until("up", func(s string) bool { return !strings.Contains(s, "renglón 80") })
 			w.type_(command + "\r")
-			view := w.until("the view", func(s string) bool { return strings.Contains(s, shown) })
-			if strings.Contains(view, "renglón") {
-				t.Fatalf("the conversation is still there:\n%s", view)
-			}
-			if below(view) != below(before) {
-				t.Fatalf("the box or what is under it changed:\n%q\n%q", below(before), below(view))
-			}
+			w.until("the view", func(s string) bool { return strings.Contains(s, shown) && s != before })
 			w.type_("\x1b")
 			w.until("where it was", func(s string) bool { return s == before })
 			select {
@@ -163,4 +157,19 @@ func TestShellPane(t *testing.T) {
 		w.happen(chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskConfirm, Title: "¿Seguimos?"}})
 		w.sees("¿Seguimos?")
 	})
+}
+
+// pageThrough pages down what is in a window until it does not move, for all of it
+// to have been written.
+func (w *world) pageThrough() {
+	w.t.Helper()
+	for range 10 {
+		before := w.screen.visible()
+		w.type_(pageDown)
+		for end := time.Now().Add(300 * time.Millisecond); w.screen.visible() == before; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				return
+			}
+		}
+	}
 }

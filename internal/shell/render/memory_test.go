@@ -211,3 +211,63 @@ func TestMemoryRender(t *testing.T) {
 		mustContain(t, drawnMemory(t, m, 80, 8), "› Sí, borrarla")
 	})
 }
+
+// TestMemoryHeight: the window of the memory is as tall as its longest section,
+// and stays so from one to another and while it is searched.
+func TestMemoryHeight(t *testing.T) {
+	full := func(n int) *Memory {
+		m := remembering(false)
+		for range n {
+			m.Sections[MemoryLearnings] = append(m.Sections[MemoryLearnings], MemoryItem{Alias: "A9", Text: "otra"})
+		}
+		m.All = m.Sections
+		return m
+	}
+	tall := func(m *Memory) int {
+		t.Helper()
+		s := painted(t, View{Words: m.Words, Project: "tienda", Chat: talked(36000), Title: "t", Pane: m, Width: 140, Height: 50})
+		top := rowWith(s, 50, "╭─ memoria")
+		if top < windowAir {
+			t.Fatalf("no window:\n%s", s.text())
+		}
+		left := columnOf(s, top, "╭─ memoria")
+		for y := top + 1; y < 50; y++ {
+			if s.Cell(y, left).Text == "╰" {
+				return y - top + 1
+			}
+		}
+		t.Fatalf("it does not close:\n%s", s.text())
+		return 0
+	}
+	empty := tall(&Memory{Words: es, Project: "tienda"})
+	if empty < memoryLeast+2 || empty > 20 {
+		t.Errorf("empty is %d rows", empty)
+	}
+	long := full(12)
+	h := tall(long)
+	if h <= empty || h > 50-2*windowAir {
+		t.Errorf("with much it is %d rows, empty %d", h, empty)
+	}
+	if most := tall(full(80)); most != 50-2*windowAir {
+		t.Errorf("with too much it is %d rows", most)
+	}
+	for section := range MemorySections {
+		long.Section, long.Selected = section, 0
+		if got := tall(long); got != h {
+			t.Errorf("section %d: %d rows, not %d", section, got, h)
+		}
+	}
+	long.Section, long.Searching, long.Query = MemoryRules, true, "zzz"
+	long.Sections = [MemorySections][]MemoryItem{}
+	if got := tall(long); got != h {
+		t.Errorf("searching: %d rows, not %d", got, h)
+	}
+
+	// at the start the dog fits over it
+	s := painted(t, View{Words: es, Project: "tienda", Pane: &Memory{Words: es, Project: "tienda"}, Width: 140, Height: 40})
+	top := rowWith(s, 40, "╭─ memoria")
+	dog := strings.IndexFunc(s.text(), func(r rune) bool { return r > '⠀' && r <= '⣿' })
+	if top < 0 || dog < 0 || dog > strings.Index(s.text(), "╭─ memoria") {
+		t.Errorf("no dog over it:\n%s", s.text())
+	}
+}

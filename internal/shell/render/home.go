@@ -7,6 +7,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // The start of a conversation is what is on the screen until its first message:
@@ -33,37 +34,48 @@ func untouched(c chat.Chat) bool {
 }
 
 // homed reports whether the screen is laid out as the start, which stays under
-// a list: with another view in its place or in a low window it is that of a
-// conversation.
+// a list or another view: in a low window it is that of a conversation.
 func homed(v View) bool {
-	return v.Pane == nil && v.Height >= compactBelow && v.Sent == "" && untouched(v.Chat) && asked(v) == nil
+	return v.Height >= compactBelow && v.Sent == "" && untouched(v.Chat) && asked(v) == nil
 }
 
 // AtHome reports whether the start has the screen, and its keys with it.
-func AtHome(v View) bool { return v.Menu == nil && homed(v) }
+func AtHome(v View) bool { return v.Menu == nil && v.Pane == nil && homed(v) }
 
-// logo is the name in blocks, and after its last row the cursor of the brand.
-var logo = []string{"█▄  █ ▀▄ ▄▀ █   █", "█ ▀▄█  ▄▀▄   ▀█▀ ", "▀   ▀ ▀   ▀   ▀  "}
+// logo is the name in blocks, and around it the mark of the brand: what goes
+// before it and, after its last row, the cursor.
+var (
+	logoBefore = []string{"▀▄   ", " ▄▀  ", "▀    "}
+	logo       = []string{"█▄  █ ▀▄ ▄▀ █   █", "█ ▀▄█  ▄▀▄   ▀█▀ ", "▀   ▀ ▀   ▀   ▀  "}
+)
 
 const logoCursor = " ▀▀"
 
-// Logo are the rows of the name in blocks with the cursor of the brand, all of
-// them starting at the same column.
+// Logo are the rows of the mark with its name in blocks, all of them starting
+// at the same column.
 func Logo(noColor bool) [][]canvas.Cell {
 	look := looks(noColor)
+	mark := look(canvas.Yellow, 0, true)
 	var out [][]canvas.Cell
 	for i, l := range logo {
-		r := canvas.Cells(l, look(canvas.Text, 0, true))
+		r := canvas.Cells(logoBefore[i], mark)
+		r = append(r, canvas.Cells(l, look(canvas.Text, 0, true))...)
 		if i == len(logo)-1 {
-			r = append(r, canvas.Cells(logoCursor, look(canvas.Yellow, 0, true))...)
+			r = append(r, canvas.Cells(logoCursor, mark)...)
 		}
 		out = append(out, r)
 	}
 	return out
 }
 
-// homeWidth is the most cells of the column of the start.
-const homeWidth = 74
+// markRow is the mark of the brand in one row.
+func markRow(w *words.Words, noColor bool) row {
+	look := looks(noColor)
+	gold := look(canvas.Gold, 0, true)
+	out := row(canvas.Cells("> ", gold))
+	out = append(out, canvas.Cells(w.Say("shell.mark"), look(canvas.Text, 0, true))...)
+	return append(out, canvas.Cells("_", gold)...)
+}
 
 // homeColumn is the column of the box and of the saved conversations in one of
 // width cells: how wide it is and the cells before it.
@@ -72,19 +84,18 @@ func homeColumn(width int) (wide, pad int) {
 	return wide, (width - wide) / 2
 }
 
-// home is the start as a Pane: said are the rows of the conversation so far,
-// and covered those at its end that a list is over.
+// home is the start as a Pane: said are the rows of the conversation so far.
 type home struct {
 	view    View
 	said    Pane
 	noColor bool
-	covered int
 }
 
-// Rows are the notices of the conversation and, down to the box, the dog, the
-// name and the saved conversations. What does not fit gives way: first the dog
-// gets small, then it goes. The name and the saved conversations are seen whole
-// or not at all.
+// Rows are the notices of the conversation and, down to the box or the list in
+// its place, the dog, the name and the saved conversations, which are left out
+// with a list open. What does not fit gives way: first a smaller dog is taken,
+// then there is none. The dog, the name and the saved conversations are seen
+// whole or not at all.
 func (h home) Rows(width, height int) [][]canvas.Cell {
 	if height <= 0 {
 		return nil
@@ -98,9 +109,13 @@ func (h home) Rows(width, height int) [][]canvas.Cell {
 		free-- // a row apart
 	}
 	wide, pad := homeColumn(width)
-	list := recentRows(h.view, wide, free, h.noColor)
-	if h.view.Marked > 0 && len(list) == 0 {
-		list = recentRows(h.view, wide, height-len(said), h.noColor)
+	var list []row
+	// with a list or another view open the keys are its
+	if h.view.Menu == nil && h.view.List == nil && h.view.Pane == nil {
+		list = recentRows(h.view, wide, free, h.noColor)
+		if h.view.Marked > 0 && len(list) == 0 {
+			list = recentRows(h.view, wide, height-len(said), h.noColor)
+		}
 	}
 	for i := range list {
 		list[i] = indented(list[i], pad)
@@ -109,7 +124,7 @@ func (h home) Rows(width, height int) [][]canvas.Cell {
 	if len(list) > 0 {
 		room-- // a row apart
 	}
-	art, named := h.art(width, room)
+	art := h.art(width, room)
 	if len(art) > 0 && len(list) > 0 {
 		art = append(art, row{})
 	}
@@ -125,21 +140,6 @@ func (h home) Rows(width, height int) [][]canvas.Cell {
 	for _, r := range art {
 		out = append(out, r)
 	}
-	// what a list is over, even in part, goes
-	blank := func(from, to int) {
-		if to > height-h.covered {
-			clear(out[max(from, 0):max(to, 0)])
-		}
-	}
-	end := len(out) - len(list)
-	if h.view.Menu != nil && len(list) > 0 { // with a list open there are none: the keys are its
-		clear(out[end:])
-	}
-	blank(end, len(out))
-	if len(list) > 0 && named > 0 {
-		end-- // the row apart
-	}
-	blank(end-named, end)
 	return out
 }
 
@@ -175,15 +175,9 @@ func recentRows(v View, width, height int, noColor bool) []row {
 	return out
 }
 
-// besideGap are the cells between the small dog and the name beside it.
-const besideGap = 4
-
-// art is the big dog over the name, or the medium one, or the small one beside
-// the name, or only the name, in at most width by height cells and centered.
-// named are the last rows of it that go as one with the name. There is no dog
-// without colors.
-func (h home) art(width, height int) (out []row, named int) {
-	look := looks(h.noColor)
+// art is the biggest dog that fits whole over the name, or the smallest one
+// beside it, or only the name, in at most width by height cells and centered.
+func (h home) art(width, height int) (out []row) {
 	var name []row
 	for _, r := range Logo(h.noColor) {
 		name = append(name, r)
@@ -191,10 +185,10 @@ func (h home) art(width, height int) (out []row, named int) {
 	nameWidth := name[len(name)-1].width()
 	if height < len(name) || nameWidth > width {
 		if height <= 0 {
-			return nil, 0
+			return nil
 		}
-		short := canvas.Truncate(canvas.Cells(h.view.Words.Say("shell.box.nxy"), look(canvas.Text, 0, true)), width)
-		return []row{indented(short, (width-row(short).width())/2)}, 1
+		short := canvas.Truncate(markRow(h.view.Words, h.noColor), width)
+		return []row{indented(short, (width-row(short).width())/2)}
 	}
 	centered := func() []row {
 		for i := range name {
@@ -202,24 +196,25 @@ func (h home) art(width, height int) (out []row, named int) {
 		}
 		return name
 	}
-	if h.noColor {
-		return centered(), len(name)
-	}
-	for _, drawing := range []func() []row{homeDog, smallDog} {
-		art := drawing()
-		dog := len(art[0])
-		if len(art)+1+len(name) > height || dog > width {
+	dogs := Dogs(h.noColor)
+	last := len(dogs) - 1
+	for _, art := range dogs[:last] {
+		dog := row(art[0]).width()
+		if len(art)+len(name) > height || dog > width {
 			continue
 		}
 		for _, cells := range art {
 			out = append(out, indented(cells, (width-dog)/2))
 		}
-		return append(append(out, row{}), centered()...), len(name)
+		if len(out)+len(name) < height { // the row of air gives way first
+			out = append(out, row{})
+		}
+		return append(out, centered()...)
 	}
-	art := tinyDog()
-	wide := len(art[0]) + besideGap + nameWidth
+	art := dogs[last]
+	wide := row(art[0]).width() + besideGap + nameWidth
 	if len(art) > height || wide > width {
-		return centered(), len(name)
+		return centered()
 	}
 	top := (len(art) - len(name)) / 2
 	for y, cells := range art {
@@ -229,8 +224,7 @@ func (h home) art(width, height int) (out []row, named int) {
 		}
 		out = append(out, line)
 	}
-	// the name is in the middle: what covers part of it covers all
-	return out, len(out)
+	return out
 }
 
 // homeTitle is what the line of the box says at the start: the project and the

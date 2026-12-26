@@ -155,7 +155,7 @@ Enter envía    /help comandos`
 			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 100}))
 			return s.text()
 		}
-		mustContain(t, draw(f), "casa · otro/chico · effort low · contexto 12k/200k (6%) · gasto $0.50")
+		mustContain(t, draw(f), "casa · otro/chico · esfuerzo low · contexto 12k/200k (6%) · gasto $0.50")
 		f.Usage.Partial = true
 		f.Context = &chat.ContextUse{Window: ptr(200000)}
 		mustContain(t, draw(f), "contexto máx. 200k · gasto al menos $0.50")
@@ -843,7 +843,7 @@ func TestRenderLanguages(t *testing.T) {
 	}{
 		{name: "footer", view: View{NoAsk: true, Chat: chat.Chat{Model: "a/b", Effort: "low", Items: said,
 			Context: &chat.ContextUse{Used: ptr(12000), Window: ptr(200000)}, Usage: chat.Spend{Cost: ptr(0.5)}}},
-			es: []string{"no pide permisos · a · b · effort low · contexto 12k/200k (6%) · gasto $0.50"},
+			es: []string{"no pide permisos · a · b · esfuerzo low · contexto 12k/200k (6%) · gasto $0.50"},
 			en: []string{"not asking for permission · a · b · effort low · context 12k/200k (6%) · spent $0.50"}},
 		{name: "window only", view: footer(chat.Chat{Items: said, Context: &chat.ContextUse{Window: ptr(1000)},
 			Usage: chat.Spend{Cost: ptr(1.0), Partial: true}}),
@@ -919,7 +919,7 @@ func TestRenderLanguages(t *testing.T) {
 			es: []string{"m  actual", "↑↓ elegir    Enter confirmar    Esc cerrar"},
 			en: []string{"m  current", "↑↓ choose    Enter confirm    Esc close"}},
 		{name: "menu to read", view: View{Menu: &Menu{Title: "t", Info: true}},
-			es: []string{"↑↓ · Esc, Enter o escribir cierran"}, en: []string{"↑↓ · Esc, Enter or typing closes it"}},
+			es: []string{"Esc, Enter o escribir cierran"}, en: []string{"Esc, Enter or typing closes it"}},
 		{name: "one earlier", view: View{Chat: chat.Chat{Items: said}}, from: 1,
 			es: []string{"— 1 entrada anterior —"}, en: []string{"— 1 earlier entry —"}},
 		{name: "earlier", view: View{Chat: chat.Chat{Items: []chat.Item{said[0], said[0]}}}, from: 2,

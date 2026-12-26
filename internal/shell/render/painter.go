@@ -28,6 +28,8 @@ type Painter struct {
 	left             int // cells of the screen before the column
 	// cols are the cells of that screen, and box those of a row of what is written
 	cols, box int
+	// windowed: a window is over the conversation on the last screen
+	windowed bool
 }
 
 // BoxWidth are the cells of a row of what is written: as on the last screen, or
@@ -36,7 +38,7 @@ func (p *Painter) BoxWidth(cols int) int {
 	if p.cols == cols && p.box > 0 {
 		return p.box
 	}
-	return textWidth(alone(cols, dogFromHeight, 0).main, true)
+	return textWidth(alone(cols, tallFrom, 0).main, true)
 }
 
 // Room are the rows of the main place on the last screen.
@@ -126,9 +128,20 @@ func (p *Painter) Paint(v View) string {
 	// the panel takes its column only if it has something to say
 	_, edgeRows := margins(v.Width, v.Height)
 	full, screen := v.Width, columns(v.Width, v.Height)
-	start := v.Pane == nil && untouched(v.Chat)
-	screen.dog = screen.dog && !start // the big one is in the main place
+	start := untouched(v.Chat)
 	v.home = homed(v)
+	// a question takes the keys, and is seen below
+	if asked(v) != nil {
+		v.Menu, v.Pane = nil, nil
+	}
+	// a list or another view over a conversation is a window: what is behind is
+	// painted as if it were not there, and what the shell has to say is said in it
+	over := v
+	p.windowed = (v.Menu != nil || v.Pane != nil) && !v.home
+	if p.windowed {
+		v.Menu, v.Pane, v.Hint = nil, nil, ""
+		p.talk.mark = nil
+	}
 	var sections []section
 	if screen.panel > 0 && !v.home {
 		sections = panelSections(v, screen.panel-panelAround, p.NoColor)
@@ -143,37 +156,11 @@ func (p *Painter) Paint(v View) string {
 		boxed, _ = homeColumn(v.Width)
 	}
 	p.cols, p.box = full, textWidth(boxed, v.Height >= compactBelow)
-	foot, cursorRow, cursorCol, plate, scroll := bottom(v, p.NoColor)
+	foot, cursorRow, cursorCol, plate, scroll, shown := bottom(v, p.NoColor)
 	p.scroll = scroll
-	// at the start a list is drawn over what is there without it, so that
-	// nothing moves
-	var menu []row
-	if v.home && v.Menu != nil {
-		menu = foot
-		if len(menu) > 0 && len(menu[0]) == 0 { // without the row of air over it
-			menu = menu[1:]
-			if cursorRow != noCursor {
-				cursorRow--
-			}
-		}
-		bare := v
-		bare.Menu = nil
-		foot, _, _, plate, _ = bottom(bare, p.NoColor)
-	}
 	main := Pane(&p.talk)
 	if start {
-		covered := 0 // the rows of the main place that a list is over
-		switch {
-		case menu != nil:
-			covered = len(menu) - len(foot)
-		case v.home && v.List != nil:
-			wide, _ := homeColumn(v.Width)
-			above := max(plate, 0) // the rows of the foot over the box
-			covered = len(listOver(v, wide, height-len(foot)+above, p.NoColor)) - above
-		}
-		main = home{v, &p.talk, p.NoColor, max(covered, 0)}
-	} else if v.Pane != nil {
-		main = v.Pane
+		main = home{v, &p.talk, p.NoColor}
 	}
 	var head []row
 	if headed(v) {
@@ -181,30 +168,11 @@ func (p *Painter) Paint(v View) string {
 	}
 	p.talk.shown = p.talk.shown[:0] // only the conversation is marked
 	rows, at, room := compose(head, main, foot, v.Width, height)
-	if menu != nil { // down to the end of the screen
-		clear(rows[at:])
-		from := max(len(rows)-len(menu), 0)
-		cut := len(menu) - (len(rows) - from) // of a screen too low for all of it
-		for i, r := range menu[cut:] {
-			rows[from+i] = r
-		}
-		if cursorRow != noCursor {
-			cursorRow = max(from+cursorRow-cut, 0) - at
-		}
-	}
 	p.width, p.room, p.top, p.left = v.Width, room, edgeRows+at-room, screen.left
 	p.talk.invert(rows[at-room:at], p.width)
 	p.talk.highlight(rows[at-room:at], p.width)
-	if v.home && v.List != nil { // over what is there, down to the box
-		wide, pad := homeColumn(v.Width)
-		top := at + max(plate, 0)
-		list := listOver(v, wide, top, p.NoColor)
-		for i, r := range list {
-			rows[top-len(list)+i] = indented(r, pad)
-		}
-	}
 	// the empty row over the box, if there is room for it, tells what is new
-	if n := p.talk.unseen(v.Width); v.Pane == nil && n > 0 && at < len(rows) && len(rows[at]) == 0 {
+	if n := p.talk.unseen(v.Width); n > 0 && at < len(rows) && len(rows[at]) == 0 {
 		said := line{spans: []span{{p.Words.Say("shell.scroll.new", "n", n), attention}}, cut: true}
 		rows[at] = wrap(margined([]line{said})[0], v.Width, p.NoColor)[0]
 	}
@@ -216,7 +184,8 @@ func (p *Painter) Paint(v View) string {
 		if plate >= 0 {
 			plate += at
 		}
-		beside = leashed(beside, sections, screen, plate, at, height, v.Chat.Turn.Running, waiting(v), p.NoColor)
+		beside = leashed(beside, sections, screen, plate, at, height, v.Chat.Turn.Running, waiting(v),
+			start, p.NoColor) // at the start the dog is in the main place
 	}
 	// the position bar goes in the margin of the column, if there is one
 	if x := v.Width + 1; main == Pane(&p.talk) && screen.left+x < full {
@@ -245,7 +214,26 @@ func (p *Painter) Paint(v View) string {
 	if cursorRow == noCursor {
 		cursor = -1
 	}
-	return p.frame.Paint(out, full, v.Height, cursor, screen.left+cursorCol)
+	cursorX := screen.left + cursorCol
+	if p.windowed {
+		faded(out, p.NoColor)
+		window, x, y, wide, at, col, rows := windowed(over, full, v.Height, p.NoColor)
+		shown = rows
+		for len(out) < y+len(window) {
+			out = append(out, nil)
+		}
+		for i, r := range window {
+			out[y+i] = overlaid(out[y+i], r, x, wide)
+		}
+		cursor, cursorX = -1, x+col
+		if at != noCursor {
+			cursor = y + at
+		}
+	}
+	if shown > 0 { // what is gone through is the view in a frame
+		p.room = shown
+	}
+	return p.frame.Paint(out, full, v.Height, cursor, cursorX)
 }
 
 // Close returns the conversation as it is left in a terminal that scrolls, from
@@ -279,10 +267,6 @@ func wrapAll(lines []line, width int, noColor bool) []row {
 	}
 	return out
 }
-
-// talkMargin are the cells at the left of the conversation, where the bar of
-// what is lit goes.
-const talkMargin = 2
 
 // margined puts the lines of the conversation after its margin. A command that
 // is left to be copied stays at the start.
