@@ -218,7 +218,7 @@ func TestShellTrustLook(t *testing.T) {
 	outside := t.TempDir()
 	dirty := asked("es", canvas.NoColor, outside+"\x1b[2J", "/arriba\x1b]0;x\a\n/.agents/skills")
 	has(dirty, "\n   "+outside+"\n", "· /arriba /.agents/skills\n")
-	lacks(dirty, "\x1b", "\a", "~")
+	lacks(dirty, "\x1b", "\a", " ~") // a temporary folder may have one inside: RUNNER~1
 
 	// a folder that does not fit in the column takes the narrow form, and is said
 	// whole for the terminal to wrap
