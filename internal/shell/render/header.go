@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,112 +12,120 @@ import (
 // start the line of the box says it.
 func headed(v View) bool { return !v.home && v.Project != "" && v.Height >= compactBelow }
 
-// headerModel is who answers and how full the conversation is, for the end of the
-// header where there is no panel to say it: nil if there is nothing to say or no
-// room for it. What was spent and what is left go after, as far as they fit and
-// in that order.
-func headerModel(v View, noColor bool) row {
+// answering is who answers and how full the conversation is, part by part, as the
+// end of the header says it: left is what is left until it sums up. A part that
+// is not known is empty.
+type answering struct{ model, effort, context, spent, left row }
+
+// headerModel are those parts, for where there is no panel to say them: none if
+// the model is not known or does not fit beside the project.
+func headerModel(v View, noColor bool) (parts answering) {
 	if v.paneled || !headed(v) {
-		return nil
+		return parts
 	}
 	look := looks(noColor)
 	_, model := modelName(v)
-	if model == "" {
-		return nil
+	// it leaves the project its place
+	if model == "" || Width(model) > v.Width-Width(oneLine(v.Project))-2 {
+		return parts
 	}
-	out := row(canvas.Cells(model, look(canvas.Text, 0, true)))
-	if effort := oneLine(v.Chat.Effort); effort != "" {
-		out = append(out, canvas.Cells("  "+effort, look(canvas.Secondary, 0, false))...)
+	// after are the cells of said, apart from what goes before them
+	after := func(gap, said string, style canvas.Style) row {
+		if said == "" {
+			return nil
+		}
+		return canvas.Cells(gap+said, style)
 	}
 	full := contextWords(v.Words, v.Chat.Context)
 	if u := v.Chat.Context; u != nil && u.Used != nil && u.Window != nil && *u.Window > 0 {
 		full = strconv.Itoa(int(int64(*u.Used)*100/int64(*u.Window))) + "%"
 	}
-	if full != "" {
-		out = append(out, canvas.Cells("   "+full, look(canvas.Text, 0, false))...)
-	}
-	// it leaves the project its place
-	room := v.Width - Width(oneLine(v.Project)) - 2
-	if out.width() > room {
-		return nil
-	}
-	// what is added does not cut the branch either
-	if branch := oneLine(v.Branch); branch != "" {
-		room -= Width("  ·  " + branch)
-	}
-	for _, said := range []string{spentWords(v.Words, v.Chat.Usage), leftWords(v.Words, v.Chat.Context)} {
-		if said == "" {
-			continue
-		}
-		cells := canvas.Cells("   "+said, look(canvas.Secondary, 0, false))
-		if out.width()+row(cells).width() > room {
-			break
-		}
-		out = append(out, cells...)
-	}
-	return out
+	second := look(canvas.Secondary, 0, false)
+	parts.model = canvas.Cells(model, look(canvas.Text, 0, true))
+	parts.effort = after("  ", oneLine(v.Chat.Effort), second)
+	parts.context = after("   ", full, look(canvas.Text, 0, false))
+	parts.spent = after("   ", spentWords(v.Words, v.Chat.Usage), second)
+	parts.left = after("   ", leftWords(v.Words, v.Chat.Context), second)
+	return parts
 }
 
-// headerRows are the header, which stays over the conversation: the project, the
-// branch and, if the version is one of trial or tools run without asking, what
-// says so, which is the last thing to be cut. Without room for both, the version
+// headerRows are the header, which stays over the conversation: the mark, the
+// project, the branch, who answers and, if the version is one of trial or tools
+// run without asking, what says so. Without room for both warnings, the version
 // goes on the row under.
 func headerRows(v View, noColor bool) []row {
 	rows, _ := header(v, noColor)
 	return rows
 }
 
-// header is headerRows and whether who answers found its place in them: with a
-// warning and a version of trial there may be none, and the line under the box
-// keeps the spend.
+// header is headerRows and whether who answers found its place in them: if not,
+// the line under the box keeps the spend. What does not fit is taken out, what
+// matters least first; the warnings stay and the project is cut at the end.
 func header(v View, noColor bool) (rows []row, answers bool) {
 	look := looks(noColor)
-	var warning []canvas.Cell
+	var warnings, under row
 	if v.NoAsk {
-		warning = canvas.Truncate(canvas.Cells(v.Words.Say("shell.footer.no_ask"), look(canvas.Warning, 0, true)), v.Width)
-	}
-	right, under := row(warning), row{}
-	// add puts cells before what is at the end, apart from it
-	add := func(cells row) bool {
-		if len(right) > 0 {
-			cells = append(append(row(nil), cells...), canvas.Cells("   ", canvas.Style{})...)
-		}
-		if cells.width()+right.width() > v.Width {
-			return false
-		}
-		right = append(append(row(nil), cells...), right...)
-		return true
+		warnings = canvas.Truncate(canvas.Cells(v.Words.Say("shell.footer.no_ask"), look(canvas.Warning, 0, true)), v.Width)
 	}
 	if v.Trial != "" {
 		trial := row(canvas.Cells(v.Words.Say("shell.trial", "version", oneLine(v.Trial)), look(canvas.Gold, 0, true)))
-		if !add(trial) {
+		both := trial
+		if len(warnings) > 0 {
+			both = slices.Concat(trial, canvas.Cells("   ", canvas.Style{}), warnings)
+		}
+		if both.width() <= v.Width {
+			warnings = both
+		} else {
 			under = canvas.Truncate(trial, v.Width)
 		}
 	}
-	if model := headerModel(v, noColor); model != nil {
-		answers = add(model)
-		if !answers && len(under) == 0 {
-			under = append(row(canvas.Cells(strings.Repeat(" ", v.Width-model.width()), canvas.Style{})), model...)
-			answers = true
+
+	mark := append(markRow(v.Words, noColor), canvas.Cells(strings.Repeat(" ", markGap), canvas.Style{})...)
+	project := row(canvas.Cells(oneLine(v.Project), look(canvas.Text, 0, true)))
+	var branch row
+	if name := oneLine(v.Branch); name != "" {
+		branch = canvas.Cells("  ·  ", look(canvas.Faint, 0, false))
+		branch = append(branch, canvas.Cells(name, look(canvas.Gold, 0, false))...)
+	}
+	parts := headerModel(v, noColor)
+
+	// ends are what goes at the start and at the end of the row
+	ends := func() (left, right row) {
+		left = slices.Concat(mark, project, branch)
+		right = slices.Concat(parts.model, parts.effort, parts.context, parts.spent, parts.left)
+		if len(right) > 0 && len(warnings) > 0 {
+			right = append(right, canvas.Cells("   ", canvas.Style{})...)
+		}
+		return left, append(right, warnings...)
+	}
+	// apart are the cells the two ends take at the least
+	apart := func(left, right row) int {
+		if len(right) == 0 {
+			return left.width()
+		}
+		return left.width() + 2 + right.width()
+	}
+	// in the order they are taken out
+	drop := []*row{&parts.left, &parts.spent, &parts.effort, &parts.context, &mark, &branch, &parts.model}
+	left, right := ends()
+	for ; len(drop) > 0 && apart(left, right) > v.Width; left, right = ends() {
+		*drop[0], drop = nil, drop[1:]
+	}
+	if apart(left, right) > v.Width { // only the project and the warnings are left
+		room := v.Width - right.width()
+		if len(right) > 0 {
+			room -= 2
+		}
+		if left = nil; room > 1 {
+			left = canvas.Truncate(project, room)
 		}
 	}
-	cells := canvas.Cells(oneLine(v.Project), look(canvas.Text, 0, true))
-	if branch := oneLine(v.Branch); branch != "" {
-		cells = append(cells, canvas.Cells("  ·  ", look(canvas.Faint, 0, false))...)
-		cells = append(cells, canvas.Cells(branch, look(canvas.Gold, 0, false))...)
-	}
-	room := v.Width - right.width()
+	out := left
 	if len(right) > 0 {
-		room -= 2
+		out = append(out, canvas.Cells(strings.Repeat(" ", max(v.Width-right.width()-left.width(), 0)), canvas.Style{})...)
+		out = append(out, right...)
 	}
-	out := row(nil)
-	if room > 1 {
-		out = canvas.Truncate(cells, room)
-	}
-	if len(right) > 0 {
-		out = append(out, canvas.Cells(strings.Repeat(" ", max(v.Width-right.width()-out.width(), 0)), canvas.Style{})...)
-	}
-	return []row{append(out, right...), under}, answers
+	return []row{out, under}, len(parts.model) > 0
 }
 
 // looks gives the styles of the header and the panel, which without color keep

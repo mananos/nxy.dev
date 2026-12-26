@@ -22,37 +22,104 @@ type Pane interface {
 
 // Page is another view of the main place: a title and lines only to be read.
 type Page struct {
-	Words   *words.Words // of the foot
+	Words   *words.Words // of the keys
 	NoColor bool         // NO_COLOR was asked for
 	Title   string
 	Lines   []string
-	Foot    string // the keys that go through it; empty says those of a list to be read
-	top     int    // the first of the rows of Lines that is shown
+	// Foot are the keys that go through it; empty says those of a list to be read.
+	// With a question under it they go after those of the question.
+	Foot string
+	// Columns: a line with a tab is a key and what it does, one that starts with a
+	// space is a note, and any other is the title of a group.
+	Columns bool
+	top     int // the first of the rows of Lines that is shown
 }
 
 // Scroll moves what is shown n rows down, or up if negative.
 func (p *Page) Scroll(n int) { p.top = max(p.top+n, 0) }
 
-// Rows are the title, the lines from the one it is on and how to leave.
+// Rows are the lines from the one it is on: the title and the keys are of the
+// frame it is in. All of them, without losing the place, if height is
+// math.MaxInt.
 func (p *Page) Rows(width, height int) [][]canvas.Cell {
 	if height <= 0 {
 		return nil
 	}
-	m := Menu{Title: p.Title, Info: true, Help: p.Foot}
-	total := 0
-	for _, l := range p.Lines {
-		m.Entries = append(m.Entries, MenuEntry{Text: l})
-		total += len(wrap(text(oneLine(l), plain), width, p.NoColor))
-	}
-	rows, _, _ := menuRows(p.Words, m, width, height, false, p.NoColor)
-	// going on past the end is not to be undone row by row
-	if p.top = min(p.top, max(total-(len(rows)-1), 0)); p.top > 0 {
-		m.Selected = p.top
-		rows, _, _ = menuRows(p.Words, m, width, height, false, p.NoColor)
-	}
 	var out [][]canvas.Cell
-	for _, r := range rows {
-		out = append(out, r)
+	if p.Columns {
+		out = p.columns(width)
+	} else {
+		for _, l := range p.Lines {
+			for _, r := range wrap(text(oneLine(l), plain), width, p.NoColor) {
+				out = append(out, r)
+			}
+		}
+	}
+	if height == math.MaxInt {
+		return out
+	}
+	// going on past the end is not to be undone row by row
+	p.top = max(min(p.top, len(out)-height), 0)
+	return out[p.top:min(p.top+height, len(out))]
+}
+
+// columns are the rows of keys and what each does: the keys in a column of their
+// own, cut between words, or over what they do where there is no room beside.
+func (p *Page) columns(width int) (out [][]canvas.Cell) {
+	longest, word := 0, 0
+	for _, l := range p.Lines {
+		if key, _, found := strings.Cut(l, "\t"); found {
+			longest = max(longest, Width(oneLine(key)))
+			for _, w := range strings.Fields(key) {
+				word = max(word, Width(w))
+			}
+		}
+	}
+	// the column of the keys, with what is between them and what they do
+	column := min(longest+helpGap, helpKeyMost, max(width*helpKeyPercent/100, word+helpGap), width-helpIndent)
+	left, right := max(column-helpGap, 1), width-helpIndent-column
+	gold := looks(p.NoColor)(canvas.Gold, 0, true)
+	lit := theme(p.NoColor)[bold]
+	blank := func(n int) []canvas.Cell { return canvas.Cells(strings.Repeat(" ", max(n, 0)), lit) }
+	// add puts s after indent cells, in the rows its words take
+	add := func(s string, st style, indent int) {
+		for _, r := range wrap(text(oneLine(s), st), max(width-indent, 1), p.NoColor) {
+			out = append(out, indented(r, indent))
+		}
+	}
+	for _, l := range p.Lines {
+		key, does, found := strings.Cut(l, "\t")
+		switch {
+		case found && right < helpRightLeast:
+			add(key, bold, helpIndent)
+			add(does, plain, 2*helpIndent)
+		case found:
+			keys := wrap(text(oneLine(key), bold), left, p.NoColor)
+			said := wrap(text(oneLine(does), plain), right, p.NoColor)
+			for i := range max(len(keys), len(said)) {
+				// all of the column is as the key, for it to be one piece
+				r := blank(helpIndent)
+				if i < len(keys) {
+					r = append(r, keys[i]...)
+				}
+				r = append(r, blank(helpIndent+column-row(r).width())...)
+				if i < len(said) {
+					r = append(r, said[i]...)
+				}
+				out = append(out, r)
+			}
+		case strings.HasPrefix(l, " "):
+			add(strings.TrimSpace(l), plain, helpIndent)
+		default: // the title of a group
+			out = append(out, nil)
+			from := len(out)
+			add(l, bold, 0)
+			for _, r := range out[from:] { // in the gold of the sections
+				for i := range r {
+					r[i].Style = gold
+				}
+			}
+		}
 	}
 	return out
 }
@@ -620,29 +687,6 @@ func (t *talk) left(width int) []row {
 	return out
 }
 
-// The screen has a margin around it, and in it a column with the conversation
-// and, beside, the panel. As it gets smaller, the dog of the panel goes first and
-// then the whole panel.
-const (
-	panelFrom     = 120 // cells of the screen from which there is a panel
-	dogFrom       = 130 // and from which the panel has the dog
-	dogFromHeight = 36
-
-	mostPanel = 48
-	// panelGap are the cells between the column and the leash, and panelAround
-	// those of the panel that are not what hangs from it: the gap, the leash, what
-	// joins it and a space.
-	panelGap    = 4
-	panelAround = panelGap + 3
-
-	// readingWidth is the most cells a line of the conversation takes.
-	readingWidth = 100
-
-	wideMargin, narrowMargin = 3, 2
-	marginFrom               = 40 // cells from which there is a margin at the sides
-	marginFromHeight         = 16 // and rows from which there is a margin at all
-)
-
 // margins are the cells left empty at each side of a screen, and the rows over
 // and under it.
 func margins(width, height int) (side, top int) {
@@ -659,10 +703,9 @@ func margins(width, height int) (side, top int) {
 
 // sides are the cells of each column of a screen.
 type sides struct {
-	left  int  // before the column
-	main  int  // of the conversation and the box
-	panel int  // 0 if there is none
-	dog   bool // there is room for the dog
+	left  int // before the column
+	main  int // of the conversation and the box
+	panel int // 0 if there is none
 }
 
 // alone is the column of a screen, of which panel cells are
@@ -678,7 +721,5 @@ func columns(width, height int) sides {
 	if width < panelFrom || height < compactBelow {
 		return alone(width, height, 0)
 	}
-	out := alone(width, height, min(width/3, mostPanel))
-	out.dog = width >= dogFrom && height >= dogFromHeight
-	return out
+	return alone(width, height, min(width/3, mostPanel))
 }

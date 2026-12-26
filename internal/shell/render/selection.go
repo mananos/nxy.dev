@@ -163,7 +163,8 @@ func (p *Painter) spot(col, row int) (spot, bool) {
 // Press starts marking at a cell of the screen, if it is of the conversation.
 func (p *Painter) Press(col, row int) {
 	p.talk.mark = nil
-	if col-p.left >= p.width || row < p.top || row >= p.top+p.room {
+	// behind a window nothing is marked
+	if p.windowed || col-p.left >= p.width || row < p.top || row >= p.top+p.room {
 		return
 	}
 	if at, ok := p.spot(col, row); ok {

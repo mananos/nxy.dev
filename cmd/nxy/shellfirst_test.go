@@ -379,8 +379,8 @@ func TestShellFirst(t *testing.T) {
 		w.start()
 		w.answer(question, yesKeys)
 		w.choose("Falta instalar", "claude", "\r")
-		w.expect("pi-claude-bridge " + bridgeTested)
-		w.choose("¿Instalar lo que falta para Claude?", "\x1b[A", "\r")
+		w.expect("¿Instalar lo que falta para Claude?") // the title of the window of both
+		w.choose("pi-claude-bridge "+bridgeTested, "\x1b[A", "\r")
 		w.expect("clave para claude-in")
 		w.send(secretKey + "\r")
 		w.expect("Entraste a Claude.")

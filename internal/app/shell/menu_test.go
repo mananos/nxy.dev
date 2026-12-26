@@ -18,7 +18,7 @@ func TestMenuOptions(t *testing.T) {
 		c.levels <- []string{"low", "high"}
 		w.happen(chat.Event{Type: chat.Effort, Effort: "low"})
 		w.type_("/effort\r")
-		w.shows("Elegí el effort", "Enter confirmar", "› low")
+		w.shows("Elegí el esfuerzo", "Enter confirmar", "› low")
 		if strings.Contains(w.screen.text()[w.screen.seen:], "Buscar") {
 			t.Fatal("a search where there is none")
 		}

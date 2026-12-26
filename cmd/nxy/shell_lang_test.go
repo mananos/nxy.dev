@@ -110,9 +110,9 @@ func TestShellLang(t *testing.T) {
 	for _, l := range []struct {
 		lang, onlyThis, keys, leave, resume, nothing, noChat string
 	}{
-		{"es", "siempre este comando", "Teclas", "otra vez para salir", "Para retomar esta charla",
+		{"es", "siempre este comando", "Escribir", "otra vez para salir", "Para retomar esta charla",
 			"no hay charlas guardadas", "no hay ninguna charla nada"},
-		{"en", "always this command", "Keys", "again to exit", "To resume this chat",
+		{"en", "always this command", "Typing", "again to exit", "To resume this chat",
 			"there are no saved chats", "there is no chat nada"},
 	} {
 		t.Run("a whole chat in "+l.lang, func(t *testing.T) {
@@ -130,7 +130,7 @@ func TestShellLang(t *testing.T) {
 			}
 
 			w.open("--lang", l.lang)
-			w.resize(150, 54) // the whole of the help is to be seen
+			w.resize(150, 80) // the whole of the help is to be seen
 			w.send("hola\r")
 			w.expect("eco:hola")
 			w.send("corre:uno\r")

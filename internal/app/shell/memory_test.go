@@ -191,7 +191,7 @@ func TestMemoryView(t *testing.T) {
 		default:
 		}
 		w.type_("/memory\r")
-		w.shows("Reglas 2")
+		w.shows("╭─ memoria · tienda", "Reglas 2", "Esc volver") // a window over the turn
 		w.happen(chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskConfirm, Title: "¿Seguimos?"}})
 		w.shows("¿Seguimos?")
 		w.happen(chat.Event{Type: chat.Answered, ID: "q", Answer: &chat.Answer{}})

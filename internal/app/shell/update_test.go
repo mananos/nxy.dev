@@ -154,7 +154,11 @@ func TestUpdateCommand(t *testing.T) {
 		w, u := open(t, offer)
 		w.happen(chat.Event{Type: chat.TurnStarted})
 		w.type_("/update\r")
-		visible(w, question, "Charlas más rápidas.")
+		// the notes and the question are in one window, under its title
+		visible(w, "╭─ "+question, "Charlas más rápidas.", es.Say("shell.update.no"))
+		if strings.Contains(w.frame(), "╭─ "+es.Say("shell.update.page")) {
+			t.Errorf("two frames:\n%s", w.frame())
+		}
 		w.type_("\x1b")
 		gone(w, question, "Charlas más rápidas.")
 		u.untaken(t)

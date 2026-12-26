@@ -304,6 +304,8 @@ func TestShellSessions(t *testing.T) {
 		w := startWith(t, newEngine(), Config{})
 		w.tall()
 		w.type_("/help\r")
+		w.expect("/model ")
+		w.pageThrough() // under the name at the start it does not all fit
 		for _, text := range []string{"/sessions", "/rename", "/exit", "--continue", "--resume"} {
 			w.expect(text)
 		}
@@ -322,9 +324,7 @@ func TestShellSessions(t *testing.T) {
 	t.Run("a model that is gone is told and another one chosen", func(t *testing.T) {
 		c, was := gone()
 		w := startWith(t, c.engine, Config{Chat: snapshotted{c, was}, Resumed: true, Choose: true})
-		w.expect("alfa/retirado ya no está disponible")
-		w.expect("¿Con cuál seguimos?")
-		w.expect("mediano")
+		w.sees("¿Con cuál seguimos?", "mediano", "alfa/retirado ya no está disponible")
 		w.type_("\r")
 		c.chose(t, "beta/mediano", nil)
 	})
@@ -365,9 +365,7 @@ func TestShellSessions(t *testing.T) {
 		w.expect("La vieja")
 		w.type_("\r")
 		s.chose(t, "a")
-		w.expect("alfa/retirado ya no está disponible")
-		w.expect("¿Con cuál seguimos?")
-		w.expect("mediano")
+		w.sees("¿Con cuál seguimos?", "mediano", "alfa/retirado ya no está disponible")
 		w.type_("\r")
 		c.chose(t, "beta/mediano", nil)
 	})

@@ -11,11 +11,6 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// outputLines is how much of what a step says is shown while it is folded: the
-// end of the output of a command, which is where it says how it went, the start
-// of what a search found, and the lines an edit changed once its turn is over.
-const outputLines = 3
-
 // final reports whether an item will not change any more. A block of text stays
 // open until the turn ends, but nothing is added to it once something follows
 // other than a notice or a question, which come in the middle of it.
@@ -259,9 +254,6 @@ func noticeLines(s string, st style) []line {
 	}
 	return out
 }
-
-// summaryMax keeps the line of a tool short whatever it was given.
-const summaryMax = 200
 
 // summary says in one line what a tool was asked to do.
 func summary(input json.RawMessage) string {

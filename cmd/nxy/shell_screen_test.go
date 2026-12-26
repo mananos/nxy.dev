@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 )
 
 // shows waits until what is seen on the terminal, not what was written to it,
@@ -75,11 +76,11 @@ func TestShellScreen(t *testing.T) {
 	w.start()
 	w.resize(150, 44)
 	// the start: the header, the big dog and the chat to go on with
-	w.showing(project, "Seguir una charla", "anterior", "▀")
+	w.showing(project, "Seguir una charla", "anterior")
 	// smaller and bigger again, the start is as it was on opening
 	time.Sleep(time.Second) // what is read apart has come
 	var opened string
-	w.shows("the start", func(screen string) bool { opened = screen; return strings.Contains(screen, "▀") })
+	w.shows("the start", func(screen string) bool { opened = screen; return dogShown(screen) == 0 })
 	w.resize(60, 12)
 	time.Sleep(time.Second) // it is drawn small before it grows again
 	w.resize(150, 44)
@@ -120,10 +121,10 @@ func TestShellScreen(t *testing.T) {
 		return !strings.Contains(screen, "eco:hola") && strings.Contains(screen, last)
 	})
 
-	// smaller: first the dog goes and then the panel
+	// smaller: the dog gives way first and then the panel
 	w.resize(120, 30)
-	w.shows("the panel without the dog", func(screen string) bool {
-		return paneled(screen) && !strings.Contains(screen, "▀") && strings.Contains(screen, last)
+	w.shows("the panel without the big dog", func(screen string) bool {
+		return paneled(screen) && dogShown(screen) != 0 && strings.Contains(screen, last)
 	})
 	w.resize(90, 30)
 	w.shows("no panel", func(screen string) bool { return !paneled(screen) && strings.Contains(screen, "Uno") })
@@ -152,6 +153,78 @@ func TestShellScreen(t *testing.T) {
 	w.showing("otra")
 	w.send("\x03")
 	w.restored()
+}
+
+// dogShown is the biggest drawing of the dog that is whole on the screen, 0 the
+// big one, or -1 if there is none.
+func dogShown(screen string) int {
+	for i, art := range render.Dogs(true) {
+		whole := true
+		for _, cells := range art {
+			row := ""
+			for _, c := range cells {
+				row += c.Text
+			}
+			whole = whole && strings.Contains(screen, strings.TrimSpace(row))
+		}
+		if whole {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestShellWindow is what the person opens: under the name at the start, and a
+// window over a chat, which takes all of a small screen.
+func TestShellWindow(t *testing.T) {
+	const title, name = "¿Con cuál seguimos?", "█▄  █ ▀▄ ▄▀ █   █"
+	w := newShellWorld(t)
+	w.start()
+	w.resize(150, 44)
+	// settled is the screen once nothing else comes to it
+	settled := func(what string, wanted func(screen string) bool) (seen string) {
+		t.Helper()
+		w.shows(what, wanted)
+		time.Sleep(time.Second)
+		w.shows(what, func(screen string) bool { seen = screen; return wanted(screen) })
+		return seen
+	}
+	asBefore := func(what, before string) {
+		t.Helper()
+		w.shows(what+":\n"+before, func(screen string) bool { return screen == before })
+	}
+
+	// the start, with the big dog, and a list under the name
+	start := settled("the start", func(screen string) bool {
+		return dogShown(screen) == 0 && strings.Contains(screen, "Uno")
+	})
+	w.send("/model\r")
+	w.shows("the list under the dog and the name", func(screen string) bool {
+		at := strings.Index(screen, name)
+		return dogShown(screen) >= 0 && at >= 0 && strings.Index(screen, title) > at
+	})
+	w.send("\x1b")
+	asBefore("the start again", start)
+
+	// over a chat, which stays behind
+	w.send("hola\r")
+	chat := settled("the chat", func(screen string) bool {
+		return strings.Contains(screen, "eco:hola") && strings.Contains(screen, "├")
+	})
+	w.send("/model\r")
+	over := func(screen string) bool {
+		return strings.Contains(screen, title) && strings.Contains(screen, "eco:hola")
+	}
+	open := settled("the window over the chat", over)
+	w.resize(70, 20)
+	w.shows("the list on all of a small screen", func(screen string) bool {
+		return strings.Contains(screen, title) && !strings.Contains(screen, "eco:hola")
+	})
+	w.resize(150, 44)
+	asBefore("the window again", open)
+	w.send("\x1b")
+	asBefore("the whole chat again", chat)
+	w.quit()
 }
 
 // TestShellColors: how much color the terminal is given.

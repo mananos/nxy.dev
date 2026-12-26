@@ -1,7 +1,6 @@
 package render
 
 import (
-	"math"
 	"slices"
 	"strings"
 
@@ -26,18 +25,13 @@ type Question struct {
 	page int // the rows a page of it moves
 }
 
-const (
-	questionMargin = 3  // cells left of the question, and between it and the dog
-	questionColumn = 40 // the fewest cells the text takes beside the dog
-)
-
 // Scroll moves the text pages pages and rows rows down, or up if negative.
 func (q *Question) Scroll(pages, rows int) {
 	q.top = max(q.top+rows+pages*q.page, 0)
 }
 
-// Rows are the screen on width by height cells: the dog beside all, if it fits
-// whole, or else the name over the text, or else the text alone, which is gone
+// Rows are the screen on width by height cells: beside all the biggest dog that
+// fits whole, or else the name over the text, or else the text alone, which is gone
 // through with the options in sight if it does not fit.
 func (q *Question) Rows(width, height int) [][]canvas.Cell {
 	margin := 1
@@ -47,25 +41,29 @@ func (q *Question) Rows(width, height int) [][]canvas.Cell {
 	column := func(left int) int { return max(min(width-left-1, readingWidth), 2) }
 	q.page = 0
 
-	if dog := SmallDog(); !q.NoColor {
+	for _, dog := range Dogs(q.NoColor) {
 		left := 2*margin + row(dog[0]).width()
-		if inner := column(left); inner >= questionColumn {
-			beside := slices.Concat(Logo(false), [][]canvas.Cell{nil}, q.body(inner), q.below(inner, false, true))
-			if tall := max(len(beside), len(dog)); tall+1 <= height {
-				out := [][]canvas.Cell{nil}
-				for i := range tall {
-					side := canvas.Cells(strings.Repeat(" ", left), canvas.Style{})
-					if i < len(dog) {
-						side = slices.Concat(indent(margin), dog[i], indent(margin))
-					}
-					if i < len(beside) {
-						side = append(side, beside[i]...)
-					}
-					out = append(out, side)
-				}
-				return out
-			}
+		inner := column(left)
+		if inner < questionColumn {
+			continue
 		}
+		beside := slices.Concat(Logo(q.NoColor), [][]canvas.Cell{nil}, q.body(inner), q.below(inner, false, true))
+		tall := max(len(beside), len(dog))
+		if tall+1 > height {
+			continue
+		}
+		out := [][]canvas.Cell{nil}
+		for i := range tall {
+			side := canvas.Cells(strings.Repeat(" ", left), canvas.Style{})
+			if i < len(dog) {
+				side = slices.Concat(indent(margin), dog[i], indent(margin))
+			}
+			if i < len(beside) {
+				side = append(side, beside[i]...)
+			}
+			out = append(out, side)
+		}
+		return out
 	}
 
 	inner := column(margin)
@@ -85,7 +83,7 @@ func (q *Question) Rows(width, height int) [][]canvas.Cell {
 		return out
 	}
 	name := Logo(q.NoColor)
-	if row(name[0]).width()+len(logoCursor) <= inner && 1+len(name)+1+len(body)+len(below) <= height {
+	if row(name[len(name)-1]).width() <= inner && 1+len(name)+1+len(body)+len(below) <= height {
 		return placed(name, [][]canvas.Cell{nil}, body, below)
 	}
 	if len(body)+len(below) <= height {
@@ -147,15 +145,6 @@ func (q *Question) below(width int, scrolls, airy bool) [][]canvas.Cell {
 	if scrolls {
 		said += " · " + q.Words.Say("shell.trust.keys_scroll")
 	}
-	// what has no room on a row goes on in the next one
-	var keys []string
-	for _, k := range strings.Split(said, " · ") {
-		if n := len(keys) - 1; n >= 0 && keyRow(keys[n]+" · "+k, math.MaxInt, q.NoColor).width() <= width {
-			keys[n] += " · " + k
-			continue
-		}
-		keys = append(keys, k)
-	}
 	var out [][]canvas.Cell
 	if airy {
 		out = append(out, nil)
@@ -167,8 +156,8 @@ func (q *Question) below(width int, scrolls, airy bool) [][]canvas.Cell {
 	if airy {
 		out = append(out, nil)
 	}
-	for _, k := range keys {
-		out = append(out, keyRow(k, width, q.NoColor))
+	for _, r := range keyRows(said, width, q.NoColor) {
+		out = append(out, r)
 	}
 	return out
 }

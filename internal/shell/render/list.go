@@ -27,9 +27,6 @@ type ListEntry struct {
 // grey that still stands out of the ground.
 var selectedBehind = canvas.RGB(0x33270a)
 
-// listMost are the entries of a List in view.
-const listMost = 5
-
 // listOver draws the list of v over a box of width cells, in at most most rows.
 // A low one has no frame.
 func listOver(v View, width, most int, noColor bool) []row {

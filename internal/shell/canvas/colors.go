@@ -54,6 +54,25 @@ func Mix(a, b Color, num, den int) Color {
 	return RGB(channel(16) | channel(8) | channel(0))
 }
 
+// Faded is s as it is seen behind what is in front: its colors toward the
+// ground, and without colors dim and not bold.
+func (s Style) Faded(noColor bool) Style {
+	s.Bold, s.Reverse = false, false
+	if noColor {
+		s.Dim = true
+		return s
+	}
+	// what has no color of 24 bits is taken for text
+	if s.Fg&^value != kindRGB {
+		s.Fg = Text
+	}
+	s.Fg = Mix(s.Fg, Background, 3, 5)
+	if s.Bg&^value == kindRGB {
+		s.Bg = Mix(s.Bg, Background, 3, 5)
+	}
+	return s
+}
+
 // Level is how much color a terminal is given.
 type Level int
 

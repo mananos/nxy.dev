@@ -1,6 +1,8 @@
 package brand_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,32 +13,13 @@ import (
 )
 
 func TestBrand(t *testing.T) {
-	for name, c := range map[string]struct {
-		art           [][]brand.Cell
-		width, height int
-	}{"panel": {brand.Panel(), 48, 17}, "home": {brand.Home(), 66, 28}, "small": {brand.Small(), 22, 9}} {
-		if len(c.art) != c.height {
-			t.Fatalf("%s: %d rows, want %d", name, len(c.art), c.height)
-		}
-		for y, row := range c.art {
-			if len(row) != c.width {
-				t.Fatalf("%s: row %d has %d cells, want %d", name, y, len(row), c.width)
-			}
-			for x, cell := range row {
-				if cell.Glyph != " " && cell.Glyph != "▀" && cell.Glyph != "▌" {
-					t.Errorf("%s %d,%d: glyph %q", name, x, y, cell.Glyph)
-				}
-			}
-		}
-	}
-
 	// off: greyer and darker, halfway to the ground; the art is not changed
-	art := [][]brand.Cell{{{Glyph: "▀", Fg: 0xfdbf01, Bg: 0x111112}}}
-	want := [][]brand.Cell{{{Glyph: "▀", Fg: 0x7c682b, Bg: 0x111112}}}
+	art := [][][]brand.Dot{{{{Glyph: "⣿", Color: 0xfdbf01}, {Glyph: " "}}}}
+	want := [][][]brand.Dot{{{{Glyph: "⣿", Color: 0x7c682b}, {Glyph: " "}}}}
 	if got := brand.Off(art, 0x111112); !reflect.DeepEqual(got, want) {
 		t.Errorf("off: %#v, want %#v", got, want)
 	}
-	if art[0][0].Fg != 0xfdbf01 {
+	if art[0][0][0].Color != 0xfdbf01 {
 		t.Error("off changed the art")
 	}
 
@@ -63,5 +46,44 @@ func TestBrand(t *testing.T) {
 	}
 	if _, forks, _ := strings.Cut(string(raw), "## Si hacés un fork"); !strings.Contains(forks, "internal/shell/brand") {
 		t.Error("TRADEMARKS.md does not say what a fork changes in internal/shell/brand")
+	}
+}
+
+// TestDog: the dog is the three drawings in braille as they were approved, from
+// the biggest to the smallest.
+func TestDog(t *testing.T) {
+	raw, err := os.ReadFile("dog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "bea217eb81c89c17c1002604d043b53b879e2c9a0b84d46abf8afbffbb982e3e"
+	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != want {
+		t.Errorf("dog.json is not the approved drawing: %x", sum)
+	}
+	dogs := brand.Dogs()
+	sizes := [][2]int{{41, 23}, {31, 17}, {20, 11}}
+	if len(dogs) != len(sizes) {
+		t.Fatalf("%d dogs, want %d", len(dogs), len(sizes))
+	}
+	for i, dog := range dogs {
+		if len(dog) != sizes[i][1] {
+			t.Fatalf("dog %d: %d rows, want %d", i, len(dog), sizes[i][1])
+		}
+		colored := false
+		for y, row := range dog {
+			if len(row) != sizes[i][0] {
+				t.Fatalf("dog %d: row %d has %d cells, want %d", i, y, len(row), sizes[i][0])
+			}
+			for x, cell := range row {
+				r := []rune(cell.Glyph)
+				if len(r) != 1 || r[0] != ' ' && (r[0] < 0x2800 || r[0] > 0x28ff) {
+					t.Errorf("dog %d at %d,%d: glyph %q", i, x, y, cell.Glyph)
+				}
+				colored = colored || cell.Color != 0
+			}
+		}
+		if !colored {
+			t.Errorf("dog %d has no color", i)
+		}
 	}
 }

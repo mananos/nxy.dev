@@ -131,6 +131,9 @@ func TestListStill(t *testing.T) {
 				}
 				rows = append(rows, all)
 			}
+			if all := strings.Join(rows[0], "\n"); name == "start" && (!braille(all) || !strings.Contains(all, "█▄  █")) {
+				t.Errorf("%dx%d: no dog or no name over the list:\n%s", width, height, all)
+			}
 			box := -1
 			for y, r := range rows[0] {
 				if strings.Contains(r, "╭") {
@@ -144,10 +147,10 @@ func TestListStill(t *testing.T) {
 					t.Errorf("%s %dx%d: no list of %d over the box:\n%s", name, width, height, n, strings.Join(got, "\n"))
 				}
 				for y := range height {
-					// of a conversation, the text goes up to make room
+					// of a conversation, the text goes up to make room; at the
+					// start the place of the list is kept, so nothing moves
 					same := y >= box || name == "start" && y < covered
-					// at the start what the list is over goes whole: blank, not moved
-					if same && got[y] != rows[0][y] && !(name == "start" && y < box && got[y] == "") {
+					if same && got[y] != rows[0][y] {
 						t.Errorf("%s %dx%d: row %d moves with %d: %q, was %q", name, width, height, y, n, got[y], rows[0][y])
 					}
 				}
