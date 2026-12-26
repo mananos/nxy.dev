@@ -28,6 +28,7 @@ func TestShellRealPi(t *testing.T) {
 	t.Setenv("NXY_HOME", w.home)
 	dir := t.TempDir()
 	t.Chdir(dir)
+	trustHere(t, w.home)
 
 	// write asks the provider for a write and answers the permission it takes
 	write := func(file, key string) {

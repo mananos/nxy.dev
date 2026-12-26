@@ -145,8 +145,10 @@ func actionOf(tool string) chat.Action {
 	switch tool {
 	case "read", "ls":
 		return chat.ActionRead
-	case "grep", "find":
+	case "grep", "find", recallTool:
 		return chat.ActionSearch
+	case learnTool, ruleTool:
+		return chat.ActionNote
 	case "edit", "write":
 		return chat.ActionEdit
 	case "bash":

@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/memory"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 )
 
@@ -121,6 +122,26 @@ type Opened struct {
 	// NoProvider: there is no provider ready, one has to be signed in to.
 	NoProvider bool
 	Warning    error // of closing the one left
+	// Notice is shown in the chat on switching, and not saved, like
+	// Config.Warning; empty says nothing.
+	Notice string
+}
+
+// Memory is that of the project the shell is on: its rules and learnings, and
+// those of all the projects of the person.
+type Memory interface {
+	// List may take long.
+	List(ctx context.Context) (Memories, error)
+	// Delete removes a rule or a learning by its id and returns its name.
+	Delete(ctx context.Context, ref string) (string, error)
+}
+
+// Memories is all that is remembered.
+type Memories struct {
+	Rules           []memory.Rule
+	GlobalRules     []memory.Rule
+	GlobalLearnings []memory.Learning
+	Learnings       []memory.Learning
 }
 
 // Updates knows of new versions of the shell.

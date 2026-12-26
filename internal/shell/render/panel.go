@@ -215,12 +215,14 @@ func leftWords(w *words.Words, u *chat.ContextUse) string {
 	return w.Say("shell.panel.left", "left", tokens(w, max(*u.Window-*u.Used, 0)))
 }
 
-// sinceWords says since when the conversation goes on, if it is known.
+// sinceWords says since when the conversation goes on, if it is known: the time
+// of the first item that has one.
 func sinceWords(v View, items []chat.Item) string {
-	if len(items) == 0 || items[0].Began.IsZero() {
+	first := slices.IndexFunc(items, func(it chat.Item) bool { return !it.Began.IsZero() })
+	if first < 0 {
 		return ""
 	}
-	began := items[0].Began.Local()
+	began := items[first].Began.Local()
 	if day := began.Format(time.DateOnly); !v.Now.IsZero() && day != v.Now.Local().Format(time.DateOnly) {
 		return v.Words.Say("shell.panel.since_day", "day", day)
 	}

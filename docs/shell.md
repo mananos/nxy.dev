@@ -66,6 +66,61 @@ Si decís que no:
 
 `nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si está todo y con 1 si falta algo. No abre la shell ni guarda ninguna charla.
 
+## La confianza en la carpeta
+
+La primera vez que abrís `nxy shell` en una carpeta, en una terminal, pregunta si confiás en ella y muestra qué trae de lo que Pi sólo carga con confianza: lo de `.pi` y las carpetas `.agents/skills` de ella y de las de arriba. Pregunta aunque hoy no traiga nada.
+
+```
+   █▄  █ ▀▄ ▄▀ █   █
+   █ ▀▄█  ▄▀▄   ▀█▀
+   ▀   ▀ ▀   ▀   ▀   ▀▀
+
+   ¿Confiás en esta carpeta?
+   ~/proyectos/tienda-nueva
+
+   Trae cosas que pueden correr código en tu PC:
+   · .pi/extensions
+
+   s       Sí, cargarlas
+   n       No, abrir la charla sin eso
+   Enter   no, sólo por esta vez
+
+   AGENTS.md y CLAUDE.md se leen igual en los dos casos.
+   Tu respuesta queda guardada. Para cambiarla: nxy shell --trust
+
+   ›
+```
+
+Cuenta como código lo que puede correr algo en tu PC: los ajustes (`.pi/settings.json`), MCP (`.pi/mcp.json`), las extensiones y las skills (`.pi/skills` y `.agents/skills`). Lo demás (comandos, temas e instrucciones) se nombra aparte. Si no trae nada que corra código lo dice, y si no trae nada propio las opciones hablan de lo que sume después. Con `NO_COLOR` se ve igual, sin colores.
+
+Si la ventana da a lo ancho (unas 117 columnas en una carpeta común) y hay colores, a la izquierda va el perro y todo lo de arriba queda en una columna a su derecha. Si no da, o la carpeta es muy larga, o no se puede saber el tamaño, queda como en el ejemplo. Si no alcanza el alto para verlo entero, la pregunta va sola, sin el perro ni el nombre.
+
+- `s`, `sí`, `y` o `yes`: Pi carga lo propio del proyecto. Se guarda.
+- `n` o `no`: la charla abre sin eso y dice qué no se cargó. Se guarda.
+- Enter u otra cosa: es no, sólo por esta vez.
+
+`AGENTS.md` y `CLAUDE.md` se leen igual, confíes o no. Las respuestas quedan en `~/.nxy/shell/trust.json`, por la ruta real de cada carpeta, y `nxy shell --trust` vuelve a preguntar.
+
+Si en Pi ya está decidido (su `trust.json`, para esa carpeta o una de arriba, o `defaultProjectTrust`), no pregunta y se respeta; lo que contestes con `--trust` vale mientras Pi no decida otra cosa. nxy no escribe en `~/.pi`. Sin una terminal no pregunta: si nadie decidió, no se carga lo propio del proyecto y se avisa por la salida de errores.
+
+## Memoria
+
+Una charla nueva arranca sabiendo las reglas del repo, las de todos tus proyectos y los aprendizajes: los mismos que usa el plugin de Claude Code, de la misma base `~/.nxy/nxy.db`. No hay que instalar nada más. Van junto con las instrucciones de nxy, hasta 12.000 bytes; lo que no entra se cuenta y el modelo lo busca cuando lo necesita.
+
+El texto se arma al empezar, se guarda con la charla y se repite igual al retomarla, para no romper la caché del proveedor. Se arma de nuevo sólo si la charla lleva más de 1 hora sin usarse.
+
+La shell nunca cambia el formato de una base que ya existe (si no hay ninguna, la crea). Si la base es más nueva que la shell, o de un formato anterior al que sabe usar, la charla abre igual, avisa una vez qué actualizar y sigue sin memoria, sin escribir la base. Los avisos están en [Mensajes](mensajes.md#nxy-shell-la-memoria).
+
+Mientras conversás, el modelo puede usar la memoria, sin el permiso de las demás herramientas:
+
+| Qué | Cuándo pregunta | Cómo se ve |
+| --- | --- | --- |
+| Guardar un aprendizaje: algo cierto del repo que costó averiguar | No pregunta | `Anotó` y lo anotado |
+| Guardar una regla: cómo se hacen las cosas de ahora en más | Siempre, también con `--no-ask`: muestra el texto exacto y la pregunta que resuelve, y sólo un sí la guarda | `Anotó` y la regla. Con no o Esc, `Anota … × no se guardó` |
+| Buscar en la memoria | No pregunta | `Buscó` y lo buscado |
+
+Sin una terminal los aprendizajes se guardan igual y ninguna regla. Si la base falla, el modelo se entera de que no se guardó. Sin memoria (una base que la shell no puede usar) el modelo no tiene estas herramientas.
+
 ## Escribir
 
 | Para | Qué hacer |
@@ -110,6 +165,30 @@ Los pasos siguen a la vista al terminar el turno, cada uno con hasta 3 renglones
 **Ctrl+O** abre todo lo largo de la charla, entero, y lo vuelve a plegar. **Ctrl+T** hace lo mismo con lo que pensó. Las dos sirven también con un permiso a la vista y en una charla retomada.
 
 Si al terminar el turno estás leyendo más arriba o marcando con el mouse, las ediciones se achican recién cuando volvés al final.
+
+## La memoria del proyecto
+
+`/memory` muestra, en el lugar de la charla, lo que nxy recuerda, en tres secciones: **Reglas** (las del proyecto), **De todos tus proyectos** y **Aprendizajes**. La sección elegida queda subrayada (sin color, además entre corchetes) y debajo un renglón dice qué es:
+
+| Sección | Qué tiene |
+| --- | --- |
+| Reglas | Lo que nxy respeta siempre en este proyecto |
+| De todos tus proyectos | Lo que vale en todos tus proyectos |
+| Aprendizajes | Lo que fue averiguando de este proyecto |
+
+El elemento elegido se ve abierto: la pregunta que responde una regla, dónde vale, sus archivos y cuántas veces se usó o apareció. `/memory texto` abre ya buscando ese texto.
+
+En una ventana baja se sacan primero los renglones vacíos entre elementos, después el de abajo de la explicación y el subrayado, y recién entonces la lista se recorre. En una ventana normal una lista larga conserva el aire. Si las tres secciones no entran en un renglón, no hay subrayado.
+
+| Tecla | Qué hace |
+| --- | --- |
+| `↑` `↓` | Mueve la elección |
+| `←` `→` | Cambia de sección |
+| `/` | Busca por palabras, sin distinguir mayúsculas ni acentos; Enter deja de escribir y Esc quita la búsqueda |
+| `B` o Supr | Pide confirmar y borra; se confirma con `S`. En inglés, `D` e `Y`. Mientras se busca, sólo Supr |
+| Esc | Vuelve a la charla |
+
+Borrar vale para las charlas nuevas: la que está abierta sigue teniendo lo que sabía al empezar. Si llega una pregunta o un permiso, la vista se cierra.
 
 ## Buscar y saltar entre mensajes
 
@@ -174,6 +253,12 @@ Mientras hay trabajo una luz recorre la correa y la línea de la caja. Para que 
 
 Con una beta o una candidata en uso, la pantalla lo dice siempre (`prueba 3.1.0-beta.1`): es una versión de prueba, y se deja con `nxy update --channel stable` o con `nxy update --back`.
 
+## El aviso del plugin atrasado
+
+Si además usás el plugin de Claude Code y su memoria tiene un formato más viejo que el de la shell, la shell instalada lo dice en la charla, con las dos versiones y los dos comandos para actualizarlo (después hay que reiniciar Claude Code). Sale sólo cuando ya hay una versión estable publicada que lo resuelve, una sola vez por versión, y no se guarda en la charla. No actualiza ni convierte nada.
+
+Para saberlo lee, sin escribirlos, `plugins/installed_plugins.json` y `plugins/known_marketplaces.json` de `~/.claude` (o de `CLAUDE_CONFIG_DIR`), y mira qué versiones hay en `~/.nxy/bin`. Si el marketplace no es `mananos/nxy.dev` de GitHub, o algo no se puede leer, no avisa. Usa la misma consulta diaria que el aviso de versión nueva, y se apaga igual: `nxy config set shell.updates false`.
+
 ## Volver a la anterior
 
 `nxy update --back` vuelve a la versión anterior. No usa la red ni el plugin, y anda aunque la versión en uso esté rota: el lanzador corre la anterior.
@@ -192,7 +277,8 @@ Sólo las versiones publicadas en GitHub (`https://api.github.com`), y de ahí s
 | --- | --- |
 | `~/.nxy/shell/<versión>/` | El programa de esa versión. Se conservan la que está en uso y la anterior |
 | `~/.nxy/shell/state` | El canal, la versión en uso y la anterior |
-| `~/.nxy/shell/news.json` | Cuándo se miró por última vez si había una versión nueva, y cuál |
+| `~/.nxy/shell/news.json` | Cuándo se miró por última vez si había una versión nueva, cuál, y de cuál ya se avisó por el plugin |
+| `~/.nxy/shell/trust.json` | En qué carpetas dijiste que confiás y en cuáles no |
 | `~/.nxy/shell/bin/` | El lanzador, que no cambia al actualizar |
 | `~/.nxy/shell/tools/<programa>/<versión>/` | El Node, el Pi y el puente de Claude que instaló nxy |
 

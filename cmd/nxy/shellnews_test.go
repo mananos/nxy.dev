@@ -134,4 +134,67 @@ func TestShellNews(t *testing.T) {
 			t.Errorf("code=%d stdout=%q stderr=%q asked %v (home %s)", r.Code, r.Stdout, r.Stderr, g.Asked, w.home)
 		}
 	})
+
+	// plugged is on with the plugin of Claude Code installed in version v; the
+	// last one it gives checks that nothing of it, nor the memory, changed.
+	plugged := func(t *testing.T, v string) (*shellWorld, string, func()) {
+		t.Helper()
+		w, _, program := on(t, stable, "3.0.0")
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
+		plugins := filepath.Join(home, ".claude", "plugins")
+		files := map[string]string{
+			filepath.Join(plugins, "installed_plugins.json"):  `{"version":2,"plugins":{"nxy@nxy-dev":[{"scope":"user","version":"` + v + `"}]}}`,
+			filepath.Join(plugins, "known_marketplaces.json"): `{"nxy-dev":{"source":{"source":"github","repo":"mananos/nxy.dev"}}}`,
+			filepath.Join(w.home, "nxy.db"):                   "not a database",
+		}
+		for path, data := range files {
+			mustWrite(t, path, data)
+		}
+		return w, program, func() {
+			t.Helper()
+			for path, data := range files {
+				if got, err := os.ReadFile(path); err != nil || string(got) != data {
+					t.Errorf("%s changed: %q %v", path, got, err)
+				}
+			}
+		}
+	}
+	update := []string{"claude plugin marketplace update nxy-dev", "claude plugin update nxy@nxy-dev"}
+	// silent uses the shell until it told the new version and checks that it did
+	// not speak of the plugin.
+	silent := func(t *testing.T, w *shellWorld, program string) {
+		t.Helper()
+		w.startProgram(program)
+		w.showing(line)
+		time.Sleep(time.Second)
+		if got := w.s.Output(); strings.Contains(got, "claude plugin") {
+			t.Errorf("it says:\n%s", got)
+		}
+		w.quit()
+	}
+
+	t.Run("an older plugin is told of once", func(t *testing.T) {
+		w, program, untouched := plugged(t, "2.8.0")
+		w.startProgram(program)
+		w.showing(append([]string{"2.8.0"}, update...)...)
+		w.quit()
+		silent(t, w, program)
+		untouched()
+	})
+
+	t.Run("a plugin up to date", func(t *testing.T) {
+		w, program, untouched := plugged(t, "2.9.0")
+		silent(t, w, program)
+		untouched()
+	})
+
+	t.Run("an older plugin that a newer one answers for", func(t *testing.T) {
+		w, program, untouched := plugged(t, "2.8.0")
+		copyFile(t, stable, filepath.Join(w.home, "bin", "2.9.0", exeName("nxy")))
+		silent(t, w, program)
+		untouched()
+	})
 }

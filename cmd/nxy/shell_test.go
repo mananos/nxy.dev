@@ -35,6 +35,7 @@ func newShellWorld(t *testing.T) *shellWorld {
 	// nor the bridge the Pi of the machine may have
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	t.Chdir(t.TempDir())
+	trustHere(t, w.home)
 	return w
 }
 

@@ -137,7 +137,7 @@ Qué corre `nxy` cuando el lanzador de la shell es el que responde:
 - El lanzador corre la versión en uso. Si falta o no contesta `version`, corre la anterior y ella lo dice; `nxy update --back` va primero a la anterior. Si ninguna arranca, muestra el comando para instalar de nuevo.
 - Al revés, la copia del plugin (`~/.nxy/bin/<versión>/`) le pasa `shell` y `update` al lanzador de la shell si está instalada, sea cual sea la versión mayor. Un build propio no pasa nada.
 - Ninguna cambia a la otra: el plugin sólo descarga y limpia dentro de `bin/`, la shell sólo dentro de `shell/`, y sus betas nunca llegan a los hooks. Borrar una carpeta deja la otra andando.
-- La copia de la shell corre sólo sus cuatro comandos, así que nunca abre `nxy.db`: una beta no puede dejar la base en un formato que el plugin no entienda.
+- La copia de la shell corre sólo sus cuatro comandos, pero abre `nxy.db` para la memoria, la misma que usa el plugin (`OpenShared`). Nunca migra una base que ya existe, así que una beta no puede dejarla en un formato que el plugin no entienda: con el esquema 16 o más la usa como está; si es más nueva que la shell o anterior a la 16, avisa y sigue sin memoria, sin escribirla. Sólo la crea, con el esquema de la shell, cuando no existe.
 
 ### La base y sus migraciones
 

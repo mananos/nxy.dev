@@ -48,6 +48,8 @@ type Options struct {
 	Session string // what the engine goes on by (chat.Event.Session); empty starts one
 	// Notices are the texts of the notices the conversation already has.
 	Notices []string
+	// Brief is what the chat knows from the start; empty is nothing.
+	Brief string
 }
 
 // Launch starts an engine.

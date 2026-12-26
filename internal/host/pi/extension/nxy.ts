@@ -57,6 +57,15 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => summing(ctx.model, ctx));
 	pi.on("model_select", (event, ctx) => summing(event.model, ctx));
 
+	// What the chat knows from the start, from nxy. It goes in its own section,
+	// the same in every turn so that the cache of the provider holds.
+	const brief = process.env.NXY_BRIEF;
+	pi.on("before_agent_start", (event) => {
+		const sections = event.systemPromptOptions?.sections;
+		// a Pi without sections starts the turn without it
+		if (brief && sections) sections.nxy = brief;
+	});
+
 	// Pi leaves grep, find and ls off. The grep and find of Pi run a program
 	// that Pi downloads if it is not there: without it they stay off.
 	// What is missing is told to nxy, which warns the person.
@@ -118,6 +127,37 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.setStatus("nxy:providers", JSON.stringify(list));
 		},
 	});
+
+	// The tools of the memory, only if nxy has one to give. They are registered
+	// on loading, the same in every Pi of the chat. nxy does the work: without a
+	// clear answer of it nothing is told as done.
+	let memory: { name: string; description: string; parameters: any }[] = [];
+	try {
+		memory = JSON.parse(process.env.NXY_TOOLS || "[]");
+	} catch {
+		memory = [];
+	}
+	for (const tool of memory) {
+		pi.registerTool({
+			...tool,
+			label: tool.name,
+			execute: async (toolCallId: string, params: unknown, signal: AbortSignal | undefined, _update: unknown, ctx: any) => {
+				let reply: { text?: unknown; failed?: boolean } | undefined;
+				try {
+					// The title is reserved: nxy takes it as a tool of the memory.
+					const request = JSON.stringify({ id: toolCallId, tool: tool.name, input: params });
+					reply = JSON.parse((await ctx.ui.input("nxy:memoria", request, { signal })) ?? "");
+				} catch {
+					reply = undefined;
+				}
+				const text = reply?.text;
+				// Pi takes what is thrown as the failure of the tool
+				if (typeof text !== "string") throw new Error(say(tool.name === "nxy_recall" ? "unsearched" : "unsaved"));
+				if (reply?.failed) throw new Error(text);
+				return { content: [{ type: "text" as const, text }], details: {} };
+			},
+		});
+	}
 
 	// Pi lists it in get_commands: that is how nxy knows this file loaded.
 	pi.registerCommand("nxy-permissions", {

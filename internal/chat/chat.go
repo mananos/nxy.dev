@@ -77,6 +77,7 @@ type Chat struct {
 	Retry      *Attempt `json:"retry,omitempty"`
 	Compacting bool     `json:"compacting,omitempty"`
 	Session    string   `json:"session,omitempty"` // see Event.Session
+	Brief      string   `json:"brief,omitempty"`   // the Text of the last Briefed
 	// Context is the last one reported; nil if none was.
 	Context *ContextUse `json:"context,omitempty"`
 }
@@ -161,6 +162,8 @@ func (c *Chat) apply(e Event, at time.Time) int {
 		c.Session = e.Session
 	case Context:
 		c.Context = e.Context
+	case Briefed:
+		c.Brief = e.Text
 	}
 	return len(c.Items)
 }

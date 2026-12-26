@@ -78,6 +78,8 @@ type Config struct {
 	// one going on.
 	Sessions Sessions
 	ID       string
+	// Memory is that of the project; nil if there is none.
+	Memory Memory
 	// Guard is how long a new question does not take keys; 0 for the usual
 	// time, less for none.
 	Guard time.Duration
@@ -101,6 +103,10 @@ type Config struct {
 	// Updates is asked once, after the first screen, what there is new; nil if
 	// there is no way to update.
 	Updates Updates
+	// Later looks apart, after the first screen and Updates.Newer, for a notice
+	// that is shown in the chat and not saved; empty says nothing, and nil is
+	// nothing to look for. Leaving does not wait for it.
+	Later func(context.Context) string
 	// Install is the line that installs the shell, shown by /update when there
 	// is no Updates.
 	Install string
@@ -173,6 +179,7 @@ type shell struct {
 
 	newer string      // a new version to tell of, until a message is sent
 	news  chan string // what Updates gave
+	later chan string // what Later gave
 
 	older chan []string // the messages sent before, once read
 
@@ -189,16 +196,19 @@ type shell struct {
 	providersRead bool        // they were asked for, at rest
 	stale         atomic.Bool // something was installed that the engine has not loaded
 
-	find      *input.Box    // what is searched, nil while nothing is
-	menu      *picker       // the list that takes the keys, if any
-	pane      render.Pane   // the view in place of the conversation, if any
-	changes   chan change   // what came of the requests about the model
-	requested chan struct{} // closed once the last of those requests ends
-	changing  int           // changes of model or level not made yet
-	offers    chan offered  // the commands of the engine
-	list      completion    // of commands, over the box
-	files     projectFiles  // that an @ offers
-	copies    chan copied   // what came of copying
+	find *input.Box // what is searched, nil while nothing is
+	// remembering is the view of the memory, if open, and memories what was read
+	remembering *remembering
+	memories    chan recalled
+	menu        *picker       // the list that takes the keys, if any
+	pane        render.Pane   // the view in place of the conversation, if any
+	changes     chan change   // what came of the requests about the model
+	requested   chan struct{} // closed once the last of those requests ends
+	changing    int           // changes of model or level not made yet
+	offers      chan offered  // the commands of the engine
+	list        completion    // of commands, over the box
+	files       projectFiles  // that an @ offers
+	copies      chan copied   // what came of copying
 
 	ctx       context.Context
 	records   <-chan session.Record // of the conversation; nil if none will come
@@ -239,6 +249,7 @@ func Run(ctx context.Context, c Config) (err error) {
 		branches: make(chan string, 1), recents: make(chan []recent, 1), refused: make(chan error), changes: make(chan change), offers: make(chan offered, 1), found: make(chan found), downloaded: make(chan taken), copies: make(chan copied), panics: make(chan any), gone: ctx.Done(), ctx: ctx}
 	s.alerts.touched = time.Now()
 	s.supplies = make(chan supplied)
+	s.memories = make(chan recalled)
 	s.list.read = make(chan engineCommands, 1)
 	s.files.read = make(chan []string, 1)
 	// after the terminal is back
@@ -394,10 +405,16 @@ func Run(ctx context.Context, c Config) (err error) {
 		case s.recent = <-s.recents:
 		case s.names = <-s.named:
 		case s.newer = <-s.news:
+		case text := <-s.later:
+			if text != "" {
+				s.chat.Apply(chat.Event{Type: chat.Notice, Level: "warning", Text: text})
+			}
 		case sent := <-s.older:
 			s.box.Remember(sent)
 		case f := <-s.found:
 			s.offer(f)
+		case m := <-s.memories:
+			s.took(m)
 		case t := <-s.supplies:
 			s.installEnded(t)
 		case t := <-s.downloaded:
@@ -442,6 +459,9 @@ func Run(ctx context.Context, c Config) (err error) {
 		}
 		s.settle()
 		s.nextQuestion()
+		if s.ask != nil { // a question that arrives closes the memory
+			s.closeMemory()
+		}
 		s.dispatch()
 		s.land()
 		s.readName()
@@ -609,14 +629,23 @@ func (s *shell) animates() bool {
 	return !s.NoAnimation && !s.NoColor && s.ask == nil && (s.coming != nil || s.chat.Turn.Running || s.chat.Compacting || s.summing != nil)
 }
 
-// readNews asks apart whether there is a new version.
+// readNews asks apart whether there is a new version, and then looks for what
+// comes later: in that order, as both may ask for the releases.
 func (s *shell) readNews() {
-	u, ctx := s.Updates, s.ctx
-	if u == nil {
+	u, later, ctx := s.Updates, s.Later, s.ctx
+	if u == nil && later == nil {
 		return
 	}
-	s.news = make(chan string, 1)
-	s.aside(func() { s.news <- u.Newer(ctx) })
+	news, late := make(chan string, 1), make(chan string, 1)
+	s.news, s.later = news, late
+	s.aside(func() {
+		if u != nil {
+			news <- u.Newer(ctx)
+		}
+		if later != nil {
+			late <- later(ctx)
+		}
+	})
 }
 
 // readSent reads apart the messages sent before, so that opening does not wait

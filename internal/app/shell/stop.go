@@ -17,7 +17,7 @@ func (s *shell) press(keys []input.Key) bool {
 		if s.fatal != nil {
 			return true
 		}
-		if s.mouseKey(k) || s.scrollKey(k) {
+		if s.mouseKey(k) || s.memoryKey(k) || s.scrollKey(k) {
 			continue
 		}
 		s.fit()

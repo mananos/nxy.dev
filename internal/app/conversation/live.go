@@ -22,6 +22,17 @@ type Config struct {
 	Header session.Header // of the session; its Dir is where the engine works
 	Model  string         // empty leaves the engine's, or the saved one
 	Effort string         // thinking level; empty leaves the engine's, or the saved one
+	// Brief makes the text the chat knows from the start; nil gives none.
+	Brief func() string
+	Now   func() time.Time // nil is time.Now
+}
+
+// brief is a new starting text, or none.
+func (c Config) brief() string {
+	if c.Brief == nil {
+		return ""
+	}
+	return c.Brief()
 }
 
 // Live is a conversation that is going on and being saved. Its methods may be
@@ -49,7 +60,8 @@ type Live struct {
 // Start launches the engine and creates the session of the conversation. The
 // caller must Close it.
 func Start(c Config) (*Live, error) {
-	engine, err := c.Launch(Options{Dir: c.Header.Dir, Model: c.Model, Effort: c.Effort})
+	brief := c.brief()
+	engine, err := c.Launch(Options{Dir: c.Header.Dir, Model: c.Model, Effort: c.Effort, Brief: brief})
 	if err != nil {
 		return nil, err
 	}
@@ -59,8 +71,16 @@ func Start(c Config) (*Live, error) {
 		return nil, errors.Join(err, engine.Close())
 	}
 	l := &Live{engine: engine, log: log, done: make(chan struct{}), changed: make(chan struct{})}
+	l.briefed(brief)
 	go l.record()
 	return l, nil
+}
+
+// briefed saves the text the engine was launched with, before its events.
+func (l *Live) briefed(text string) {
+	if text != "" {
+		l.save([]chat.Event{{Type: chat.Briefed, Text: text}})
+	}
 }
 
 // record takes the events of the engine, which it never stops reading, and

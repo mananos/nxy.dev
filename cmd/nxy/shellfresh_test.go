@@ -68,6 +68,7 @@ func TestShellFresh(t *testing.T) {
 		}
 	}
 	t.Chdir(t.TempDir())
+	trustHere(t, w.home)
 	tools := filepath.Join(w.home, "shell", "tools")
 
 	w.start("--check")

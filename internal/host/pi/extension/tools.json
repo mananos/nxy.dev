@@ -1,0 +1,35 @@
+[
+  {
+    "name": "nxy_learn",
+    "description": "Save something true and not obvious found out in this project, for later chats. It does not ask.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "description": "One short fact, up to 300 characters" },
+        "files": { "type": "array", "items": { "type": "string" }, "description": "Files it is about" }
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "name": "nxy_rule",
+    "description": "Propose a rule of this project stated by the person. They are asked before it is saved.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "description": "The rule, up to 500 characters" },
+        "question": { "type": "string", "description": "The question it settles" }
+      },
+      "required": ["text", "question"]
+    }
+  },
+  {
+    "name": "nxy_recall",
+    "description": "Search the rules and learnings saved for this project.",
+    "parameters": {
+      "type": "object",
+      "properties": { "query": { "type": "string", "description": "Words to look for" } },
+      "required": ["query"]
+    }
+  }
+]

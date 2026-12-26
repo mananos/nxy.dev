@@ -47,6 +47,21 @@ var logo = []string{"█▄  █ ▀▄ ▄▀ █   █", "█ ▀▄█  ▄�
 
 const logoCursor = " ▀▀"
 
+// Logo are the rows of the name in blocks with the cursor of the brand, all of
+// them starting at the same column.
+func Logo(noColor bool) [][]canvas.Cell {
+	look := looks(noColor)
+	var out [][]canvas.Cell
+	for i, l := range logo {
+		r := canvas.Cells(l, look(canvas.Text, 0, true))
+		if i == len(logo)-1 {
+			r = append(r, canvas.Cells(logoCursor, look(canvas.Yellow, 0, true))...)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // homeWidth is the most cells of the column of the start.
 const homeWidth = 74
 
@@ -166,11 +181,7 @@ func recentRows(v View, width, height int, noColor bool) []row {
 func (h home) art(width, height int) (out []row, named int) {
 	look := looks(h.noColor)
 	var name []row
-	for i, l := range logo {
-		r := row(canvas.Cells(l, look(canvas.Text, 0, true)))
-		if i == len(logo)-1 {
-			r = append(r, canvas.Cells(logoCursor, look(canvas.Yellow, 0, true))...)
-		}
+	for _, r := range Logo(h.noColor) {
 		name = append(name, r)
 	}
 	nameWidth := name[len(name)-1].width()

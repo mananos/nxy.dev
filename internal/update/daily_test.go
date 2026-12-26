@@ -2,13 +2,105 @@ package update
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestPluginNews(t *testing.T) {
+	day := time.Date(2026, 12, 24, 9, 0, 0, 0, time.Local)
+	asked, down := 0, false
+	var published []string
+	source := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		if down {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		var list []string
+		for _, v := range published {
+			list = append(list, fmt.Sprintf(`{"tag_name":"v%s","assets":[{"name":"nxy_%s_linux_amd64","browser_download_url":"https://x/b"}]}`, v, v))
+		}
+		io.WriteString(w, "["+strings.Join(list, ",")+"]")
+	})
+	dir := t.TempDir()
+	ask := func(plugin, needed string, now time.Time, want string, requests int) {
+		t.Helper()
+		if got := source.PluginNews(context.Background(), dir, plugin, needed, now); got != want || asked != requests {
+			t.Errorf("PluginNews(%s, %s, %s) = %q after %d requests, want %q after %d", plugin, needed, now.Format(time.DateTime), got, asked, want, requests)
+		}
+	}
+
+	// it solves it, even if it brings no shell; told only once
+	published = []string{"2.9.0", "2.10.0-beta.1"}
+	ask("2.8.0", "2.9.0", day, "2.9.0", 1)
+	ask("2.8.0", "2.9.0", day, "", 1)
+	ask("2.8.0", "2.9.0", day.AddDate(0, 0, 1), "", 2)
+	// another one comes out
+	published = []string{"2.9.0", "3.0.0"}
+	ask("2.8.0", "2.9.0", day.AddDate(0, 0, 2), "3.0.0", 3)
+	ask("2.8.0", "2.9.0", day.AddDate(0, 0, 2), "", 3)
+
+	// nothing to say: up to date, or what is published does not reach, or only a beta does
+	dir = t.TempDir()
+	ask("3.0.0", "2.9.0", day, "", 4)
+	ask("2.9.0", "2.9.0", day, "", 4)
+	ask("2.8.0", "3.1.0", day, "", 4)
+	ask("unknown", "2.9.0", day, "", 4)
+	dir, published = t.TempDir(), []string{"2.8.0", "2.9.0-beta.1"}
+	ask("2.8.0", "2.9.0", day, "", 5)
+
+	// without network nothing, and the try counts
+	dir, down = t.TempDir(), true
+	ask("2.8.0", "2.9.0", day, "", 6)
+	down, published = false, []string{"2.9.0"}
+	ask("2.8.0", "2.9.0", day, "", 6)
+
+	// a file of an earlier nxy does not say the last stable: tomorrow it is asked
+	dir = t.TempDir()
+	path := filepath.Join(dir, "news.json")
+	if err := os.WriteFile(path, []byte(`{"day":"2026-12-24","channel":"stable","version":"3.0.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ask("2.8.0", "2.9.0", day, "", 6)
+	ask("2.8.0", "2.9.0", day.AddDate(0, 0, 1), "2.9.0", 7)
+
+	// one request a day for both, in either order, and neither forgets the other
+	dir, published = t.TempDir(), []string{"2.9.0", "3.0.0"}
+	news := func(now time.Time, want string, requests int) {
+		t.Helper()
+		if got := source.News(context.Background(), dir, "2.9.1", now); got != want || asked != requests {
+			t.Errorf("News(%s) = %q after %d requests, want %q after %d", now.Format(time.DateTime), got, asked, want, requests)
+		}
+	}
+	news(day, "3.0.0", 8)
+	ask("2.8.0", "2.9.0", day, "3.0.0", 8)
+	news(day, "3.0.0", 8)
+	ask("2.8.0", "2.9.0", day, "", 8)
+	ask("2.8.0", "2.9.0", day.AddDate(0, 0, 1), "", 9)
+	news(day.AddDate(0, 0, 1), "3.0.0", 9)
+
+	// if it cannot be noted as told, it is not told
+	dir = t.TempDir()
+	news(day, "3.0.0", 10)
+	blocked := filepath.Join(dir, "news.json")
+	b, err := os.ReadFile(blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if os.WriteFile(filepath.Join(dir, "probe"), b, 0o600) != nil { // only where permissions hold
+		ask("2.8.0", "2.9.0", day, "", 10)
+	}
+}
 
 func TestDaily(t *testing.T) {
 	day := time.Date(2026, 12, 24, 9, 0, 0, 0, time.Local)
