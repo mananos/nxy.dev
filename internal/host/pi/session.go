@@ -66,9 +66,6 @@ type Options struct {
 	// Told is shared by the Sessions that say a thing only once among them; nil
 	// leaves it to this one.
 	Told *Told
-	// Notices are the texts of the notices the conversation already has; the
-	// notice of a provider among them is not told again.
-	Notices []string
 	// CheckLogin runs the controls of the providers that have their own while Pi
 	// starts, so that Preflight does not add their time to the one of Pi.
 	CheckLogin bool
@@ -138,7 +135,10 @@ type Session struct {
 	written  map[string]edit
 	home     string // folder of nxy
 	provider string // of the last Model event
-	listed   string // the providers Pi told, until the response of who asked
+	// limit is the one the provider told of and that is still to be said; nil if
+	// none.
+	limit  *limitNote
+	listed string // the providers Pi told, until the response of who asked
 	// compaction is the last one the extension told; zero if none
 	compaction compaction
 
@@ -567,6 +567,7 @@ func (s *Session) resolve(id string, err error) {
 	if p := s.pending[id]; p != nil {
 		delete(s.pending, id)
 		p.timer.Stop()
+		s.flushLimit() // before who sent it goes on
 		p.reply <- err
 	}
 }
@@ -671,6 +672,12 @@ func (s *Session) response(r envelope) {
 	}
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error
+		held := s.takeLimit()
+		if t, text, ok := s.limitFailure(kind, why, held); ok {
+			kind, why = t, text
+		} else if held != nil {
+			s.sayLimit(*held)
+		}
 		if kind == chat.TroubleLogin {
 			why = withLogin(s.opts.Words, why, s.opts.Model)
 		}
@@ -707,6 +714,7 @@ func (s *Session) emit(e chat.Event) {
 		if s.stopping != nil { // however Pi ended it, it was stopped
 			e.Result, e.Text, e.Trouble = chat.Stopped, "", ""
 		}
+		s.limitEnded(&e)
 	case chat.Compacting:
 		s.compacting = true
 	case chat.Compacted:
@@ -733,13 +741,8 @@ func (s *Session) emit(e chat.Event) {
 		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model)
 	}
 	s.out.push(e)
-	if e.Type == chat.Model && providerOf(e.Model) != s.provider {
+	if e.Type == chat.Model {
 		s.provider = providerOf(e.Model)
-		if notice := providers[s.provider].notice; notice != "" && !noticed(s.opts.Notices, notice) {
-			text := s.opts.Words.Say(notice)
-			s.opts.Notices = append(s.opts.Notices, text)
-			s.emit(chat.Event{Type: chat.Notice, Level: "note", Text: text})
-		}
 	}
 }
 

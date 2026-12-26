@@ -196,7 +196,7 @@ func TestFind(t *testing.T) {
 		w.shows("3 de 3")
 		w.happen(chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskConfirm, Title: "¿Seguimos?"}})
 		w.until("the question", func(s string) bool {
-			return strings.Contains(s, "¿Seguimos?") && !strings.Contains(s, "3 de 3") && strings.Contains(s, "borrador")
+			return strings.Contains(s, "¿Seguimos?") && !strings.Contains(s, "3 de 3") && !strings.Contains(s, "borrador")
 		})
 	})
 }

@@ -105,11 +105,9 @@ func TestSendLater(t *testing.T) {
 	t.Run("with a permission open", func(t *testing.T) {
 		w := start(t)
 		w.happen(working, permission("1", "bash", "ls"))
-		w.type_("\x11") // choosing: there is no message
+		w.type_("\x11")
+		w.type_("espera\x11") // the box is not there: nothing is written
 		w.nothingSent()
-		w.type_("espera\x11")
-		w.gets(later + "espera")
-		w.accept(nil)
 		w.noAnswer()
 	})
 

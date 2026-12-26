@@ -61,7 +61,7 @@ func TestKeys(t *testing.T) {
 		{"escape then ctrl+c", "\x1b\x03", k(Esc, CtrlC)},
 		{"unknown sequences are ignored", "\x1b[15~\x1b[I\x1b[?1;2c\x1bOPa", r("a")},
 		{"paste does not send", "\x1b[200~uno\r\ndos\rtres\n\ty\x1b[201~", paste("uno\ndos\ntres\n\ty")},
-		{"paste drops controls and escape sequences", "\x1b[200~a\x1b[31mb\x03c\u009b\x1b[201~\r", append(paste("a[31mbc"), k(Enter)...)},
+		{"paste drops controls and escape sequences", "\x1b[200~a\x1b[31mb\x03c\u009b\x1b[201~\r", append(paste("abc"), k(Enter)...)},
 		{"paste keeps emoji", "\x1b[200~ñ 👩‍💻\x1b[201~", paste("ñ 👩‍💻")},
 		{"invalid bytes are dropped", "a\xff\xc3b", r("ab")},
 		{"page up and down", "\x1b[5~\x1b[6~\x1b[5;5~\x1b[6;2~", k(PageUp, PageDown, PageUp, PageDown)},
@@ -69,7 +69,7 @@ func TestKeys(t *testing.T) {
 		{"ctrl+o and ctrl+t", "\x0f\x14\x1b[111;5u\x1b[27;5;116~", k(CtrlO, CtrlT, CtrlO, CtrlT)},
 		{"wheel", "\x1b[<64;10;5M\x1b[<65;1;1M\x1b[<80;2;3M", []Key{at(WheelUp, 9, 4), at(WheelDown, 0, 0), at(WheelUp, 1, 2)}},
 		{"press, drag and release", "\x1b[<0;3;2M\x1b[<32;300;120M\x1b[<0;300;120m", []Key{at(MousePress, 2, 1), at(MouseDrag, 299, 119), at(MouseRelease, 299, 119)}},
-		{"other buttons and moves are ignored", "\x1b[<2;1;1M\x1b[<2;1;1m\x1b[<1;1;1M\x1b[<34;1;1M\x1b[<35;1;1M\x1b[<66;1;1M\x1b[<67;1;1M\x1b[<128;1;1Ma", r("a")},
+		{"other buttons and moves are ignored", "\x1b[<2;1;1m\x1b[<1;1;1m\x1b[<34;1;1M\x1b[<35;1;1M\x1b[<66;1;1M\x1b[<67;1;1M\x1b[<128;1;1Ma", r("a")},
 		{"old mouse format", "\x1b[M !!a\x1b[M`\x7f\xffb\x1b[M#[Ac", r("abc")},
 		{"broken old mouse format", "\x1b[M \x1b[A\x1b[M\r", k(Up, Enter)},
 		{"broken mouse sequences", "\x1b[<M\x1b[<0;1M\x1b[<0;1;1;1M\x1b[<0;0;0M\x1b[<0;1;1~\x1b[<0;1\x1b[B\x1b[0;1;1Mz", append(k(Down), r("z")...)},
@@ -133,6 +133,32 @@ func TestKeys(t *testing.T) {
 	}
 	if got := d.Feed([]byte("[201~")); !slices.Equal(got, paste("a")) {
 		t.Fatalf("closed paste: got %+v", got)
+	}
+}
+
+// Ctrl+V and the right and middle buttons are keys of their own, and a text from
+// the clipboard is the key of a paste.
+func TestPaste(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want []Key
+	}{
+		{"\x16\x1b[118;5u\x1b[27;5;118~", k(PasteKey, PasteKey, PasteKey)},
+		{"\x1b[<2;4;2M\x1b[<2;4;2m", []Key{at(RightPress, 3, 1)}},
+		{"\x1b[<1;4;2M\x1b[<1;4;2m", []Key{at(MiddlePress, 3, 1)}},
+		{"\x1b[200~a\x1b[31mb\x1b]0;t\x07c\x1b[201~", paste("abc")},
+	} {
+		if got := decode([]byte(c.in)); !slices.Equal(got, c.want) {
+			t.Errorf("%q: got %+v, want %+v", c.in, got, c.want)
+		}
+	}
+	if got, ok := Pasted("uno\r\ndos\rtres\x1b[0m\u202e\x00\xff"); !ok || got != paste("uno\ndos\ntres")[0] {
+		t.Errorf("pasted: %+v, %v", got, ok)
+	}
+	for _, empty := range []string{"", "\x1b[0m\x03"} {
+		if got, ok := Pasted(empty); ok {
+			t.Errorf("%q: pasted %+v", empty, got)
+		}
 	}
 }
 

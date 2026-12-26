@@ -114,7 +114,7 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 		if v.home { // in the column of the box, which it takes the place of
 			wide, pad = boxColumn(v, noColor)
 		}
-		box, cursorCol = menuRows(v.Words, *v.Menu, wide, max(room-len(above), min(room, 4)), v.Height >= compactBelow, noColor)
+		box, cursorRow, cursorCol = menuRows(v.Words, *v.Menu, wide, max(room-len(above), min(room, 4)), v.Height >= compactBelow, noColor)
 		if pad > 0 {
 			cursorCol += pad
 			for i := range box {
@@ -139,7 +139,10 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 		above = above[min(over, len(above)):]
 	}
 	if over := len(above) + len(box) - room; over > 0 {
-		box, cursorRow = box[over:], max(cursorRow-over, 0)
+		box = box[over:]
+		if cursorRow != noCursor {
+			cursorRow = max(cursorRow-over, 0)
+		}
 		plated = false
 	}
 	out = append(append(above, box...), foot...)
@@ -147,7 +150,10 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	if plated {
 		plate = len(above)
 	}
-	return out, len(above) + cursorRow, cursorCol, plate, scroll
+	if cursorRow != noCursor {
+		cursorRow += len(above)
+	}
+	return out, cursorRow, cursorCol, plate, scroll
 }
 
 // boxColumn is the column of the box at the start, or of the list in its place:
@@ -209,7 +215,9 @@ func Retrying(w *words.Words, a chat.Attempt) string {
 	default:
 		s = w.Say("shell.retry.plain", "number", a.Number, "trouble", trouble)
 	}
-	if why := oneLine(a.Error); why != "" {
+	// what a provider says of its limits is in its own language and words
+	ofUse := a.Trouble == chat.TroubleLimit || a.Trouble == chat.TroubleCredits
+	if why := oneLine(a.Error); why != "" && !ofUse {
 		s += " (" + why + ")"
 	}
 	return s

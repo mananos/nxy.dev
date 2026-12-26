@@ -136,7 +136,7 @@ func TestShellLang(t *testing.T) {
 			w.send("corre:uno\r")
 			w.expect(l.onlyThis)
 			time.Sleep(time.Second)
-			w.send("1\r")
+			w.send("\r")
 			w.expect("fin1:si")
 			w.send("/help\r")
 			// whole, from its title to its last line
@@ -159,7 +159,7 @@ func TestShellLang(t *testing.T) {
 		w.send("corre:uno\r")
 		w.expect("siempre este comando")
 		time.Sleep(time.Second)
-		w.send("3")
+		w.send("\x1b[B\x1b[B\x1b[B\r")
 		w.expect("contestar")
 		w.send("peligroso\r")
 		w.expect("fin1:no:" + denied + "peligroso")
@@ -182,22 +182,23 @@ func TestShellLang(t *testing.T) {
 	// what each language shows of the notice of the bridge, on one line
 	bridge := map[string]string{"es": "este puente es sólo para uso propio", "en": "this bridge is only for your own use"}
 	for first, then := range map[string]string{"en": "es", "es": "en"} {
-		t.Run("the notice of the bridge of a chat in "+first+" is not repeated in "+then, func(t *testing.T) {
+		leave := map[string]string{"es": "otra vez", "en": "again to exit"}
+		t.Run("a chat on the bridge in "+first+" does not tell its notice, nor resumed in "+then, func(t *testing.T) {
 			w := newShellWorld(t)
 			t.Setenv(fakeBridgeVar, "1")
 			mustWrite(t, installedPiSession(), "")
-			w.start("--lang", first)
-			w.expect(bridge[first])
+			w.open("--lang", first)
 			w.send("hola\r")
 			w.expect("eco:hola")
-			w.quitSaying(map[string]string{"es": "otra vez", "en": "again to exit"}[first])
+			w.quitSaying(leave[first])
 			id := w.howToResume()
+			said := w.s.Output()
 
 			w.start("--lang", then, "--resume", id)
-			w.expect(bridge[first]) // the history, as it was saved
+			w.expect("eco:hola")
 			w.send("sigue\r")
 			w.expect("eco:sigue")
-			w.quitSaying(map[string]string{"es": "otra vez", "en": "again to exit"}[then])
+			w.quitSaying(leave[then])
 
 			files, err := filepath.Glob(filepath.Join(w.home, "sessions", "*", id+".jsonl"))
 			if err != nil || len(files) != 1 {
@@ -207,9 +208,27 @@ func TestShellLang(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if a, b := strings.Count(string(saved), bridge[first]), strings.Count(string(saved), bridge[then]); a != 1 || b != 0 {
-				t.Errorf("%d notices in %s and %d in %s:\n%s", a, first, b, then, saved)
+			for where, got := range map[string]string{"saved": string(saved), "new": said, "resumed": w.s.Output()} {
+				for _, text := range bridge {
+					if strings.Contains(got, text) {
+						t.Errorf("%s: the chat tells it:\n%s", where, got)
+					}
+				}
 			}
+		})
+	}
+
+	// what of it fits in one row of the question
+	for lang, notice := range map[string]string{"es": "este puente es sólo para uso", "en": "this bridge is only for your"} {
+		t.Run("installing the bridge tells its notice in "+lang, func(t *testing.T) {
+			w := newShellWorld(t)
+			// new chats start on Claude, without the bridge
+			mustWrite(t, filepath.Join(w.home, "config.json"), `{"shell":{"model":"claude-bridge/opus"}}`)
+			w.start("--check", "--lang", lang)
+			w.showing(notice)
+			time.Sleep(700 * time.Millisecond)
+			w.send("\r") // a no: nothing is installed
+			w.ends(1)
 		})
 	}
 

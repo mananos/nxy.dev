@@ -62,7 +62,7 @@ func runShell(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = converse(stdin, stdout, stderr, f, said)
 	}
 	if err != nil {
-		if !errors.Is(err, errSaid) {
+		if !errors.Is(err, errSaid) && !errors.Is(err, errLeft) {
 			tell(err)
 		}
 		return 1
@@ -190,8 +190,8 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if err != nil {
 		return err
 	}
-	trust, err := settleTrust(stdin, stdout, stderr, said, dir, plain == nil, f.trust, shellColors(os.Getenv, runtime.GOOS))
-	if err != nil {
+	trust, err := settleTrust(stdout, stderr, said, dir, plain == nil, f.trust, shellColors(os.Getenv, runtime.GOOS))
+	if err != nil || trust.left {
 		return err
 	}
 	untrusted := trustNotice(said, trust)
@@ -229,6 +229,10 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		}
 	}
 	config.KeepDefaults = func(model, effort string) error { return keepShellDefaults(defaults, model, effort) }
+	config.HasDefaults = func() bool {
+		model, _ := shellDefaults(defaults)
+		return model != ""
+	}
 	// a new chat starts with what was asked for, or else with what was saved
 	start := func() (lacking, error) {
 		model, effort := shellDefaults(defaults)
@@ -459,7 +463,7 @@ func (s *shellSessions) end() (string, error) {
 // in lack.
 func launchPi(noAsk bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Trust: trust, Told: told, Words: said, Notices: o.Notices, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Trust: trust, Told: told, Words: said, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

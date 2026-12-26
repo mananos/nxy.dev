@@ -178,7 +178,9 @@ func (w *shellWorld) forget() {
 }
 
 const (
-	question   = "¿Instalo? [s/N]"
+	question = "¿Instalo?"
+	// from the no, which is marked, to the yes
+	yesKeys    = "\x1b[A\r"
 	byHandText = "a mano"
 	// the bridge nxy installs
 	bridgeTested = "0.13.4"
@@ -191,7 +193,8 @@ var (
 
 func TestShellFirst(t *testing.T) {
 	t.Run("anything but a yes changes nothing", func(t *testing.T) {
-		for _, answer := range []string{"\r", "n\r", "si claro\r"} {
+		// Enter alone and Esc are a no, and letters do nothing
+		for _, answer := range []string{"\r", "\x1b", "s\r", "yes\r"} {
 			w := newBareWorld(t)
 			w.start()
 			w.expect("Node: falta")
@@ -199,11 +202,11 @@ func TestShellFirst(t *testing.T) {
 			w.expect("Node " + kit.NodeVersion + ", unos")
 			w.expect("Pi " + pi.TestedVersion + ", unos")
 			w.expect("registry.npmjs.org")
-			w.expect(question)
+			w.showing(question)
 			if _, err := os.Stat(w.tools); err == nil || w.asked.Load() != 0 {
 				t.Fatalf("it did something before the answer: %d downloads", w.asked.Load())
 			}
-			w.send(answer)
+			w.answer(question, answer)
 			w.expect(byHandText)
 			w.expect("@" + pi.TestedVersion)
 			w.ends(1)
@@ -220,8 +223,7 @@ func TestShellFirst(t *testing.T) {
 
 		w.cut.Store(true)
 		w.start()
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.expect("La descarga no se completó")
 		w.expect("reintentar")
 		w.ends(1)
@@ -230,8 +232,7 @@ func TestShellFirst(t *testing.T) {
 		w.cut.Store(false)
 		t.Setenv(fakeNPMVar, "fail")
 		w.start()
-		w.expect(question)
-		w.send("y\r")
+		w.answer(question, yesKeys)
 		w.expect("npm no pudo instalar")
 		w.ends(1)
 		w.installed(onlyNew...)
@@ -240,8 +241,7 @@ func TestShellFirst(t *testing.T) {
 		asked := w.asked.Load()
 		w.start()
 		w.expect("Pi: falta")
-		w.expect(question)
-		w.send("sí\r")
+		w.answer(question, yesKeys)
 		// the list to sign in, with no provider chosen by nxy
 		w.expect("No hay ningún proveedor listo")
 		w.expect("Entrar a un proveedor")
@@ -274,8 +274,7 @@ func TestShellFirst(t *testing.T) {
 		w := newBareWorld(t)
 		t.Setenv(fakeNPMVar, "wait")
 		w.start()
-		w.expect(question)
-		w.send("yes\r")
+		w.answer(question, yesKeys)
 		if !fakeAppears(fakeNPMMark) {
 			t.Fatalf("npm did not start:\n%s", w.s.Output())
 		}
@@ -287,8 +286,7 @@ func TestShellFirst(t *testing.T) {
 
 		t.Setenv(fakeNPMVar, "")
 		w.start()
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.expect("Uno")
 		w.quit()
 		w.installed(bothNew...)
@@ -313,8 +311,7 @@ func TestShellFirst(t *testing.T) {
 		w.start()
 		w.expect("Node 18.0.0: es viejo")
 		w.expect("Pi: falta")
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.expect("Uno")
 		w.quit()
 		w.installed(bothNew...)
@@ -332,8 +329,7 @@ func TestShellFirst(t *testing.T) {
 		w.start()
 		w.expect("Node: falta")
 		w.expect("Pi " + pi.TestedVersion + ": está")
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.expect("Uno")
 		w.quit()
 		w.installed(onlyNew...)
@@ -372,8 +368,7 @@ func TestShellFirst(t *testing.T) {
 		w := newBareWorld(t)
 		w.start("--lang", "en")
 		w.expect("Node: missing")
-		w.expect("Install? [y/N]")
-		w.send("no\r")
+		w.answer("Install?", "no\r")
 		w.expect("by hand")
 		w.ends(1)
 	})
@@ -382,8 +377,7 @@ func TestShellFirst(t *testing.T) {
 		w := newBareWorld(t)
 		t.Setenv(fakeNoModelsVar, "1")
 		w.start()
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.choose("Falta instalar", "claude", "\r")
 		w.expect("pi-claude-bridge " + bridgeTested)
 		w.choose("¿Instalar lo que falta para Claude?", "\x1b[A", "\r")
@@ -418,8 +412,7 @@ func TestShellCheck(t *testing.T) {
 	t.Run("offers what is missing and then finds it all", func(t *testing.T) {
 		w := newBareWorld(t)
 		w.start("--check")
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.expect("Proveedor: listo")
 		w.ends(0)
 		w.installed(bothNew...)
@@ -451,8 +444,7 @@ func TestShellCheck(t *testing.T) {
 	t.Run("repairs a bridge left incomplete", func(t *testing.T) {
 		w := newBareWorld(t)
 		w.start("--check")
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.ends(0)
 		// whole for npm, but without its claude
 		folder := filepath.Join(w.tools, "claude-bridge", bridgeTested)
@@ -462,16 +454,14 @@ func TestShellCheck(t *testing.T) {
 		w.start("--check")
 		w.expect("Puente de Claude: incompleto")
 		w.expect("pi-claude-bridge " + bridgeTested)
-		w.expect(question)
-		w.send("\r")
+		w.answer(question, "\r")
 		// the Pi is that of nxy, so it says how to get a pi first
 		w.expect("npm i -g " + pi.Package + "@" + pi.TestedVersion)
 		w.expect("pi install npm:pi-claude-bridge@" + bridgeTested)
 		w.ends(1)
 
 		w.start("--check")
-		w.expect(question)
-		w.send("s\r")
+		w.answer(question, yesKeys)
 		w.expect("Puente de Claude: instalado")
 		w.ends(0)
 		code, out, errs := runCmd(t, "", "shell", "--check", "--lang", "es")
@@ -483,8 +473,7 @@ func TestShellCheck(t *testing.T) {
 	t.Run("a no", func(t *testing.T) {
 		w := newBareWorld(t)
 		w.start("--check")
-		w.expect(question)
-		w.send("\r")
+		w.answer(question, "\r")
 		w.expect(byHandText)
 		w.ends(1)
 		w.installed()
@@ -500,6 +489,14 @@ func TestShellCheck(t *testing.T) {
 			t.Error("it downloaded")
 		}
 	})
+}
+
+// answer waits for a question and for its keys to be taken, and types keys.
+func (w *shellWorld) answer(question, keys string) {
+	w.t.Helper()
+	w.showing(question) // on the screen, whatever was written before it
+	time.Sleep(700 * time.Millisecond)
+	w.send(keys)
 }
 
 // fakeNodeVersion is node --version of a fake node: the file version beside it

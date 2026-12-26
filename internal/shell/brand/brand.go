@@ -15,6 +15,9 @@ var panel []byte
 //go:embed home.json
 var home []byte
 
+//go:embed small.json
+var small []byte
+
 // Cell is a cell of a drawing: a space or a half block with its two colors, as
 // 0xRRGGBB. A space shows only Bg.
 type Cell struct {
@@ -22,12 +25,13 @@ type Cell struct {
 	Fg, Bg uint32
 }
 
-// Panel is the dog of the panel, and Home the big one. They are read only when
-// first drawn, so that they weigh nothing on what does not draw them. Neither
-// is to be written on.
+// Panel is the dog of the panel, Home the big one and Small the one beside the
+// name. They are read only when first drawn, so that they weigh nothing on what
+// does not draw them. None is to be written on.
 var (
 	Panel = sync.OnceValue(func() [][]Cell { return read(panel) })
 	Home  = sync.OnceValue(func() [][]Cell { return read(home) })
+	Small = sync.OnceValue(func() [][]Cell { return read(small) })
 )
 
 func read(file []byte) [][]Cell {

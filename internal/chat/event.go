@@ -52,6 +52,7 @@ const (
 	TroubleServer  Trouble = "server"   // the provider failed
 	TroubleCut     Trouble = "cut"      // the connection or the engine was lost
 	TroubleTooLong Trouble = "too_long" // the conversation or the answer does not fit
+	TroubleCredits Trouble = "credits"  // the model asks for them, or for usage paid apart
 	TroubleOther   Trouble = "other"
 )
 

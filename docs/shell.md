@@ -40,7 +40,7 @@ Queda en `~/.nxy/shell`, con `~/.nxy/shell/bin` primera en tu PATH: en Windows, 
 
 ## La primera vez
 
-Al abrir, `nxy shell` busca Node (22.19 o más nuevo) y Pi (1.10.0 o más nuevo). Si tenés los que sirven, usa los tuyos, no muestra nada y no tarda más. Si falta alguno, o es viejo, muestra qué está, qué falta y qué instalaría (versión, de dónde, tamaño aproximado y carpeta) y pregunta `¿Instalo? [s/N]`. Antes de que contestes no baja ni escribe nada.
+Al abrir, `nxy shell` busca Node (22.19 o más nuevo) y Pi (1.10.0 o más nuevo). Si tenés los que sirven, usa los tuyos, no muestra nada y no tarda más. Si falta alguno, o es viejo, muestra qué está, qué falta y qué instalaría (versión, de dónde, tamaño aproximado y carpeta) y pregunta `¿Instalo?` con dos opciones, «No» marcada y «Sí, instalarlo»: `↑↓` eligen, Enter confirma, Esc sale sin instalar y escribir no hace nada. Ctrl+C sale de nxy. Antes de que contestes no baja ni escribe nada. `nxy shell --check` y `nxy update` se contestan igual.
 
 | Qué | Versión | De dónde | Carpeta | Tamaño aproximado |
 | --- | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ Con un Pi entre 1.10.0 y 1.11.0 la shell abre y avisa las dos versiones y cómo 
 
 ### A mano
 
-Si decís que no:
+Si elegís que no:
 
 - Node 22.19 o más nuevo, desde <https://nodejs.org> (en Windows: `winget install OpenJS.NodeJS.LTS`).
 - Pi: `npm i -g @earendil-works/pi-coding-agent@1.11.0`.
@@ -81,23 +81,26 @@ La primera vez que abrís `nxy shell` en una carpeta, en una terminal, pregunta 
    Trae cosas que pueden correr código en tu PC:
    · .pi/extensions
 
-   s       Sí, cargarlas
-   n       No, abrir la charla sin eso
-   Enter   no, sólo por esta vez
+   AGENTS.md y CLAUDE.md se leen igual, elijas lo que elijas.
+   El sí y el no quedan guardados. Para cambiarlos: nxy shell --trust
 
-   AGENTS.md y CLAUDE.md se leen igual en los dos casos.
-   Tu respuesta queda guardada. Para cambiarla: nxy shell --trust
+     Sí, cargarlas
+     No, abrir la charla sin eso
+   › Ahora no, preguntame la próxima vez
 
-   ›
+   ↑↓ elegir    Enter confirmar    Esc ahora no
 ```
 
 Cuenta como código lo que puede correr algo en tu PC: los ajustes (`.pi/settings.json`), MCP (`.pi/mcp.json`), las extensiones y las skills (`.pi/skills` y `.agents/skills`). Lo demás (comandos, temas e instrucciones) se nombra aparte. Si no trae nada que corra código lo dice, y si no trae nada propio las opciones hablan de lo que sume después. Con `NO_COLOR` se ve igual, sin colores.
 
-Si la ventana da a lo ancho (unas 117 columnas en una carpeta común) y hay colores, a la izquierda va el perro y todo lo de arriba queda en una columna a su derecha. Si no da, o la carpeta es muy larga, o no se puede saber el tamaño, queda como en el ejemplo. Si no alcanza el alto para verlo entero, la pregunta va sola, sin el perro ni el nombre.
+La pregunta ocupa la pantalla y se redibuja al cambiar el tamaño de la ventana. Con colores y lugar suficiente, a la izquierda va el perro, entero; si no entra entero no va, y queda el nombre arriba, o sólo el texto. Los renglones se cortan entre palabras según el ancho. Si el alto no alcanza, las opciones quedan a la vista y el texto se recorre con PgUp, PgDn o la rueda.
 
-- `s`, `sí`, `y` o `yes`: Pi carga lo propio del proyecto. Se guarda.
-- `n` o `no`: la charla abre sin eso y dice qué no se cargó. Se guarda.
-- Enter u otra cosa: es no, sólo por esta vez.
+Se contesta con ↑↓ y Enter. Viene marcada «Ahora no», y recién toma teclas medio segundo después de aparecer: lo que venías escribiendo no contesta.
+
+- **Sí, cargarlas**: Pi carga lo propio del proyecto. Se guarda.
+- **No, abrir la charla sin eso**: la charla abre sin eso y dice qué no se cargó. Se guarda.
+- **Ahora no** o Esc: es no sólo por esta vez, y vuelve a preguntar la próxima.
+- Ctrl+C: sale de nxy sin abrir ni guardar nada.
 
 `AGENTS.md` y `CLAUDE.md` se leen igual, confíes o no. Las respuestas quedan en `~/.nxy/shell/trust.json`, por la ruta real de cada carpeta, y `nxy shell --trust` vuelve a preguntar.
 
@@ -121,6 +124,30 @@ Mientras conversás, el modelo puede usar la memoria, sin el permiso de las dem�
 
 Sin una terminal los aprendizajes se guardan igual y ninguna regla. Si la base falla, el modelo se entera de que no se guardó. Sin memoria (una base que la shell no puede usar) el modelo no tiene estas herramientas.
 
+## Contestar
+
+Los permisos y las preguntas del agente se contestan eligiendo. Las opciones toman el lugar de la caja de mensaje: mientras estén, escribir y pegar no hacen nada, y lo que tenías escrito vuelve a la caja al contestar.
+
+| Tecla | Qué hace |
+| --- | --- |
+| `↑` `↓` | Mueve la elección; la elegida lleva `›` |
+| Enter | Confirma la elegida |
+| Tab | Si hay más de una pregunta, muestra la siguiente sin contestar |
+| Esc | Frena |
+
+Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí o no de instalar y actualizar se contestan igual: `↑↓` eligen, Enter confirma y Esc cierra sin cambiar nada. Sólo `/model`, `/sessions` y `/login` tienen un renglón **Buscar** que recibe lo que escribís y achica la lista; en las demás escribir no hace nada. En `/model` cada modelo muestra a la derecha su esfuerzo, el de la elegida entre `‹ ›` (`←→` lo cambia), y el que está en uso lleva `✓ en uso`; en una ventana angosta no se ve el esfuerzo de los otros.
+
+| Pregunta | Opciones | Viene marcada |
+| --- | --- | --- |
+| Permiso | Sí, esta vez · el sí para toda la charla · No · No, y decirle qué prefiero | Sí, esta vez |
+| Permiso que nombra un archivo con claves | Sí, esta vez · No · No, y decirle qué prefiero | No |
+| Sí o no del agente, también guardar una regla | Sí · No | No |
+| Lista del agente | Sus opciones · Contestar con mis palabras | La primera |
+
+**Con tus palabras.** «No, y decirle qué prefiero» y «Contestar con mis palabras» abren dónde escribir recién al confirmarlas. Con `↑` en el primer renglón, o borrando con el renglón vacío, volvés a las opciones; Esc frena igual. El motivo del no puede ir vacío. En una lista, lo que escribís cancela la lista y le llega al modelo como un mensaje.
+
+Una pregunta nueva no toma teclas hasta medio segundo después de aparecer, y cada tecla que llega antes vuelve a empezar la espera: un Enter que venías apretando no la acepta. Si la pregunta pide una respuesta escrita, escribila y Enter.
+
 ## Escribir
 
 | Para | Qué hacer |
@@ -138,6 +165,19 @@ Sin una terminal los aprendizajes se guardan igual y ninguna regla. Si la base f
 | Volver a un mensaje anterior | `↑` con el cursor en el primer renglón: recorre los últimos 100 del proyecto, también los de antes de cerrar |
 
 Un pegado grande (más de 10 renglones o 1000 letras) se ve resumido en la caja y se manda entero. La caja crece hasta un tope y después se recorre.
+
+### Pegar
+
+Lo pegado entra a la caja con todos sus renglones y no se envía hasta que apretás Enter. Si trae órdenes para la terminal (colores, cambios de título), entran sin ellas. Donde hay un renglón **Buscar**, pega ahí; si hay opciones, no hace nada.
+
+| Terminal | Cómo pegar |
+| --- | --- |
+| cmd, PowerShell, Windows Terminal y Git Bash | Ctrl+V, clic derecho o las teclas de la terminal (Shift+Insert en Git Bash, Ctrl+Shift+V en Windows Terminal) |
+| Linux | Ctrl+V o las teclas de la terminal (en general Ctrl+Shift+V o Shift+Insert); el botón del medio pega lo que está seleccionado |
+| macOS | Ctrl+V o Cmd+V |
+| Por SSH, en cualquiera | Sólo las teclas de la terminal: nxy no lee el portapapeles de la otra máquina, y lo avisa |
+
+En Linux, Ctrl+V y el botón del medio necesitan `wl-paste` (Wayland) o `xclip` (X11); sin ellos, nxy lo avisa y quedan las teclas de la terminal. Se pega hasta 1 MB por vez. El clic derecho de la terminal (su menú) queda con Shift.
 
 **Shift+Enter** anda en cmd, en Windows Terminal, en Git Bash y en las terminales de Linux que distinguen las teclas con Shift (por ejemplo kitty, WezTerm, foot o xterm). En cmd y Windows Terminal, si la consola no dice junto con el Enter que Shift está apretado, nxy se lo pregunta al teclado. Donde Shift+Enter envía el mensaje (GNOME Terminal, por ejemplo), usá Ctrl+J. En Windows conviene usar Windows Terminal.
 
@@ -185,7 +225,7 @@ En una ventana baja se sacan primero los renglones vacíos entre elementos, desp
 | `↑` `↓` | Mueve la elección |
 | `←` `→` | Cambia de sección |
 | `/` | Busca por palabras, sin distinguir mayúsculas ni acentos; Enter deja de escribir y Esc quita la búsqueda |
-| `B` o Supr | Pide confirmar y borra; se confirma con `S`. En inglés, `D` e `Y`. Mientras se busca, sólo Supr |
+| `B` o Supr | Pregunta antes de borrar, con dos opciones en el lugar de la caja: «No», marcada, y «Sí, borrarla». `↑↓` eligen, Enter confirma y Esc es no; no hay letra que confirme. En inglés se pide con `D`. Mientras se busca, sólo Supr |
 | Esc | Vuelve a la charla |
 
 Borrar vale para las charlas nuevas: la que está abierta sigue teniendo lo que sabía al empezar. Si llega una pregunta o un permiso, la vista se cierra.
@@ -231,7 +271,7 @@ El canal se elige con `nxy update --channel beta` y se vuelve con `nxy update --
 ## `nxy update`
 
 1. Muestra tu versión y canal, la que se puede instalar y qué cambia. Si una versión salió sin notas, muestra el enlace a su release.
-2. Pregunta. Sólo `s`, `sí`, `y` o `yes` aceptan; Enter solo es no.
+2. Pregunta con dos opciones, «No» marcada y «Sí, instalarla»; las notas largas se recorren con la rueda, RePág y AvPág. `↑↓` eligen, Enter confirma, Esc es no y Ctrl+C sale sin cambiar nada. Con la entrada por un pipe pregunta `¿La instalo? [s/N]` y sólo `s`, `sí`, `y` o `yes` aceptan.
 3. Baja el programa, comprueba la suma y que arranca, y guarda la que tenías como anterior.
 4. La nueva se usa la próxima vez que abras `nxy shell`.
 
@@ -239,7 +279,7 @@ El canal que pidas se guarda si aceptás, o si no hay nada que bajar. Si decís 
 
 ## `/update` en la shell
 
-Escribir `/update` hace lo mismo sin salir de la charla, en tu canal guardado (el canal se cambia sólo con `nxy update --channel`). Muestra la versión y qué cambia en el lugar de la charla, y pregunta sí o no en la caja: las notas se recorren con la rueda, RePág y AvPág, `↑↓` y Enter eligen, y Esc o «No» cierran las dos sin cambiar nada. Enter solo es no.
+Escribir `/update` hace lo mismo sin salir de la charla, en tu canal guardado (el canal se cambia sólo con `nxy update --channel`). Muestra la versión y qué cambia en el lugar de la charla, y pregunta con dos opciones, «No» marcada y «Sí, instalarla», en el lugar de la caja: las notas se recorren con la rueda, RePág y AvPág, `↑↓` y Enter eligen, y Esc o «No» cierran las dos sin cambiar nada. Enter solo es no.
 
 La descarga corre aparte: podés seguir conversando y salir cuando quieras (salir la cancela y todo queda como estaba). Sólo hay una a la vez, y al terminar la charla dice que la nueva se usa al volver a abrir y cómo volver atrás. `/update` anda aunque el aviso de abajo esté apagado. En una copia que no es la de la shell instalada muestra el renglón para instalarla.
 

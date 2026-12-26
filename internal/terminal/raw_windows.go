@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
@@ -14,12 +15,26 @@ import (
 
 const utf8CodePage = 65001
 
+// Of the window of the console: the index of GetSystemMetrics for the width of
+// a scroll bar (SM_CXVSCROLL) and the awareness of a screen for each monitor
+// (-4).
+const (
+	verticalScrollWidth = 2
+	perMonitorAware     = ^uintptr(3)
+)
+
 // x/sys does not wrap these.
 var (
 	kernel32          = windows.NewLazySystemDLL("kernel32.dll")
 	readConsoleInput  = kernel32.NewProc("ReadConsoleInputW")
 	numberInputEvents = kernel32.NewProc("GetNumberOfConsoleInputEvents")
 	getAsyncKeyState  = user32.NewProc("GetAsyncKeyState")
+
+	getConsoleWindow             = kernel32.NewProc("GetConsoleWindow")
+	getCurrentConsoleFont        = kernel32.NewProc("GetCurrentConsoleFont")
+	getClientRect                = user32.NewProc("GetClientRect")
+	getSystemMetrics             = user32.NewProc("GetSystemMetrics")
+	setThreadDpiAwarenessContext = user32.NewProc("SetThreadDpiAwarenessContext")
 )
 
 // inputRecord is INPUT_RECORD read as a KEY_EVENT_RECORD, its largest member.
@@ -149,6 +164,51 @@ func size(out *os.File) (int, int, error) {
 	}
 	w := info.Window
 	return int(w.Right-w.Left) + 1, int(w.Bottom-w.Top) + 1, nil
+}
+
+// lookAtWindow reads the window of the console of out. What cannot be known is
+// left empty.
+func lookAtWindow(out *os.File) consoleWindow {
+	var w consoleWindow
+	found, _, _ := getConsoleWindow.Call()
+	hwnd := windows.HWND(found)
+	if hwnd == 0 || !windows.IsWindowVisible(hwnd) {
+		return w
+	}
+	var class [64]uint16
+	if _, err := windows.GetClassName(hwnd, &class[0], int32(len(class))); err != nil {
+		return w
+	}
+	w.class = windows.UTF16ToString(class[:])
+
+	// CONSOLE_FONT_INFO: the letter is given in the pixels of the screen
+	var font struct {
+		index uint32
+		size  windows.Coord
+	}
+	if ok, _, _ := getCurrentConsoleFont.Call(out.Fd(), 0, uintptr(unsafe.Pointer(&font))); ok == 0 {
+		return w
+	}
+	w.letterWidth, w.letterHeight = int(font.size.X), int(font.size.Y)
+
+	// and the area has to be in them too: on a scaled screen a program that does
+	// not say it knows is given smaller ones
+	if setThreadDpiAwarenessContext.Find() == nil {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		before, _, _ := setThreadDpiAwarenessContext.Call(perMonitorAware)
+		if before != 0 {
+			defer func() { _, _, _ = setThreadDpiAwarenessContext.Call(before) }()
+		}
+	}
+	var area windows.Rect
+	if ok, _, _ := getClientRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&area))); ok == 0 {
+		return w
+	}
+	w.width, w.height = int(area.Right-area.Left), int(area.Bottom-area.Top)
+	bar, _, _ := getSystemMetrics.Call(verticalScrollWidth)
+	w.bar = int(bar)
+	return w
 }
 
 // reader takes the key events of the console. Reading it as a file or with

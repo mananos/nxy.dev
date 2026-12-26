@@ -175,9 +175,13 @@ func recentRows(v View, width, height int, noColor bool) []row {
 	return out
 }
 
-// art is the big dog over the name, or the small one, or only the name, in at
-// most width by height cells and centered. named are the rows of the name, its
-// last ones. There is no dog without colors.
+// besideGap are the cells between the small dog and the name beside it.
+const besideGap = 4
+
+// art is the big dog over the name, or the medium one, or the small one beside
+// the name, or only the name, in at most width by height cells and centered.
+// named are the last rows of it that go as one with the name. There is no dog
+// without colors.
 func (h home) art(width, height int) (out []row, named int) {
 	look := looks(h.noColor)
 	var name []row
@@ -192,11 +196,14 @@ func (h home) art(width, height int) (out []row, named int) {
 		short := canvas.Truncate(canvas.Cells(h.view.Words.Say("shell.box.nxy"), look(canvas.Text, 0, true)), width)
 		return []row{indented(short, (width-row(short).width())/2)}, 1
 	}
-	for i := range name {
-		name[i] = indented(name[i], (width-nameWidth)/2)
+	centered := func() []row {
+		for i := range name {
+			name[i] = indented(name[i], (width-nameWidth)/2)
+		}
+		return name
 	}
 	if h.noColor {
-		return name, len(name)
+		return centered(), len(name)
 	}
 	for _, drawing := range []func() []row{homeDog, smallDog} {
 		art := drawing()
@@ -207,9 +214,23 @@ func (h home) art(width, height int) (out []row, named int) {
 		for _, cells := range art {
 			out = append(out, indented(cells, (width-dog)/2))
 		}
-		return append(append(out, row{}), name...), len(name)
+		return append(append(out, row{}), centered()...), len(name)
 	}
-	return name, len(name)
+	art := tinyDog()
+	wide := len(art[0]) + besideGap + nameWidth
+	if len(art) > height || wide > width {
+		return centered(), len(name)
+	}
+	top := (len(art) - len(name)) / 2
+	for y, cells := range art {
+		line := append(indented(cells, (width-wide)/2), canvas.Cells(strings.Repeat(" ", besideGap), canvas.Style{})...)
+		if y >= top && y < top+len(name) {
+			line = append(line, name[y-top]...)
+		}
+		out = append(out, line)
+	}
+	// the name is in the middle: what covers part of it covers all
+	return out, len(out)
 }
 
 // homeTitle is what the line of the box says at the start: the project and the

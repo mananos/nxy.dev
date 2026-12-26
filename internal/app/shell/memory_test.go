@@ -124,19 +124,19 @@ func TestMemoryView(t *testing.T) {
 			w.type_("/memory\r")
 			w.shows("K1", "Responde a")
 			w.type_(key)
-			w.shows("¿Borrar K1?", "charlas nuevas")
-			w.type_("n")
+			w.shows("¿Borrar K1?", "charlas nuevas", "› No")
+			w.type_(escKey)
 			w.until("no question", func(s string) bool { return !strings.Contains(s, "¿Borrar") })
 			w.type_(key)
 			w.shows("¿Borrar K1?")
-			w.type_("\r") // Enter is not a yes
+			w.type_("\r") // Enter alone is no
 			w.until("no question", func(s string) bool { return !strings.Contains(s, "¿Borrar") })
 			if got := m.gone(); len(got) != 0 {
 				t.Fatalf("deleted without a yes: %v", got)
 			}
 			w.type_(key)
 			w.shows("¿Borrar K1?")
-			w.type_("s")
+			w.type_(downKey + "\r")
 			w.shows("Reglas 1", "borré K1", "charlas nuevas")
 			if got := m.gone(); !slices.Equal(got, []string{"r1"}) {
 				t.Fatalf("deleted %v", got)
@@ -152,7 +152,7 @@ func TestMemoryView(t *testing.T) {
 		w.shows("K1")
 		w.type_("b")
 		w.shows("¿Borrar K1?")
-		w.type_("s")
+		w.type_(downKey + "\r")
 		w.shows("no existe en la memoria", "Reglas 1") // read again
 	})
 

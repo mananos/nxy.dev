@@ -49,8 +49,11 @@ func (s *shell) scrollKey(k input.Key) bool {
 		if s.find != nil {
 			typed = s.find.Text()
 		}
-		if s.ask != nil && (s.ask.writing() || s.ask.why()) {
-			typed = s.ask.box.Text()
+		if a := s.ask; a != nil { // the box of messages is not seen then
+			typed = ""
+			if a.takesText() {
+				typed = a.box.Text()
+			}
 		}
 		if typed != "" || s.paneView() != nil || !s.painter.Scrolled() {
 			return false

@@ -17,7 +17,7 @@ func (s *shell) press(keys []input.Key) bool {
 		if s.fatal != nil {
 			return true
 		}
-		if s.mouseKey(k) || s.memoryKey(k) || s.scrollKey(k) {
+		if s.waitKey(k) || s.pasteKey(k) || s.mouseKey(k) || s.memoryKey(k) || s.scrollKey(k) {
 			continue
 		}
 		s.fit()
@@ -61,8 +61,8 @@ func (s *shell) press(keys []input.Key) bool {
 			s.nextQuestion() // the stop cancels them: none takes keys now
 			continue
 		}
-		// with a question open the list is hidden, and takes no key
-		if s.answerKey(k) || s.ask == nil && (s.menuKey(k) || s.paneKey(k) || s.listKey(k) || s.homeKey(k)) {
+		// a question takes every key: the box is not seen, and keeps its draft
+		if s.answerKey(k) || s.menuKey(k) || s.paneKey(k) || s.listKey(k) || s.homeKey(k) {
 			if s.quitting {
 				return true
 			}
@@ -75,16 +75,13 @@ func (s *shell) press(keys []input.Key) bool {
 			continue
 		}
 		// Ctrl+Q is Enter for a message that waits; not with a list over the box
-		later := k.Kind == input.CtrlQ && (s.ask != nil || s.menuView() == nil)
+		later := k.Kind == input.CtrlQ && s.menuView() == nil
 		if later {
 			k = input.Key{Kind: input.Enter}
 		}
 		before := s.box.Text()
 		text, ok := s.box.Handle(k)
 		s.wrote(k, before)
-		if s.ask != nil {
-			s.ask.wrote(before, s.box.Text())
-		}
 		if ok {
 			s.submit(text, later)
 			if s.quitting {
@@ -97,20 +94,13 @@ func (s *shell) press(keys []input.Key) bool {
 
 // erase empties what is being written, if it is seen and holds anything.
 func (s *shell) erase() bool {
-	if a := s.ask; a != nil && (a.writing() || a.why()) {
-		return a.box.Clear() // the box of messages is not seen then
+	if a := s.ask; a != nil { // the box of messages is not seen then
+		return a.takesText() && a.box.Clear()
 	}
-	if s.ask == nil && s.menuView() != nil { // a list covers the box
+	if s.menuView() != nil { // a list covers the box
 		return false
 	}
-	before := s.box.Text()
-	if !s.box.Clear() {
-		return false
-	}
-	if s.ask != nil {
-		s.ask.wrote(before, "")
-	}
-	return true
+	return s.box.Clear()
 }
 
 // fit tells the boxes how wide they are seen and what is seen of a big paste.

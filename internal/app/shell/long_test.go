@@ -28,6 +28,9 @@ func (q *quiet) Lend(run func()) error {
 }
 func (q *quiet) Full(bool) error   { return nil }
 func (q *quiet) Copy(string) error { return nil }
+func (q *quiet) Paste(bool) (string, error) {
+	return "", nil
+}
 
 func (q *quiet) Size() (int, int, error) {
 	q.looked.Add(1)

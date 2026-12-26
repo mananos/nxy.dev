@@ -52,14 +52,14 @@ func TestNoColor(t *testing.T) {
 		asked.Items = append([]chat.Item(nil), c.Items...)
 		apply(&asked, chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "go test", Tool: "t", Covers: chat.CoversCommand}})
 		got := paint(t, View{Chat: asked, Ask: &AskView{ID: "q", Selected: 2}})
-		mustContain(t, got, " Te pide permiso ", "  1  ", "› 2  ")
+		mustContain(t, got, " Te pide permiso ", "  Sí, esta vez", "› Sí, siempre este comando")
 	})
 
 	t.Run("menu", func(t *testing.T) {
-		got := paint(t, View{Menu: &Menu{Kind: MenuModel, Title: "Elegí", Selected: 1, Entries: []MenuEntry{
-			{Text: "uno", Level: -1},
+		got := paint(t, View{Menu: &Menu{Kind: MenuModel, Title: "Elegí", Note: "en uso", Selected: 1, Entries: []MenuEntry{
+			{Text: "uno", Current: true, Level: -1},
 			{Text: "dos", Levels: []string{"off", "low", "high"}, Level: 2},
 		}}})
-		mustContain(t, got, " modelo ", "  uno", "› dos", "off   low  [high]")
+		mustContain(t, got, " Elegí ", "  uno", "✓ en uso", "› dos", "‹ high ›")
 	})
 }

@@ -462,6 +462,19 @@ func fakePi() {
 			usage = nil
 		}
 		switch text := c.Message; {
+		case strings.HasPrefix(text, "registros "): // a turn with those records
+			var records []string
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(text, "registros ")), &records)
+			disposition(c.ID, "started")
+			say(start)
+			say(records...)
+			say(settled)
+		case strings.HasPrefix(text, "rechaza "): // records and then a no, the last one its error
+			var records []string
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(text, "rechaza ")), &records)
+			say(records[:len(records)-1]...)
+			no, _ := json.Marshal(map[string]any{"type": "response", "id": c.ID, "success": false, "error": records[len(records)-1]})
+			say(string(no))
 		case strings.HasPrefix(text, "memoria "): // a tool of the memory, as the extension runs it
 			asks++
 			tool, input, _ := strings.Cut(strings.TrimPrefix(text, "memoria "), " ")

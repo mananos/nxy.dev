@@ -76,6 +76,14 @@ func TestShellScreen(t *testing.T) {
 	w.resize(150, 44)
 	// the start: the header, the big dog and the chat to go on with
 	w.showing(project, "Seguir una charla", "anterior", "▀")
+	// smaller and bigger again, the start is as it was on opening
+	time.Sleep(time.Second) // what is read apart has come
+	var opened string
+	w.shows("the start", func(screen string) bool { opened = screen; return strings.Contains(screen, "▀") })
+	w.resize(60, 12)
+	time.Sleep(time.Second) // it is drawn small before it grows again
+	w.resize(150, 44)
+	w.shows("the start as it was:\n"+opened, func(screen string) bool { return screen == opened })
 
 	// the chat, with the panel beside
 	w.send("hola\r")
@@ -85,9 +93,9 @@ func TestShellScreen(t *testing.T) {
 
 	// a permission
 	w.send("corre:uno\r")
-	w.showing("Te pide permiso", "1  ")
+	w.showing("Te pide permiso", "› ")
 	time.Sleep(time.Second)
-	w.send("1\r")
+	w.send("\r")
 	w.showing("fin1:si")
 
 	// the wheel

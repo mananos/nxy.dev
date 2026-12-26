@@ -1,8 +1,8 @@
 package main
 
 import (
-	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -122,7 +122,9 @@ func runUpdate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = offerUpdate(context.Background(), shellDir, f.channel, stdin, stdout, said)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "nxy update: %s\n", said.Error(err))
+		if !errors.Is(err, errLeft) {
+			fmt.Fprintf(stderr, "nxy update: %s\n", said.Error(err))
+		}
 		return 1
 	}
 	return 0
@@ -144,7 +146,8 @@ func offerUpdate(ctx context.Context, dir, asked string, stdin io.Reader, stdout
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, said.Say("update.current", "version", f.current, "channel", f.channel))
+	current := said.Say("update.current", "version", f.current, "channel", f.channel)
+	fmt.Fprintln(stdout, current)
 	if !f.offered {
 		if asked != "" {
 			if _, err := update.Choose(dir, asked, ""); err != nil {
@@ -159,19 +162,26 @@ func offerUpdate(ctx context.Context, dir, asked string, stdin io.Reader, stdout
 		return nil
 	}
 
-	fmt.Fprintln(stdout, said.Say("update.offer", "version", f.target.Version))
+	ask := yesNo{
+		question: "update.question", written: "update.question_written",
+		yes: "update.yes", no: "update.no", shown: []string{current},
+		detail: []string{said.Say("update.offer", "version", f.target.Version)},
+	}
 	for _, n := range f.notes {
 		if n.Text == "" {
-			fmt.Fprintln(stdout, said.Say("update.note.link", "version", n.Version, "link", n.Link))
+			ask.detail = append(ask.detail, said.Say("update.note.link", "version", n.Version, "link", n.Link))
 			continue
 		}
-		fmt.Fprintln(stdout, said.Say("update.note", "version", n.Version))
+		ask.detail = append(ask.detail, said.Say("update.note", "version", n.Version))
 		for line := range strings.Lines(n.Text) {
-			fmt.Fprintf(stdout, "  %s\n", strings.TrimRight(line, "\n"))
+			ask.detail = append(ask.detail, "  "+strings.TrimRight(line, "\n"))
 		}
 	}
-	fmt.Fprintln(stdout, said.Say("update.question"))
-	if !saidYes(stdin) {
+	yes, err := chooseYes(stdin, stdout, said, ask)
+	if err != nil {
+		return err
+	}
+	if !yes {
 		fmt.Fprintln(stdout, said.Say("update.declined"))
 		return nil
 	}
@@ -180,16 +190,6 @@ func offerUpdate(ctx context.Context, dir, asked string, stdin io.Reader, stdout
 	}
 	fmt.Fprintln(stdout, said.Say("update.done", "version", f.target.Version))
 	return nil
-}
-
-// saidYes reads an answer: only s, sí, y or yes accept.
-func saidYes(stdin io.Reader) bool {
-	answer, _ := bufio.NewReader(stdin).ReadString('\n') // no answer is no
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "s", "sí", "y", "yes":
-		return true
-	}
-	return false
 }
 
 // updateFound is what the channel has for the installed shell.

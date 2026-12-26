@@ -26,6 +26,43 @@ func (c *client) notices() []string {
 	return out
 }
 
+// TestBridgeNoticeOnlyOnInstall: the notice of personal use is told where the
+// bridge is installed, and in no chat.
+func TestBridgeNoticeOnlyOnInstall(t *testing.T) {
+	bridged := []string{fakeModeVar + "=puente"}
+	saved := filepath.Join(t.TempDir(), "vieja.jsonl")
+	writeFile(t, saved, "")
+	addon, ok := AddonOf(Bridge)
+	if !ok {
+		t.Fatal("the bridge is not installed")
+	}
+	for lang, want := range map[string]string{"es": "sólo para uso propio", "en": "only for your own use"} {
+		w := words.New(lang)
+		if got := w.Say(addon.Notice); !strings.Contains(got, want) {
+			t.Errorf("%s: on install it says %q", lang, got)
+		}
+		for name, o := range map[string]Options{
+			"new":               {Words: w, Env: bridged},
+			"new on the bridge": {Words: w, Env: bridged, Model: "claude-bridge/opus"},
+			"resumed":           {Words: w, Env: bridged, Model: "claude-bridge/opus", Session: saved},
+		} {
+			t.Run(name+" in "+lang, func(t *testing.T) {
+				c := open(t, o)
+				for _, provider := range []string{"claude-bridge", "anthropic", "claude-bridge"} {
+					if err := c.s.SetModel(provider, "opus"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				c.send("hola")
+				c.until(ofType(chat.TurnEnded))
+				if got := c.notices(); len(got) != 0 {
+					t.Errorf("notices = %q", got)
+				}
+			})
+		}
+	}
+}
+
 func TestProviders(t *testing.T) {
 	bridged := []string{fakeModeVar + "=puente"}
 	ownDir := filepath.Join(os.Getenv("NXY_HOME"), "pi", "claude")
@@ -42,26 +79,6 @@ func TestProviders(t *testing.T) {
 		want := map[string]map[string]string{"claude-bridge": {"CLAUDE_CONFIG_DIR": ownDir}}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("providers = %v", got)
-		}
-	})
-
-	t.Run("the notice of personal use is only of the bridge", func(t *testing.T) {
-		c := open(t, Options{Env: bridged})
-		c.send("hola")
-		c.until(ofType(chat.TurnEnded))
-		if got := c.notices(); len(got) != 0 {
-			t.Fatalf("notices = %q", got)
-		}
-		if err := c.s.SetModel("claude-bridge", "opus"); err != nil {
-			t.Fatal(err)
-		}
-		c.until(ofType(chat.Notice))
-		if got := c.notices(); len(got) != 1 || !strings.Contains(got[0], "uso propio") {
-			t.Fatalf("notices = %q", got)
-		}
-		// it asks for no attention: it is not a warning
-		if got := c.events[len(c.events)-1].Level; got != "note" {
-			t.Errorf("level = %q", got)
 		}
 	})
 

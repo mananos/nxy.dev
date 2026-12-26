@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -22,9 +24,6 @@ type providerTraits struct {
 	name string
 	// env is set in Pi while the provider is chosen; home is the folder of nxy.
 	env func(home string) map[string]string
-	// notice is the key of what is told to the person when the provider is
-	// chosen.
-	notice string
 	// ways are the ones to sign in, instead of those Pi tells of.
 	ways []chat.LoginWay
 	// program signs in instead of Pi, with the arguments signIn. With status it
@@ -35,6 +34,64 @@ type providerTraits struct {
 	install        string
 	// addon is the package without which Pi does not have the provider.
 	addon *Addon
+	// limit reads what the provider says of its limits of use, in a notification
+	// or in a failure.
+	limit func(text string) (limitNote, bool)
+}
+
+// limitKind is what a provider says of a limit, the weightiest first.
+type limitKind int
+
+const (
+	limitWarning limitKind = iota + 1 // part of it is used
+	limitReached
+	limitExtra   // it was reached, and what follows is paid apart
+	limitBilled  // paid apart without a limit reached: the model may need credits
+	limitUnknown // a failure of use that tells nothing else
+)
+
+// limitNote is a limit as the provider told it; what it did not say is empty.
+type limitNote struct {
+	kind    limitKind
+	window  string
+	percent int
+	resets  string // the time, as it was written
+}
+
+// The texts of the bridge of Claude. They are only read, never shown.
+var (
+	bridgeWarning = regexp.MustCompile(`^Claude rate limit warning: (\d+)% used \((\w*)\)`)
+	bridgeReached = regexp.MustCompile(`^Claude subscription rate limit reached \((\w+)\) — resets at (.+)$`)
+	bridgeExtra   = regexp.MustCompile(`^Claude subscription rate limit reached \((\w+)\) — requests are now billed to Extra Usage`)
+	bridgeBilled  = regexp.MustCompile(`^Claude Code request billed to Extra Usage:`)
+	bridgeFailed  = regexp.MustCompile(`Claude quota exceeded — rate limit(?: \((\w+)\))?(?: — resets (.*?))?: `)
+)
+
+func bridgeLimit(text string) (limitNote, bool) {
+	// time is the one the bridge writes, which says "unknown" without one
+	time := func(s string) string {
+		if s == "unknown" {
+			return ""
+		}
+		return s
+	}
+	if m := bridgeWarning.FindStringSubmatch(text); m != nil {
+		percent, _ := strconv.Atoi(m[1])
+		return limitNote{kind: limitWarning, window: m[2], percent: percent}, true
+	}
+	if m := bridgeReached.FindStringSubmatch(text); m != nil {
+		return limitNote{kind: limitReached, window: m[1], resets: time(m[2])}, true
+	}
+	if m := bridgeExtra.FindStringSubmatch(text); m != nil {
+		return limitNote{kind: limitExtra, window: m[1]}, true
+	}
+	if bridgeBilled.MatchString(text) {
+		return limitNote{kind: limitBilled}, true
+	}
+	if m := bridgeFailed.FindStringSubmatch(text); m != nil {
+		return limitNote{kind: limitReached, window: m[1], resets: time(m[2])}, true
+	}
+	return limitNote{}, false
 }
 
 // Addon is a package of npm a provider needs, which Pi loads as an extension.
@@ -109,7 +166,6 @@ var providers = map[string]providerTraits{
 		env: func(home string) map[string]string {
 			return map[string]string{"CLAUDE_CONFIG_DIR": bridgeDir(home)}
 		},
-		notice: "pi.bridge.notice",
 		// only an account, and claude auth login has no option to not open the
 		// browser
 		ways:    []chat.LoginWay{chat.LoginBrowser},
@@ -118,6 +174,7 @@ var providers = map[string]providerTraits{
 		status:  []string{"auth", "status"},
 		install: "pi.fix.no_claude",
 		addon:   &bridge,
+		limit:   bridgeLimit,
 	},
 }
 
@@ -148,12 +205,6 @@ func Bridged(models []chat.ModelInfo) bool {
 func providerOf(model string) string {
 	provider, _, _ := strings.Cut(model, "/")
 	return provider
-}
-
-// noticed says if the notice of a provider is among those a conversation has, in
-// whatever language it was said.
-func noticed(notices []string, key string) bool {
-	return slices.ContainsFunc(words.Every(key), func(text string) bool { return slices.Contains(notices, text) })
 }
 
 // providerEnv is the value of providersVar.

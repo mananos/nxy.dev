@@ -13,7 +13,8 @@ func (s *shell) sessions(arg string) {
 		s.say(s.Words.Say("shell.sessions.none"))
 		return
 	}
-	s.open(render.MenuSessions, s.Words.Say("shell.menu.session"), "", s.sessionOptions(), nil)
+	title, search := s.Words.Say("shell.menu.session"), s.Words.Say("shell.menu.search.session")
+	s.open(render.MenuSessions, title, search, "", s.sessionOptions(), nil)
 	s.menu.filter = arg
 }
 

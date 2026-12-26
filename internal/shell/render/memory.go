@@ -51,6 +51,7 @@ type Memory struct {
 	Cursor            int // byte of Query the cursor is before
 	Searching         bool
 	Confirm           bool // the chosen one is about to be deleted
+	Yes               bool // while it is asked, yes is marked and not no
 
 	top int // the first row of the list that is shown
 }
@@ -263,6 +264,28 @@ func (m *Memory) keys() string {
 	return m.Words.Say("shell.memory.keys")
 }
 
+// confirmRows are the question before deleting it and its options, in at most
+// room rows if it can: the option marked is always seen.
+func (m *Memory) confirmRows(it MemoryItem, width, room int, noColor bool) []row {
+	asked := line{spans: []span{{" " + m.Words.Say("shell.memory.confirm", "name", oneLine(it.Alias)), attention}}, hang: 1}
+	question := wrap(asked, width, noColor)
+	marked := 0
+	if m.Yes {
+		marked = 1
+	}
+	said := []string{m.Words.Say("shell.memory.confirm_no"), m.Words.Say("shell.memory.confirm_yes")}
+	options, from, to, _ := optionRows(said, marked, max(width-1, 2), noColor)
+	options = following(options, from, to, max(room-len(question), 1))
+	out := question[:min(len(question), max(room-len(options), 0))]
+	if room > len(out)+len(options) {
+		out = append(out, row{})
+	}
+	for _, r := range options {
+		out = append(out, indented(r, 1))
+	}
+	return out
+}
+
 // memoryBox is the box of the memory, in at most room rows if it can: what is
 // searched, or the question before deleting, and the keys under it.
 func memoryBox(v View, m *Memory, room int, noColor bool) (out []row, cursorRow, cursorCol int) {
@@ -274,8 +297,12 @@ func memoryBox(v View, m *Memory, room int, noColor bool) (out []row, cursorRow,
 	styles := theme(noColor)
 	var input []row
 	if it, ok := m.chosen(); ok && m.Confirm {
-		asked := line{spans: []span{{" " + m.Words.Say("shell.memory.confirm", "name", oneLine(it.Alias)), attention}}, hang: 1}
-		input = wrap(asked, inner, noColor)
+		avail := room
+		if framed {
+			avail = room - 2 // the lines of the frame
+		}
+		input = m.confirmRows(it, inner, max(avail, 1), noColor)
+		cursorRow = noCursor
 	} else {
 		lead := canvas.Cells(" / ", styles[bold])
 		shown := Clean(m.Query) // not oneLine: a space just written is seen
@@ -293,7 +320,7 @@ func memoryBox(v View, m *Memory, room int, noColor bool) (out []row, cursorRow,
 		input = []row{canvas.Truncate(append(row(lead), said...), inner)}
 	}
 	if !framed {
-		return input[:min(len(input), max(room, 1))], 0, cursorCol
+		return input[:min(len(input), max(room, 1))], cursorRow, cursorCol
 	}
 	name := m.Words.Say("shell.box.memory")
 	if p := oneLine(m.Project); p != "" {
@@ -308,7 +335,10 @@ func memoryBox(v View, m *Memory, room int, noColor bool) (out []row, cursorRow,
 	if len(out) < room {
 		out = append(out, indented(keyRow(m.keys(), max(v.Width-talkMargin, 1), noColor), talkMargin))
 	}
-	return out, 1, cursorCol + 1
+	if cursorRow != noCursor {
+		cursorRow = 1
+	}
+	return out, cursorRow, cursorCol + 1
 }
 
 // Folded is s as it is searched, without case or accents.

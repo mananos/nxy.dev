@@ -68,7 +68,7 @@ func TestOneFrame(t *testing.T) {
 		title string
 	}{
 		"box":      {View{Chat: chat.Chat{Items: underway}, Text: "hola", Cursor: 4}, "╭─ nxy  Listo "},
-		"list":     {View{Menu: &Menu{Kind: MenuModel, Title: "Elegí", Entries: []MenuEntry{{Text: "uno"}}}}, "╭─ modelo  Elegí: "},
+		"list":     {View{Menu: &Menu{Kind: MenuModel, Title: "Elegí", Entries: []MenuEntry{{Text: "uno"}}}}, "╭─ Elegí "},
 		"question": {View{Chat: asked, Ask: &AskView{ID: "q"}}, "╭─ Te pide permiso "},
 	} {
 		c.view.Width, c.view.Height = width, height

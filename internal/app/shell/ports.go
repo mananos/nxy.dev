@@ -29,6 +29,9 @@ type Screen interface {
 	Chime()
 	// Copy puts a text in the clipboard. It may take long.
 	Copy(text string) error
+	// Paste reads the text of the clipboard, or with selection what is selected
+	// with the mouse; empty if there is none. It may take long.
+	Paste(selection bool) (string, error)
 	// Lend leaves the terminal as it was, calls run, which may give it to another
 	// program, and takes it back, without what was typed meanwhile. An error
 	// means run was not called, or that the terminal could not be taken back.

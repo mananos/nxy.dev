@@ -200,6 +200,14 @@ func TestMemoryRender(t *testing.T) {
 		m.Searching, m.Query, m.Cursor = true, "iva", 3
 		mustContain(t, drawnMemory(t, m, 80, 24), "/ iva", "Supr borrar", "quitar la búsqueda")
 		m.Confirm = true
-		mustContain(t, drawnMemory(t, m, 80, 24), "¿Borrar K3?", "charlas nuevas", "S borrar")
+		got := drawnMemory(t, m, 80, 24)
+		mustContain(t, got, "¿Borrar K3?", "charlas nuevas", "› No", "  Sí, borrarla", "Enter confirmar", "Esc no")
+		if strings.Contains(got, "/ iva") {
+			t.Errorf("the search is seen beside the options:\n%s", got)
+		}
+		m.Yes = true
+		mustContain(t, drawnMemory(t, m, 80, 24), "  No", "› Sí, borrarla")
+		// in a low window the one marked is still seen
+		mustContain(t, drawnMemory(t, m, 80, 8), "› Sí, borrarla")
 	})
 }

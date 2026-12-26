@@ -185,7 +185,7 @@ func (r *remembering) confirm() {
 		return
 	}
 	if id, _ := r.chosen(); id != "" {
-		r.asked, r.view.Confirm = id, true
+		r.asked, r.view.Confirm, r.view.Yes = id, true, false
 	}
 }
 
@@ -225,14 +225,19 @@ func (s *shell) memoryKey(k input.Key) bool {
 		return false
 	}
 	s.leaving = nil
-	if v.Confirm {
+	if v.Confirm { // options, no first: nothing written answers them
 		switch k.Kind {
-		case input.WheelUp, input.WheelDown:
-		default:
+		case input.Up:
+			v.Yes = false
+		case input.Down:
+			v.Yes = true
+		case input.Enter:
 			v.Confirm = false
-			if k.Kind == input.Rune && strings.EqualFold(k.Text, s.Words.Say("shell.memory.yes_key")) {
+			if v.Yes {
 				s.forget(r)
 			}
+		case input.Esc, input.CtrlC:
+			v.Confirm = false
 		}
 		return true
 	}

@@ -100,27 +100,35 @@ func oldNode(found pi.Found) bool {
 
 // showFound says what is there of Node and Pi.
 func showFound(stdout io.Writer, said *words.Words, found pi.Found) {
+	for _, line := range foundLines(said, found) {
+		fmt.Fprintln(stdout, line)
+	}
+}
+
+func foundLines(said *words.Words, found pi.Found) (out []string) {
 	line := func(program string, p pi.Part, old bool) {
 		switch {
 		case old:
-			fmt.Fprintln(stdout, said.Say("shell.first.old", "program", program, "version", p.Version))
+			out = append(out, said.Say("shell.first.old", "program", program, "version", p.Version))
 		case p.Err != nil:
-			fmt.Fprintln(stdout, said.Say("shell.first.lacks", "program", program))
+			out = append(out, said.Say("shell.first.lacks", "program", program))
 		default:
-			fmt.Fprintln(stdout, said.Say("shell.first.have", "program", program, "version", p.Version))
+			out = append(out, said.Say("shell.first.have", "program", program, "version", p.Version))
 		}
 	}
 	line("Node", found.Node, oldNode(found))
 	line("Pi", found.Pi, found.Pi.Err != nil && found.Pi.Version != "")
+	return out
 }
 
 // offerInstall shows what would be installed, from where and into which folder,
 // and installs it with a yes. With anything else it says how to do it by hand.
 func offerInstall(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, found pi.Found, need shellNeeds) error {
-	fmt.Fprintln(stdout, said.Say("shell.first.plan"))
+	ask := firstQuestion(foundLines(said, found))
+	ask.detail = []string{said.Say("shell.first.plan")}
 	item := func(program, v string, size int, from string) {
 		folder := k.Folder(strings.ToLower(program), v)
-		fmt.Fprintln(stdout, said.Say("shell.first.item", "program", program, "version", v, "size", size, "from", from, "folder", folder))
+		ask.detail = append(ask.detail, said.Say("shell.first.item", "program", program, "version", v, "size", size, "from", from, "folder", folder))
 	}
 	if need.node {
 		item("Node", kit.NodeVersion, nodeSize, k.Origin())
@@ -128,8 +136,11 @@ func offerInstall(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Ki
 	if need.pi {
 		item("Pi", pi.TestedVersion, piSize, kit.Registry)
 	}
-	fmt.Fprintln(stdout, said.Say("shell.first.question"))
-	if !saidYes(stdin) {
+	yes, err := chooseYes(stdin, stdout, said, ask)
+	if err != nil {
+		return err
+	}
+	if !yes {
 		// with nothing missing it was an update
 		if found.Node.Err != nil || found.Pi.Err != nil || oldNode(found) {
 			byHand(stdout, said, found)
@@ -138,7 +149,7 @@ func offerInstall(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Ki
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-	err := installNeeds(ctx, stdout, said, k, need)
+	err = installNeeds(ctx, stdout, said, k, need)
 	switch {
 	case ctx.Err() != nil:
 		return words.NewFault("shell.first.cancelled")
@@ -146,6 +157,14 @@ func offerInstall(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Ki
 		return errors.Join(err, words.NewFault("shell.first.retry"))
 	}
 	return nil
+}
+
+// firstQuestion asks to install, under what was already shown.
+func firstQuestion(shown []string) yesNo {
+	return yesNo{
+		question: "shell.first.question", written: "shell.first.question_written",
+		yes: "shell.first.yes", no: "shell.first.no", shown: shown,
+	}
 }
 
 // installNeeds installs Node first and then Pi.
@@ -358,13 +377,17 @@ func checkBridge(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit
 		return words.NewFault("shell.first.no_terminal")
 	}
 	a, _ := pi.AddonOf(pi.Bridge)
-	fmt.Fprintln(stdout, said.Say("shell.first.plan"))
+	ask := firstQuestion([]string{said.Say(state)})
+	ask.detail = []string{said.Say("shell.first.plan")}
 	for _, i := range addonItems(k, a) {
-		fmt.Fprintln(stdout, said.Say("shell.first.item", "program", i.Name, "version", i.Version, "size", i.Size, "from", i.From, "folder", i.Folder))
+		ask.detail = append(ask.detail, said.Say("shell.first.item", "program", i.Name, "version", i.Version, "size", i.Size, "from", i.From, "folder", i.Folder))
 	}
-	fmt.Fprintln(stdout, said.Say(a.Notice))
-	fmt.Fprintln(stdout, said.Say("shell.first.question"))
-	if !saidYes(stdin) {
+	ask.detail = append(ask.detail, said.Say(a.Notice))
+	yes, err := chooseYes(stdin, stdout, said, ask)
+	if err != nil {
+		return err
+	}
+	if !yes {
 		fmt.Fprintln(stdout, said.Say("shell.supply.declined", "command", addonByHand(said, a)))
 		return errSaid
 	}
@@ -373,7 +396,7 @@ func checkBridge(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit
 	fmt.Fprintln(stdout, said.Say("shell.supply.installing", "provider", pi.ProviderName(pi.Bridge)))
 	p := addonPackage(a)
 	p.Again = broken
-	_, err := k.Install(ctx, p)
+	_, err = k.Install(ctx, p)
 	switch {
 	case ctx.Err() != nil:
 		return words.NewFault("shell.first.cancelled")

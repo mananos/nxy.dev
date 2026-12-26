@@ -162,7 +162,7 @@ func TestShellLogin(t *testing.T) {
 			cancelled: "Cancelaste la entrada a Solo Clave.", failed: "No se pudo entrar a Solo Clave", code: "código 3",
 			out: "Solo Clave sigue sin entrar.", retry: "/login solo",
 			busy: "Está trabajando: esperá a que termine o frenalo con Esc antes de entrar a un proveedor.",
-			pick: "¿Con cuál seguimos?  solo/", help: "entra a un proveedor",
+			pick: "Buscar  solo/", help: "entra a un proveedor",
 			incomplete: "No se completó la entrada a Solo Clave: se canceló o falló",
 		},
 		"en": {
@@ -173,7 +173,7 @@ func TestShellLogin(t *testing.T) {
 			cancelled: "You cancelled signing in to Solo Clave.", failed: "Could not sign in to Solo Clave", code: "code 3",
 			out: "Solo Clave is still not signed in.", retry: "/login solo",
 			busy: "It is working: wait for it to finish or stop it with Esc before signing in to a provider.",
-			pick: "Which one next?  solo/", help: "sign in to a provider",
+			pick: "Search  solo/", help: "sign in to a provider",
 			incomplete: "Signing in to Solo Clave was not completed: it was cancelled or it failed",
 		},
 	}
@@ -279,9 +279,6 @@ func TestShellLogin(t *testing.T) {
 						s.type_("uno\r")
 						s.gets("uno")
 					},
-					"a question": func(s *signing) {
-						s.happen(chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskConfirm, Title: "¿va?"}})
-					},
 				} {
 					t.Run(name, func(t *testing.T) {
 						s := startSigning(t, lang, succeeds, nil)
@@ -325,7 +322,7 @@ func TestShellLogin(t *testing.T) {
 	t.Run("an unknown name opens the list filtered", func(t *testing.T) {
 		s := startSigning(t, "es", succeeds, nil)
 		s.type_("/login cla\r")
-		s.expect("Entrar a un proveedor: cla")
+		s.expect("Buscar  cla")
 		s.expect("› Solo Clave")
 		if frame := s.frame(); strings.Contains(frame, "Falta Uno") {
 			t.Fatalf("not filtered:\n%s", frame)
@@ -410,7 +407,7 @@ func TestShellNoProvider(t *testing.T) {
 
 	t.Run("closing the sessions opens the models without a usable one", func(t *testing.T) {
 		s := closedSessions(t, "")
-		s.expect("¿Con cuál seguimos?  solo/")
+		s.expect("Buscar  solo/")
 		s.expect("nuevo-de-solo")
 	})
 

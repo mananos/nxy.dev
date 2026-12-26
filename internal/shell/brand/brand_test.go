@@ -14,7 +14,7 @@ func TestBrand(t *testing.T) {
 	for name, c := range map[string]struct {
 		art           [][]brand.Cell
 		width, height int
-	}{"panel": {brand.Panel(), 48, 17}, "home": {brand.Home(), 66, 28}} {
+	}{"panel": {brand.Panel(), 48, 17}, "home": {brand.Home(), 66, 28}, "small": {brand.Small(), 22, 9}} {
 		if len(c.art) != c.height {
 			t.Fatalf("%s: %d rows, want %d", name, len(c.art), c.height)
 		}

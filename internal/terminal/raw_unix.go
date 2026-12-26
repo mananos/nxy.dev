@@ -103,3 +103,6 @@ func (r *reader) read(stop <-chan struct{}) ([]byte, error) {
 func (r *reader) wake() {}
 
 func (r *reader) close() {}
+
+// lookAtWindow knows of no window: the size the terminal informs is the one.
+func lookAtWindow(*os.File) consoleWindow { return consoleWindow{} }
