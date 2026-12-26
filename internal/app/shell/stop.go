@@ -1,7 +1,7 @@
 package shell
 
 import (
-	"slices"
+	"context"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
@@ -10,91 +10,147 @@ import (
 // leaveWithin is how long a first Ctrl+C counts.
 const leaveWithin = 3 * time.Second
 
+// takers are who takes a key, in the order they are asked: one that reports
+// true keeps it from those below. A part that takes keys adds its row.
+func (s *shell) takers() []func(input.Key) bool {
+	return []func(input.Key) bool{
+		s.clip.waits, // a read of the clipboard holds what comes after it
+		s.pasteKey,
+		s.mouseKey,
+		s.memoryKey,
+		s.scrollKey,
+		s.fitKey,
+		s.searchKey,
+		s.leaveKey, // Ctrl+C
+		s.stayKey,
+		s.escKey,
+		s.answerKey, // a question takes every key: the box is not seen, and keeps its draft
+		s.menuKey,
+		s.paneKey,
+		s.listKey,
+		s.homeKey,
+		s.retryKey,
+		s.boxKey, // takes what is left
+	}
+}
+
 // press applies keys and reports whether the person leaves.
 func (s *shell) press(keys []input.Key) bool {
 	defer s.completeArguments()
+	takers := s.takers()
 	for _, k := range keys {
 		if s.fatal != nil {
 			return true
 		}
-		if s.waitKey(k) || s.pasteKey(k) || s.mouseKey(k) || s.memoryKey(k) || s.scrollKey(k) {
-			continue
+		for _, take := range takers {
+			if take(k) {
+				break
+			}
 		}
-		s.fit()
-		if s.findKey(k) {
-			s.leaving = nil
-			continue
-		}
-		if k.Kind == input.CtrlC {
-			if s.erase() {
-				s.leaving = nil
-				continue
-			}
-			if s.leaving != nil {
-				return true
-			}
-			s.leaving = time.After(leaveWithin)
-			continue
-		}
-		s.leaving = nil
-		if k.Kind == input.Esc {
-			if s.menuView() != nil {
-				closed := s.menu.closed
-				s.menu = nil // closing a list does not stop the turn
-				if s.noProvider {
-					s.say(s.Words.Say("shell.login.offer_closed"))
-				}
-				if closed != nil {
-					closed(s)
-				}
-				continue
-			}
-			if len(s.offering()) > 0 {
-				s.list.on = false // nor does closing this one
-				continue
-			}
-			if s.paneView() != nil {
-				s.pane = nil // back to the conversation, which goes on
-				continue
-			}
-			s.stop()
-			s.nextQuestion() // the stop cancels them: none takes keys now
-			continue
-		}
-		// a question takes every key: the box is not seen, and keeps its draft
-		if s.answerKey(k) || s.menuKey(k) || s.paneKey(k) || s.listKey(k) || s.homeKey(k) {
-			if s.quitting {
-				return true
-			}
-			continue
-		}
-		if k.Kind == input.CtrlR {
-			if s.menuView() == nil {
-				s.retry()
-			}
-			continue
-		}
-		// Ctrl+Q is Enter for a message that waits; not with a list over the box
-		later := k.Kind == input.CtrlQ && s.menuView() == nil
-		if later {
-			k = input.Key{Kind: input.Enter}
-		}
-		before := s.box.Text()
-		text, ok := s.box.Handle(k)
-		s.wrote(k, before)
-		if ok {
-			s.submit(text, later)
-			if s.quitting {
-				return true
-			}
+		if s.quitting {
+			return true
 		}
 	}
 	return false
 }
 
+// fitKey takes no key: from here on the boxes are read, which have to fit.
+func (s *shell) fitKey(input.Key) bool {
+	s.fit()
+	return false
+}
+
+// searchKey gives a key to the search of the conversation.
+func (s *shell) searchKey(k input.Key) bool {
+	if !s.findKey(k) {
+		return false
+	}
+	callOff(&s.leaving)
+	return true
+}
+
+// leaveKey takes Ctrl+C: it erases what is written, and twice it leaves.
+func (s *shell) leaveKey(k input.Key) bool {
+	if k.Kind != input.CtrlC {
+		return false
+	}
+	switch {
+	case s.erase():
+		callOff(&s.leaving)
+	case s.leaving != nil:
+		s.quitting = true
+	default:
+		s.leaving = s.after(leaveWithin, drawn(func(s *shell) { s.leaving = nil }))
+	}
+	return true
+}
+
+// stayKey takes no key: any other one than Ctrl+C gives up leaving.
+func (s *shell) stayKey(input.Key) bool {
+	callOff(&s.leaving)
+	return false
+}
+
+// escKey closes what is open, and without it stops what runs.
+func (s *shell) escKey(k input.Key) bool {
+	if k.Kind != input.Esc {
+		return false
+	}
+	switch {
+	case s.menuView() != nil:
+		s.closeMenu()
+	case len(s.offering()) > 0:
+		s.list.on = false // nor does closing this one stop the turn
+	case s.paneView() != nil:
+		s.pane = nil // back to the conversation, which goes on
+	default:
+		s.stop()
+		s.nextQuestion() // the stop cancels them: none takes keys now
+	}
+	return true
+}
+
+// closeMenu closes the list, which does not stop the turn.
+func (s *shell) closeMenu() {
+	closed := s.menu.close()
+	if s.signing.noProvider {
+		s.say(s.Words.Say("shell.login.offer_closed"))
+	}
+	if closed != nil {
+		closed(s)
+	}
+}
+
+// retryKey tries the failed turn again, with no list over the box.
+func (s *shell) retryKey(k input.Key) bool {
+	if k.Kind != input.CtrlR {
+		return false
+	}
+	if s.menuView() == nil {
+		s.retry()
+	}
+	return true
+}
+
+// boxKey writes in the box, and submits what Enter ends.
+func (s *shell) boxKey(k input.Key) bool {
+	// Ctrl+Q is Enter for a message that waits; not with a list over the box
+	later := k.Kind == input.CtrlQ && s.menuView() == nil
+	if later {
+		k = input.Key{Kind: input.Enter}
+	}
+	before := s.box.Text()
+	text, ok := s.box.Handle(k)
+	s.wrote(k, before)
+	if ok {
+		s.submit(text, later)
+	}
+	return true
+}
+
 // erase empties what is being written, if it is seen and holds anything.
 func (s *shell) erase() bool {
-	if a := s.ask; a != nil { // the box of messages is not seen then
+	if a := s.asks.current; a != nil { // the box of messages is not seen then
 		return a.takesText() && a.box.Clear()
 	}
 	if s.menuView() != nil { // a list covers the box
@@ -106,8 +162,8 @@ func (s *shell) erase() bool {
 // fit tells the boxes how wide they are seen and what is seen of a big paste.
 func (s *shell) fit() {
 	boxes := []*input.Box{&s.box}
-	if s.ask != nil {
-		boxes = append(boxes, &s.ask.box)
+	if a := s.asks.current; a != nil {
+		boxes = append(boxes, &a.box)
 	}
 	for _, b := range boxes {
 		b.Width, b.Label = s.painter.BoxWidth(s.cols), s.pasted
@@ -124,29 +180,22 @@ func (s *shell) pasted(lines, letters int) string {
 
 // stop asks the engine to stop, apart: it may take long.
 func (s *shell) stop() {
-	if s.stopping {
+	if !s.msgs.stop() {
 		return
 	}
-	s.stopping = true
 	s.unhint()
-	s.expectNo()
-	s.held, s.waiting = s.waiting, nil
-	if s.summing != nil {
-		s.summing.stopped = true
-	}
-	if s.sending != nil {
-		s.sending.stopped = true
-	}
+	s.summing.stop()
 	engine := s.Chat
-	s.aside(func() { s.stops <- engine.Stop() })
+	s.aside(func(_ context.Context, back comeBack) {
+		queued := engine.Stop()
+		back(drawn(func(s *shell) { s.msgs.stoppedWith(queued) }))
+	})
 }
 
 // settle puts back in the box what was queued, once the engine stopped and the
 // message on its way, if any, has its answer.
 func (s *shell) settle() {
-	if !s.stopping || s.stopped == nil || s.sending != nil {
-		return
+	if back, ok := s.msgs.settle(); ok {
+		s.box.Restore(back)
 	}
-	s.box.Restore(slices.Concat(s.stopped.Steering, s.stopped.FollowUp, texts(s.held)))
-	s.stopping, s.stopped, s.held = false, nil, nil
 }

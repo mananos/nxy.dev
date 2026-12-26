@@ -10,14 +10,13 @@ func (s *shell) retry() {
 		return
 	}
 	s.unhint()
-	s.newer, s.retried = "", true
+	s.installs.newer = ""
 	// the box is not touched: what is being written stays in it
-	s.waiting = append(s.waiting, message{text: text})
+	s.msgs.retry(text)
 	s.dispatch()
 }
 
 // noRetry reports whether a failed turn is not to be tried again now.
 func (s *shell) noRetry() bool {
-	return s.retried || s.stopping || s.switching || s.sending != nil || len(s.waiting) > 0 ||
-		s.coming != nil || s.summing != nil || s.ask != nil
+	return s.msgs.noRetry() || s.feed.switching || s.summing.running || s.asks.current != nil
 }

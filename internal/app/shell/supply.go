@@ -2,16 +2,13 @@ package shell
 
 import (
 	"cmp"
+	"context"
 	"slices"
-	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
-
-// cancelWithin is how long leaving waits for an install under way to clean up.
-const cancelWithin = 10 * time.Second
 
 // supplied is how the install of what a provider was missing ended.
 type supplied struct {
@@ -39,8 +36,8 @@ func (s *shell) supply(p chat.Provider) {
 		missing, known = s.Supply(p.ID)
 	}
 	switch {
-	case s.installing != "":
-		s.say(s.Words.Say("shell.supply.busy", "provider", s.installing))
+	case s.installs.installing != "":
+		s.say(s.Words.Say("shell.supply.busy", "provider", s.installs.installing))
 		return
 	case s.busy():
 		s.say(s.Words.Say("shell.login.busy"))
@@ -60,59 +57,71 @@ func (s *shell) supply(p chat.Provider) {
 		lines = append(lines, "", missing.Notice)
 	}
 	page := &render.Page{Words: s.Words, NoColor: s.NoColor, Title: s.Words.Say("shell.supply.page"), Lines: lines}
-	s.pane = page
-	closePage := func(s *shell) {
-		if s.pane == render.Pane(page) {
-			s.pane = nil
-		}
-	}
+	list := &picker{kind: render.MenuSupply, title: s.Words.Say("shell.supply.title", "provider", name)}
 	decline := func(s *shell) {
-		closePage(s)
-		if s.noProvider {
+		if s.signing.noProvider {
 			s.say(s.Words.Say("shell.login.offer_closed"))
 		}
 		s.note("note", s.Words.Say("shell.supply.declined", "command", missing.ByHand))
 	}
-	s.menu = &picker{kind: render.MenuSupply, title: s.Words.Say("shell.supply.title", "provider", name), closed: decline,
-		options: []option{
-			{entry: render.MenuEntry{Text: s.Words.Say("shell.supply.yes")}, then: func(s *shell) {
-				closePage(s)
-				s.install(p, missing)
-			}},
-			{entry: render.MenuEntry{Text: s.Words.Say("shell.supply.no")}, then: decline},
-		},
-		selected: 1, // Enter alone is no
+	yes := answer{s.Words.Say("shell.supply.yes"), func(s *shell) { s.install(p, missing) }}
+	s.askPage(page, list, yes, answer{s.Words.Say("shell.supply.no"), decline}, decline)
+	s.menu.show(list)
+}
+
+// answer is one of the two to a yes or no: what it says and what it does.
+type answer struct {
+	text string
+	then func(*shell)
+}
+
+// askPage shows page in place of the conversation, and has list ask about it
+// with the no marked: Enter alone is no. closed is what closing the list without
+// choosing does, if anything. The page goes with any of the three.
+func (s *shell) askPage(page *render.Page, list *picker, yes, no answer, closed func(*shell)) {
+	s.pane = page
+	leaving := func(then func(*shell)) func(*shell) {
+		return func(s *shell) {
+			if s.pane == render.Pane(page) {
+				s.pane = nil
+			}
+			if then != nil {
+				then(s)
+			}
+		}
 	}
+	list.closed = leaving(closed)
+	list.options = []option{
+		{entry: render.MenuEntry{Text: yes.text}, then: leaving(yes.then)},
+		{entry: render.MenuEntry{Text: no.text}, then: leaving(no.then)},
+	}
+	list.selected = 1
 }
 
 // install installs apart: messages and the way out go on meanwhile. Leaving
 // cancels it.
 func (s *shell) install(p chat.Provider, missing Supply) {
-	s.installing = cmp.Or(p.Name, p.ID)
+	done, ok := s.installs.install(cmp.Or(p.Name, p.ID))
+	if !ok {
+		return
+	}
 	s.unhint() // what is under way is seen
-	ctx := s.ctx
-	s.supplying.Add(1)
-	s.aside(func() {
-		defer s.supplying.Done()
+	s.aside(func(ctx context.Context, back comeBack) {
+		defer done()
 		err := missing.Install(ctx)
-		select {
-		case s.supplies <- supplied{p, err}:
-		case <-s.gone:
-		}
+		back(drawn(func(s *shell) { s.installEnded(supplied{p, err}) }))
 	})
 }
 
 // installEnded takes how an install ended: with nothing else going on it goes on
 // to sign in.
 func (s *shell) installEnded(t supplied) {
-	name := s.installing
-	s.installing = ""
+	name := s.installs.installed(t.err)
 	if t.err != nil {
 		s.note("error", s.Words.Say("shell.supply.failed", "provider", name, "why", s.Words.Error(t.err), "id", t.provider.ID))
 		return
 	}
-	s.stale.Store(true)
-	if s.busy() || s.menu != nil || s.switching {
+	if s.busy() || s.menu.open != nil || s.feed.switching {
 		s.note("note", s.Words.Say("shell.supply.done", "provider", name, "id", t.provider.ID))
 		return
 	}
@@ -145,22 +154,8 @@ func (s *shell) load(id, name string) {
 	})
 }
 
-// reload is what has to run, apart, before asking the engine about its providers:
-// it launches it again if something was installed that it has not loaded. A
-// launch that fails is tried again the next time.
-func (s *shell) reload() func() error {
-	engine := s.Chat
-	return func() error {
-		if !s.stale.CompareAndSwap(true, false) {
-			return nil
-		}
-		err := engine.Restart()
-		if err != nil {
-			s.stale.Store(true)
-		}
-		return err
-	}
-}
+// reload restarts the engine, apart, if something was installed.
+func (s *shell) reload() func() error { return s.installs.reload(s.Chat.Restart) }
 
 // note says something in the conversation, where it stays.
 func (s *shell) note(level, text string) {
@@ -169,14 +164,4 @@ func (s *shell) note(level, text string) {
 }
 
 // waitInstall waits, once cancelled, for an install under way to clean up.
-func (s *shell) waitInstall() {
-	done := make(chan struct{})
-	go func() {
-		s.supplying.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(cancelWithin):
-	}
-}
+func (s *shell) waitInstall() { s.installs.wait(cancelWithin) }

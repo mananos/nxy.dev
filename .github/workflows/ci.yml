@@ -23,6 +23,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # What runs apart does not touch the state of the screen of the shell.
+      - name: the shell has no races
+        run: go test -race ./internal/app/shell/ ./internal/shell/...
       # Pi asks for Node 22.19 or newer. The version of Pi is the one the code
       # pins (TestedVersion in internal/host/pi); a test of archtest compares them.
       - uses: actions/setup-node@v4

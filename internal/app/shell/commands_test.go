@@ -779,3 +779,69 @@ func TestShellModelAndEffort(t *testing.T) {
 		}
 	})
 }
+
+// consulted is an engine whose commands are not told until the gate is closed.
+type consulted struct {
+	*engine
+	gate chan struct{}
+	err  error
+}
+
+func (c consulted) Commands() ([]chat.CommandInfo, error) {
+	<-c.gate
+	return described([]string{"revisar"}), c.err
+}
+
+func TestCommandConsulted(t *testing.T) {
+	begin := func(t *testing.T, err error) (*world, consulted) {
+		t.Helper()
+		c := consulted{engine: newEngine(), gate: make(chan struct{}), err: err}
+		return startWith(t, c.engine, Config{Chat: c}), c
+	}
+
+	t.Run("stopped meanwhile, it goes back to the box", func(t *testing.T) {
+		w, c := begin(t, nil)
+		w.type_("/revisar\r")
+		w.sees("▌  /revisar")
+		w.type_("\x1b")
+		w.asked()
+		w.engine.stopped <- chat.Pending{}
+		close(c.gate)
+		w.sees("> /revisar")
+		w.nothingSent()
+	})
+
+	t.Run("one that cannot be consulted is told and goes back", func(t *testing.T) {
+		w, c := begin(t, errors.New("no-pude-consultar"))
+		w.type_("/revisar\r")
+		w.sees("▌  /revisar")
+		close(c.gate)
+		w.sees("no-pude-consultar", "> /revisar")
+		w.nothingSent()
+	})
+
+	t.Run("a command written while another chat opens goes back to the box", func(t *testing.T) {
+		store := newShelf(entry("a", "charla guardada"))
+		e := newEngine()
+		opening := make(chan struct{})
+		store.open["a"] = func() (Opened, error) {
+			<-opening
+			return Opened{ID: "a", Chat: e}, nil
+		}
+		w := startWith(t, e, Config{Sessions: store, ID: "b"})
+		w.type_("/sessions\r")
+		w.sees("charla guardada")
+		w.type_("\r")
+		store.chose(t, "a")
+		w.sees(words.New("es").Say("shell.opening"))
+		w.type_("/help\r")
+		w.sees("> /help")
+		if frame := w.frame(); strings.Contains(frame, "Ayuda") {
+			t.Fatalf("it ran:\n%s", frame)
+		}
+		close(opening)
+		w.until("opened", func(s string) bool { return !strings.Contains(s, words.New("es").Say("shell.opening")) })
+		w.sees("> /help")
+		w.nothingSent()
+	})
+}

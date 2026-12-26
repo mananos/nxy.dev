@@ -65,14 +65,45 @@ type View struct {
 	known bool
 }
 
-// bottom is what goes below the conversation, leaving it at least a row, where
-// the cursor is in it, the row of the plate of the box, -1 if it has none, how
-// the question in it is gone through and the rows seen of a view in the place of
-// the box.
-func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, scroll askScroll, shown int) {
-	room := max(v.Height-2*v.margin-1, 1)
+// bottomRows is what goes below the conversation.
+type bottomRows struct {
+	rows []row
+	// where the cursor is in rows, cursorRow being noCursor if nowhere
+	cursorRow, cursorCol int
+	plate                int       // the row of the plate of the box, -1 if it has none
+	scroll               askScroll // how the question in it is gone through
+	shown                int       // the rows seen of a view in the place of the box
+}
 
-	var foot []row
+// boxArea is the box, or what takes its place, with what is said over it. Its
+// cursor is counted from the first row of the box.
+type boxArea struct {
+	above, box           []row
+	cursorRow, cursorCol int
+	plated               bool // the box has a plate
+	scroll               askScroll
+	shown                int
+}
+
+// bottom is what goes below the conversation, leaving it at least a row.
+func bottom(v View, noColor bool) bottomRows {
+	foot, room := footRows(v, noColor)
+	a := areaOfBox(v, room, noColor)
+	a.cut(room)
+	out := bottomRows{rows: append(append(a.above, a.box...), foot...), cursorRow: a.cursorRow,
+		cursorCol: a.cursorCol, plate: -1, scroll: a.scroll, shown: a.shown}
+	if a.plated {
+		out.plate = len(a.above)
+	}
+	if out.cursorRow != noCursor {
+		out.cursorRow += len(a.above)
+	}
+	return out
+}
+
+// footRows are the rows of the foot, and those it leaves to what is over it.
+func footRows(v View, noColor bool) (foot []row, room int) {
+	room = max(v.Height-2*v.margin-1, 1)
 	// a question in a low window takes all of it: it is not answered unseen
 	if low := v.Menu == nil && asked(v) != nil && v.Height < compactBelow; low {
 		room = max(v.Height, 1)
@@ -97,73 +128,81 @@ func bottom(v View, noColor bool) (out []row, cursorRow, cursorCol, plate int, s
 	if len(foot) >= room {
 		foot = foot[:room-1]
 	}
-	room -= len(foot)
+	return foot, room - len(foot)
+}
 
-	above := append([]row{{}}, wrapAll(margined(statusLines(v)), v.Width, noColor)...)
-	var box []row
-	plated := true
+// areaOfBox draws what takes the place of the box, for room rows.
+func areaOfBox(v View, room int, noColor bool) boxArea {
+	a := boxArea{above: append([]row{{}}, wrapAll(margined(statusLines(v)), v.Width, noColor)...), plated: true}
 	switch q := asked(v); {
 	case v.Find != nil && v.Menu == nil && v.Pane == nil && q == nil:
-		box, cursorRow, cursorCol = findBox(v, max(room-len(above), 1), noColor)
-		plated = v.Height >= compactBelow
+		a.box, a.cursorRow, a.cursorCol = findBox(v, max(room-len(a.above), 1), noColor)
+		a.plated = v.Height >= compactBelow
 	case v.Menu != nil || v.Pane != nil: // at the start; over a conversation it is a window
-		// in the column of the box, which it takes the place of
-		wide, pad := boxColumn(v, noColor)
-		most := max(room-len(above), min(room, boxListLeast))
-		most = max(most-len(logo), min(most, menuLeast)) // the name keeps its place over it
-		if paneOf(v) != nil {
-			quiet := v
-			quiet.Hint = "" // it is said over it
-			box, cursorRow, cursorCol, shown = paneRows(quiet, wide, most, v.Height >= compactBelow, false, noColor)
-		} else {
-			box, cursorRow, cursorCol = menuRows(v.Words, *v.Menu, wide, most, v.Height >= compactBelow, noColor)
-		}
-		if pad > 0 {
-			cursorCol += pad
-			for i := range box {
-				box[i] = indented(box[i], pad)
-			}
-		}
+		a.inPlace(v, room, noColor)
 	case q != nil:
-		above, box, cursorRow, cursorCol, scroll = questionBox(v, v.Chat.Items[askedAt(v)], above, room, noColor)
+		f := questionBox(v, v.Chat.Items[askedAt(v)], a.above, room, noColor)
+		a.above, a.box, a.cursorRow, a.cursorCol, a.scroll = f.above, f.box, f.cursorRow, f.cursorCol, f.scroll
 	default:
-		listed := 0 // the rows the list asks for
-		if v.List != nil {
-			listed = min(len(v.List.Entries), listMost) + 2
-			if v.home { // its place is kept whatever it has, so nothing moves
-				listed = listMost + 2
-			}
+		a.writing(v, room, noColor)
+	}
+	return a
+}
+
+// inPlace draws the list or the view that is in the place of the box, in its
+// column.
+func (a *boxArea) inPlace(v View, room int, noColor bool) {
+	wide, pad := boxColumn(v, noColor)
+	most := max(room-len(a.above), min(room, boxListLeast))
+	most = max(most-len(logo), min(most, menuLeast)) // the name keeps its place over it
+	if paneOf(v) != nil {
+		quiet := v
+		quiet.Hint = "" // it is said over it
+		a.box, a.cursorRow, a.cursorCol, a.shown = paneRows(quiet, wide, most, v.Height >= compactBelow, false, noColor)
+	} else {
+		a.box, a.cursorRow, a.cursorCol = menuRows(v.Words, *v.Menu, wide, most, v.Height >= compactBelow, noColor)
+	}
+	if pad > 0 {
+		a.cursorCol += pad
+		for i := range a.box {
+			a.box[i] = indented(a.box[i], pad)
 		}
-		box, cursorRow, cursorCol = writeBox(v, room, len(above)+listed, noColor)
-		switch {
-		case v.List == nil:
-		case v.home:
-			above = append(above, homeList(v, room-len(box), len(above), noColor)...)
-		default: // what is going on gives way to it
-			above = append(above, listOver(v, v.Width, room-len(box), noColor)...)
+	}
+}
+
+// writing draws the box the message is written in, and the list over it.
+func (a *boxArea) writing(v View, room int, noColor bool) {
+	listed := 0 // the rows the list asks for
+	if v.List != nil {
+		listed = min(len(v.List.Entries), listMost) + 2
+		if v.home { // its place is kept whatever it has, so nothing moves
+			listed = listMost + 2
 		}
-		plated = v.Height >= compactBelow
 	}
-	// with no room for all of it, what is above the box goes first
-	if over := len(above) + len(box) - room; over > 0 {
-		above = above[min(over, len(above)):]
+	a.box, a.cursorRow, a.cursorCol = writeBox(v, room, len(a.above)+listed, noColor)
+	switch {
+	case v.List == nil:
+	case v.home:
+		a.above = append(a.above, homeList(v, room-len(a.box), len(a.above), noColor)...)
+	default: // what is going on gives way to it
+		a.above = append(a.above, listOver(v, v.Width, room-len(a.box), noColor)...)
 	}
-	if over := len(above) + len(box) - room; over > 0 {
-		box = box[over:]
-		if cursorRow != noCursor {
-			cursorRow = max(cursorRow-over, 0)
+	a.plated = v.Height >= compactBelow
+}
+
+// cut leaves what fits in room rows: with no room for all of it, what is above
+// the box goes first.
+func (a *boxArea) cut(room int) {
+	if over := len(a.above) + len(a.box) - room; over > 0 {
+		a.above = a.above[min(over, len(a.above)):]
+	}
+	if over := len(a.above) + len(a.box) - room; over > 0 {
+		a.box = a.box[over:]
+		if a.cursorRow != noCursor {
+			a.cursorRow = max(a.cursorRow-over, 0)
 		}
-		plated = false
+		a.plated = false
 	}
-	out = append(append(above, box...), foot...)
-	plate = -1
-	if plated {
-		plate = len(above)
-	}
-	if cursorRow != noCursor {
-		cursorRow += len(above)
-	}
-	return out, cursorRow, cursorCol, plate, scroll, shown
 }
 
 // homeList is the place of the list over the box at the start, in at most free

@@ -110,5 +110,5 @@ func followed(c chat.Chat, i int) bool {
 // paced is c as it is to be seen at now. All of it is at once on a stop or a
 // question, and without animation.
 func (s *shell) paced(c chat.Chat, now time.Time) chat.Chat {
-	return s.pace.show(c, now, s.NoColor || s.NoAnimation || s.stopping || s.ask != nil)
+	return s.pace.show(c, now, s.NoColor || s.NoAnimation || s.msgs.stopping || s.asks.current != nil)
 }

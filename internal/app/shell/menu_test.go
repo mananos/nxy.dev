@@ -1,11 +1,15 @@
 package shell
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // TestMenuOptions: the lists are answered choosing. Only those with a search
@@ -72,5 +76,78 @@ func TestMenuOptions(t *testing.T) {
 		if got := m.gone(); !slices.Equal(got, []string{"r1"}) {
 			t.Fatalf("deleted %v", got)
 		}
+	})
+}
+
+// slow is Updates whose offer is not told until the gate is closed.
+type slow struct {
+	*offering
+	gate chan struct{}
+}
+
+func (s slow) Offer(ctx context.Context) (Offer, error) {
+	<-s.gate
+	return s.offering.Offer(ctx)
+}
+
+// unlisted is an engine whose models cannot be listed.
+type unlisted struct{ *engine }
+
+func (unlisted) Models() ([]chat.ModelInfo, error) { return nil, errors.New("no-hay-lista") }
+
+func TestMenuLate(t *testing.T) {
+	t.Run("a list closed before it arrives does not open", func(t *testing.T) {
+		w, c := startCatalog(t, 30)
+		w.type_("/effort\r")
+		w.shows("Elegí el esfuerzo", "Cargando")
+		w.type_("\x1b")
+		w.until("closed", func(s string) bool { return !strings.Contains(s, "Elegí el esfuerzo") })
+		c.levels <- []string{"low", "high"}
+		time.Sleep(100 * time.Millisecond)
+		if frame := w.frame(); strings.Contains(frame, "Elegí el esfuerzo") || strings.Contains(frame, "high") {
+			t.Fatalf("it opened:\n%s", frame)
+		}
+		w.type_("sigue\r")
+		w.gets("sigue")
+	})
+
+	t.Run("an update closed before it arrives does not open", func(t *testing.T) {
+		looking := words.New("es").Say("shell.update.looking")
+		u := slow{newOffering(Offer{Current: "3.0.0", Channel: "stable", Version: "3.1.0"}), make(chan struct{})}
+		w := startWith(t, newEngine(), Config{Updates: u})
+		w.type_("/update\r")
+		w.shows(looking)
+		w.type_("\x1b")
+		w.until("closed", func(s string) bool { return !strings.Contains(s, looking) })
+		close(u.gate)
+		select {
+		case <-u.asked:
+		case <-time.After(wait):
+			t.Fatal("not asked")
+		}
+		time.Sleep(100 * time.Millisecond)
+		if frame := w.frame(); strings.Contains(frame, "3.1.0") {
+			t.Fatalf("it opened:\n%s", frame)
+		}
+	})
+
+	t.Run("an update that fails says so", func(t *testing.T) {
+		looking := words.New("es").Say("shell.update.looking")
+		u := newOffering(Offer{})
+		u.err = errors.New("sin-red")
+		w := startWith(t, newEngine(), Config{Updates: u})
+		w.type_("/update\r")
+		w.until("the failure and no list", func(s string) bool {
+			return strings.Contains(s, "sin-red") && !strings.Contains(s, looking)
+		})
+	})
+
+	t.Run("a list that fails says so", func(t *testing.T) {
+		e := newEngine()
+		w := startWith(t, e, Config{Chat: unlisted{e}})
+		w.type_("/model\r")
+		w.until("the failure and no list", func(s string) bool {
+			return strings.Contains(s, "no-hay-lista") && !strings.Contains(s, "¿Con cuál seguimos?")
+		})
 	})
 }

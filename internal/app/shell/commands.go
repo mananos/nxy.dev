@@ -53,7 +53,7 @@ var own = map[string]ownCommand{
 func (s *shell) submit(text string, later bool) {
 	s.unhint()
 	if name, arg, ok := command(text); ok && own[name].run != nil && !strings.Contains(text, "\n") {
-		if s.switching && name != "exit" {
+		if s.feed.switching && name != "exit" {
 			s.box.Restore([]string{text})
 			s.underWay(s.Words.Say("shell.opening"))
 			return
@@ -61,8 +61,8 @@ func (s *shell) submit(text string, later bool) {
 		own[name].run(s, arg)
 		return
 	}
-	s.newer = ""
-	s.waiting = append(s.waiting, message{text: text, later: later})
+	s.installs.newer = ""
+	s.msgs.add(text, later)
 	s.dispatch()
 }
 
@@ -82,7 +82,7 @@ type offered struct {
 // checked sends the command on its way if the engine offers it, and gives it
 // back to the box if nobody knows it.
 func (s *shell) checked(o offered) {
-	m := s.sending
+	m := s.msgs.sending
 	name, _ := unsure(m.text)
 	switch {
 	case m.stopped:
@@ -90,15 +90,11 @@ func (s *shell) checked(o offered) {
 	case o.err != nil:
 		s.delivered(o.err)
 	case has(o.commands, name):
-		engine := s.Chat
-		s.aside(func() { s.sent <- give(engine, m) })
+		s.send(m)
 	default:
-		s.sending = nil
-		if s.coming == m {
-			s.expectNo()
-		}
+		text := s.msgs.drop()
 		s.warn(s.Words.Say("shell.unknown_command", "command", name))
-		s.restore(m.text)
+		s.restore(text)
 	}
 }
 
@@ -110,18 +106,9 @@ func has(commands []chat.CommandInfo, name string) bool {
 // restore puts back in the box what was not sent, with what waited behind it,
 // and reports whether there was any.
 func (s *shell) restore(first ...string) bool {
-	all := append(first, texts(s.waiting)...)
+	all := s.msgs.takeBack(first...)
 	s.box.Restore(all)
-	s.waiting = nil
 	return len(all) > 0
-}
-
-// texts are those of the messages.
-func texts(messages []message) (out []string) {
-	for _, m := range messages {
-		out = append(out, m.text)
-	}
-	return out
 }
 
 // give sends m the way it was asked for.

@@ -120,139 +120,188 @@ func paneRows(v View, width, tall int, framed, window, noColor bool) (out []row,
 	if framed {
 		around, inner = 2, max(width-2, 0)
 	}
-	text := max(inner-2, 2) // a space at each side
-	room := math.MaxInt     // for what the view shows and what goes under it
+	room := math.MaxInt // for what the view shows and what goes under it
 	if tall != math.MaxInt {
 		room = max(tall-around, 1)
 	}
-	beside := func(rows []row) []row {
-		for i := range rows {
-			rows[i] = indented(rows[i], 1)
-		}
-		return rows
-	}
+	view := paneOf(v)
+	chrome := chromeOf(v, view, width, inner, room, framed, noColor)
+	under := sharedRows(v, view, chrome, max(inner-2, 2), room, window, noColor)
 
-	var title []canvas.Cell
-	var asks []row
-	var keysOf func(through bool) []row
+	var body []row
+	for _, r := range view.Rows(chrome.width, under.left) {
+		body = append(body, indented(r, chrome.pad))
+	}
+	shown = len(body)
+	if _, page := view.(*Page); under.left != math.MaxInt && (window || !page) {
+		for len(body) < under.left { // what is under it stays at the end
+			body = append(body, row{})
+		}
+	}
 	cursorRow = noCursor
+	if chrome.typing {
+		cursorRow, cursorCol = 1+len(body)+under.air, chrome.cursorCol
+	}
 	st := edge(true, noColor) // every window has the frame of the lists
-	view, width2, pad := paneOf(v), inner, 0
+	out = enclosed(chrome.title, append(body, under.rows...), width, framed, st)
+	if framed {
+		sidebar(out, paneThrough(view, chrome.width, shown), width, st)
+	}
+	out, cursorRow = clipped(out, width, tall, cursorRow, window, noColor)
+	return out, cursorRow, min(cursorCol, max(width-1, 0)), shown
+}
+
+// paneChrome is what goes around the rows of a view: its title, what it asks
+// under them and its keys.
+type paneChrome struct {
+	title []canvas.Cell
+	asks  []row
+	// keys are the rows of the keys; through tells that the view is not all seen
+	keys       func(through bool) []row
+	width, pad int // the cells of the rows of the view and those before them
+	// typing: what it asks has the cursor, in the column cursorCol
+	typing    bool
+	cursorCol int
+}
+
+// chromeOf is what goes around view in a frame of width cells, inner of them
+// inside it, with room rows for the view and what is under it.
+func chromeOf(v View, view Pane, width, inner, room int, framed, noColor bool) paneChrome {
 	switch p := view.(type) {
 	case *Page:
-		title, width2, pad = titleOf(p.Title, false, true, nil, noColor), text, 1
-		if m := v.Menu; m != nil {
-			n := math.MaxInt
-			if room != math.MaxInt {
-				n = max(room-2, 1) // the page keeps a row, with air under it
-			}
-			title, asks, _, _, _ = menuBody(v.Words, *m, width, n, framed, noColor)
-		}
-		// the keys that go through it are said only if there is something to
-		keysOf = func(through bool) []row {
-			if m := v.Menu; m != nil {
-				out := menuKeys(v.Words, *m, text, noColor)
-				if through && p.Foot != "" {
-					out = append(out, wrapAll([]line{{spans: []span{{p.Foot, dim}}}}, text, noColor)...)
-				}
-				return beside(out)
-			}
-			said := p.Foot
-			if said == "" {
-				said = p.Words.Say("shell.menu.help_info")
-				if through {
-					said = p.Words.Say("shell.page.scroll") + " · " + said
-				}
-			}
-			return beside(keyRows(said, text, noColor))
-		}
+		return pageChrome(v, p, width, inner, room, framed, noColor)
 	case *Memory:
-		name := p.Words.Say("shell.box.memory")
-		if project := oneLine(p.Project); project != "" {
-			name += " · " + project
-		}
-		title = titleOf(name, false, true, nil, noColor)
+		return memoryChrome(p, inner, room, framed, noColor)
+	}
+	return paneChrome{width: inner}
+}
+
+// pageChrome is what goes around a page, which may have a list under it.
+func pageChrome(v View, p *Page, width, inner, room int, framed, noColor bool) paneChrome {
+	text := max(inner-2, 2) // a space at each side
+	out := paneChrome{title: titleOf(p.Title, false, true, nil, noColor), width: text, pad: 1}
+	if m := v.Menu; m != nil {
 		n := math.MaxInt
 		if room != math.MaxInt {
-			n = max(room-1, 1) // the list keeps a row
+			n = max(room-2, 1) // the page keeps a row, with air under it
 		}
-		var col int
-		asks, col = memoryAsks(p, inner, n, noColor)
-		if col != noCursor {
-			cursorRow, cursorCol = 0, col
-			if framed {
-				cursorCol++ // the side of the frame
+		out.title, out.asks, _, _, _ = menuBody(v.Words, *m, width, n, framed, noColor)
+	}
+	// the keys that go through it are said only if there is something to
+	out.keys = func(through bool) []row {
+		if m := v.Menu; m != nil {
+			keys := menuKeys(v.Words, *m, text, noColor)
+			if through && p.Foot != "" {
+				keys = append(keys, wrapAll([]line{{spans: []span{{p.Foot, dim}}}}, text, noColor)...)
+			}
+			return beside(keys)
+		}
+		said := p.Foot
+		if said == "" {
+			said = p.Words.Say("shell.menu.help_info")
+			if through {
+				said = p.Words.Say("shell.page.scroll") + " · " + said
 			}
 		}
-		keysOf = func(bool) []row { return beside(p.keyRows(text, noColor)) }
+		return beside(keyRows(said, text, noColor))
 	}
+	return out
+}
 
+// memoryChrome is what goes around the memory.
+func memoryChrome(p *Memory, inner, room int, framed, noColor bool) paneChrome {
+	name := p.Words.Say("shell.box.memory")
+	if project := oneLine(p.Project); project != "" {
+		name += " · " + project
+	}
+	out := paneChrome{title: titleOf(name, false, true, nil, noColor), width: inner}
+	n := math.MaxInt
+	if room != math.MaxInt {
+		n = max(room-1, 1) // the list keeps a row
+	}
+	asks, col := memoryAsks(p, inner, n, noColor)
+	out.asks = asks
+	if col != noCursor {
+		out.typing, out.cursorCol = true, col
+		if framed {
+			out.cursorCol++ // the side of the frame
+		}
+	}
+	out.keys = func(bool) []row { return beside(p.keyRows(max(inner-2, 2), noColor)) }
+	return out
+}
+
+// beside puts a space before each of rows.
+func beside(rows []row) []row {
+	for i := range rows {
+		rows[i] = indented(rows[i], 1)
+	}
+	return rows
+}
+
+// underPane is what goes under a view: its rows, apart from it by air rows, and
+// the rows left to the view.
+type underPane struct {
+	rows      []row
+	air, left int
+}
+
+// sharedRows parts room rows between view and what goes under it, where what
+// the shell says takes text cells.
+func sharedRows(v View, view Pane, chrome paneChrome, text, room int, window, noColor bool) underPane {
 	var said []row
 	for _, l := range hintLines(v) {
 		said = append(said, beside(wrap(l, text, noColor))...)
 	}
-	// under is what goes under the view, apart from it by air rows, and n the
-	// rows left to the view
-	under := func(through bool) (out []row, air, n int) {
-		var keys []row
-		if keysOf != nil {
-			keys = keysOf(through)
-		}
-		apart, between, told := []row{{}}, []row{{}}, said
-		if len(asks) == 0 {
-			between = nil
-		}
-		tail := func() []row { return slices.Concat(apart, asks, told, between, keys) }
-		// in a low one the air goes first, then the keys and what the shell says
-		for _, give := range []*[]row{&between, &apart, &keys, &told} {
-			if len(tail()) < room {
-				break
-			}
-			*give = nil
-		}
-		out, n = tail(), math.MaxInt
-		if room != math.MaxInt {
-			n = max(room-len(out), 0)
-		}
-		return out, len(apart), n
-	}
-	below, air, n := under(true)
+	out := underRows(chrome, said, true, room)
 	switch p := view.(type) {
 	case *Page:
-		if n == math.MaxInt || len(p.Rows(width2, math.MaxInt)) <= n {
-			below, air, n = under(false)
+		if out.left == math.MaxInt || len(p.Rows(chrome.width, math.MaxInt)) <= out.left {
+			out = underRows(chrome, said, false, room)
 		}
 	case *Memory: // as tall as its longest section
 		if !window || roomy(v.Width, v.Height) { // on a small screen it takes all
-			n = min(n, max(p.full(width2), memoryLeast))
+			out.left = min(out.left, max(p.full(chrome.width), memoryLeast))
 		}
 	}
-	var body []row
-	for _, r := range view.Rows(width2, n) {
-		body = append(body, indented(r, pad))
+	return out
+}
+
+// underRows puts under a view what it asks, what the shell says and the keys, of
+// room rows.
+func underRows(chrome paneChrome, said []row, through bool, room int) underPane {
+	var keys []row
+	if chrome.keys != nil {
+		keys = chrome.keys(through)
 	}
-	shown = len(body)
-	if _, page := view.(*Page); n != math.MaxInt && (window || !page) {
-		for len(body) < n { // what is under it stays at the end
-			body = append(body, row{})
+	apart, between, told := []row{{}}, []row{{}}, said
+	if len(chrome.asks) == 0 {
+		between = nil
+	}
+	tail := func() []row { return slices.Concat(apart, chrome.asks, told, between, keys) }
+	// in a low one the air goes first, then the keys and what the shell says
+	for _, give := range []*[]row{&between, &apart, &keys, &told} {
+		if len(tail()) < room {
+			break
 		}
+		*give = nil
 	}
-	if cursorRow != noCursor {
-		cursorRow = 1 + len(body) + air
+	out := underPane{rows: tail(), air: len(apart), left: math.MaxInt}
+	if room != math.MaxInt {
+		out.left = max(room-len(out.rows), 0)
 	}
-	out = enclosed(title, append(body, below...), width, framed, st)
-	if framed {
-		var through scrolled
-		switch p := view.(type) {
-		case *Page:
-			through = scrolled{rows: shown, above: p.top, below: len(p.Rows(width2, math.MaxInt)) - p.top - shown}
-		case *Memory:
-			through = p.through
-		}
-		sidebar(out, through, width, st)
+	return out
+}
+
+// paneThrough is what of view is not seen, with shown of its rows of width cells.
+func paneThrough(view Pane, width, shown int) scrolled {
+	switch p := view.(type) {
+	case *Page:
+		return scrolled{rows: shown, above: p.top, below: len(p.Rows(width, math.MaxInt)) - p.top - shown}
+	case *Memory:
+		return p.through
 	}
-	out, cursorRow = clipped(out, width, tall, cursorRow, window, noColor)
-	return out, cursorRow, min(cursorCol, max(width-1, 0)), shown
+	return scrolled{}
 }
 
 // enclosed puts body under title, in a frame if framed.

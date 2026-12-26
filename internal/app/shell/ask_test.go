@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -396,5 +397,79 @@ func TestShellAsk(t *testing.T) {
 		w.answers("q", chat.Answer{Value: "o1"})
 		w.nothingSent()
 		w.lacks("/model", "¿Con cuál seguimos?")
+	})
+}
+
+// refusing is an engine that does not take any answer.
+type refusing struct{ *engine }
+
+func (r refusing) Answer(id string, a chat.Answer) error {
+	r.answers <- answered{id, a}
+	return errors.New("no-la-tomé")
+}
+
+func TestAskRefused(t *testing.T) {
+	e := newEngine()
+	w := startWith(t, e, Config{Chat: refusing{e}})
+	w.happen(chat.Event{Type: chat.TurnStarted}, permission("1", "bash", "curl x"))
+	w.sees("curl x", "› Sí, esta vez")
+	w.type_("\r")
+	w.answers("1", chat.Answer{Confirmed: yes(true)})
+	w.sees("no-la-tomé")
+}
+
+func TestAskAgain(t *testing.T) {
+	// fresh waits for the question to show its options and nothing written
+	fresh := func(w *world, command string) {
+		w.t.Helper()
+		w.until(command+" from the start", func(s string) bool {
+			return strings.Contains(s, "$ "+command) && strings.Contains(s, "› Sí, esta vez") &&
+				!strings.Contains(s, "porque") && !strings.Contains(s, "si querés")
+		})
+	}
+
+	t.Run("the one that takes the keys", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, permission("a", "bash", "primero"))
+		w.sees("primero")
+		w.type_(why + "porque")
+		w.sees("porque")
+		w.happen(permission("a", "bash", "primero"))
+		fresh(w, "primero")
+		w.type_(why)
+		w.sees("si querés")
+		w.lacks("porque")
+		w.noAnswer()
+	})
+
+	t.Run("one left with Tab", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, permission("a", "bash", "primero"), permission("b", "bash", "segundo"))
+		w.sees("1 de 2", "primero")
+		w.type_(why + "porque\t")
+		w.sees("2 de 2", "$ segundo")
+		w.happen(permission("a", "bash", "primero"))
+		w.type_("\t")
+		fresh(w, "primero")
+		w.type_(why)
+		w.sees("si querés")
+		w.lacks("porque")
+	})
+
+	t.Run("one that was answered", func(t *testing.T) {
+		w := start(t)
+		w.happen(chat.Event{Type: chat.TurnStarted}, permission("a", "bash", "primero"))
+		w.sees("primero")
+		w.type_("\r")
+		select {
+		case <-w.engine.answers: // the engine does not say it took it
+		case <-time.After(wait):
+			t.Fatal("not answered")
+		}
+		w.until("no question", func(s string) bool { return !strings.Contains(s, "› Sí, esta vez") })
+		w.happen(permission("a", "bash", "primero"))
+		fresh(w, "primero")
+		w.type_("\r")
+		w.answers("a", chat.Answer{Confirmed: yes(true)})
 	})
 }

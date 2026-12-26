@@ -51,3 +51,15 @@ func TestSentFails(t *testing.T) {
 			!strings.Contains(s, block) && !strings.Contains(s, "Trabajando")
 	})
 }
+
+// it takes quietAfter
+func TestSentNeverShown(t *testing.T) {
+	w := start(t)
+	w.type_("hola\r")
+	w.gets("hola")
+	w.accept(nil)
+	w.sees(block, "Trabajando…")
+	w.until("no longer waited for", func(s string) bool {
+		return !strings.Contains(s, block) && !strings.Contains(s, "Trabajando")
+	})
+}
