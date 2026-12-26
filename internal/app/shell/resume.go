@@ -52,7 +52,7 @@ func (s *shell) resumed(missing bool, asked string) {
 		}
 		s.warn(why)
 		// the engine may say it too, and why: then that is enough, with the list
-		s.echo = echo{hint: s.hint, said: model, named: true}
+		s.notice.namedBy(model)
 		s.models("")
 	}
 }

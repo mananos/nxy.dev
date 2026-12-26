@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -23,22 +24,19 @@ type taken struct {
 // update looks apart for a new version. Nothing is downloaded until the person
 // says yes, and only one at a time.
 func (s *shell) update(string) {
-	s.newer = ""
-	updates, ctx := s.Updates, s.ctx
+	s.installs.newer = ""
+	updates := s.Updates
 	switch {
 	case updates == nil:
 		s.updatePage(s.Words.Say("update.install"), s.Install)
-	case s.downloading != "":
-		s.say(s.Words.Say("shell.update.busy", "version", s.downloading))
+	case s.installs.downloading != "":
+		s.say(s.Words.Say("shell.update.busy", "version", s.installs.downloading))
 	default:
 		list := &picker{kind: render.MenuUpdate, title: s.Words.Say("shell.update.looking"), loading: true}
-		s.menu = list
-		s.aside(func() {
+		s.menu.show(list)
+		s.aside(func(ctx context.Context, back comeBack) {
 			offer, err := updates.Offer(ctx)
-			select {
-			case s.found <- found{list, offer, err}:
-			case <-s.gone:
-			}
+			back(drawn(func(s *shell) { s.offer(found{list, offer, err}) }))
 		})
 	}
 }
@@ -52,18 +50,18 @@ func (s *shell) updatePage(lines ...string) *render.Page {
 
 // offer shows what was found, and asks whether to install it.
 func (s *shell) offer(f found) {
-	if s.menu != f.list {
+	if s.menu.open != f.list {
 		return // it was closed meanwhile
 	}
 	if f.err != nil {
-		s.menu = nil
+		s.menu.close()
 		s.warn(s.failure(f.err))
 		return
 	}
 	o := f.offer
 	lines := []string{s.Words.Say("update.current", "version", o.Current, "channel", o.Channel)}
 	if o.Version == "" {
-		s.menu = nil
+		s.menu.close()
 		why := s.Words.Say("update.latest")
 		if o.NoStable {
 			why = s.Words.Say("update.no_stable", "version", o.Current)
@@ -84,45 +82,29 @@ func (s *shell) offer(f found) {
 	}
 	page := s.updatePage(lines...)
 	page.Foot = s.Words.Say("shell.update.foot")
-	closePage := func(s *shell) {
-		if s.pane == render.Pane(page) {
-			s.pane = nil
-		}
-	}
 	list := f.list
 	list.title, list.loading, list.filter = s.Words.Say("shell.update.title", "version", o.Version), false, ""
-	list.closed = closePage
-	list.options = []option{
-		{entry: render.MenuEntry{Text: s.Words.Say("shell.update.yes")}, then: func(s *shell) {
-			closePage(s)
-			s.download(o)
-		}},
-		{entry: render.MenuEntry{Text: s.Words.Say("shell.update.no")}, then: func(s *shell) {
-			closePage(s)
-			s.say(s.Words.Say("update.declined"))
-		}},
-	}
-	list.selected = 1 // Enter alone is no
+	yes := answer{s.Words.Say("shell.update.yes"), func(s *shell) { s.download(o) }}
+	no := answer{s.Words.Say("shell.update.no"), func(s *shell) { s.say(s.Words.Say("update.declined")) }}
+	s.askPage(page, list, yes, no, nil)
 }
 
 // download installs the offer apart: messages and the way out go on meanwhile.
 // Leaving cancels it.
 func (s *shell) download(o Offer) {
-	s.downloading = o.Version
+	if !s.installs.download(o.Version) {
+		return
+	}
 	s.unhint() // what is under way is seen
-	ctx := s.ctx
-	s.aside(func() {
+	s.aside(func(ctx context.Context, back comeBack) {
 		err := o.Take(ctx)
-		select {
-		case s.downloaded <- taken{o.Version, err}:
-		case <-s.gone:
-		}
+		back(drawn(func(s *shell) { s.installed(taken{o.Version, err}) }))
 	})
 }
 
 // installed tells how a download ended in the conversation, where it stays.
 func (s *shell) installed(t taken) {
-	s.downloading = ""
+	s.installs.downloaded()
 	e := chat.Event{Type: chat.Notice, Level: "note", Text: s.Words.Say("update.done", "version", t.version)}
 	if t.err != nil {
 		e.Level, e.Text = "error", s.Words.Say("shell.update.failed", "why", s.Words.Error(t.err))

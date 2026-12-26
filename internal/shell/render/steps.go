@@ -254,65 +254,79 @@ func oneStep(s scene, i int, t step) []line {
 	if t.card() {
 		return cardLines(w, t, i >= s.live, open, s.closing)
 	}
-	col, head, what := column(w), "", ""
-	if verb, ok := verbs[t.Action]; ok {
-		key := verb.past
-		if t.Open && t.ran() {
-			key = verb.present
-		}
-		if t.Action == chat.ActionNote && (t.Failed || t.Blocked) { // nothing was noted
-			key = verb.present
-		}
-		head = w.Say(key)
-		head += strings.Repeat(" ", col-Width(head))
-		what = t.what()
-	} else {
+	printed, first := stepPrinted(t)
+	return append([]line{stepRow(s, t)}, stepOutput(s, t, open, printed, first)...)
+}
+
+// stepHead is the verb of a step, or the name of its tool, and what it is about.
+func stepHead(w *words.Words, t step) (head string, said []span) {
+	verb, ok := verbs[t.Action]
+	if !ok {
 		head = oneLine(t.Tool)
-		if what = summary(t.Input); what != "" {
+		what := summary(t.Input)
+		if what != "" {
 			head += "  "
 		}
+		return head, []span{{what, plain}}
 	}
+	key := verb.past
+	if t.Open && t.ran() {
+		key = verb.present
+	}
+	if t.Action == chat.ActionNote && (t.Failed || t.Blocked) { // nothing was noted
+		key = verb.present
+	}
+	head = w.Say(key)
+	head += strings.Repeat(" ", column(w)-Width(head))
+	return head, t.about(w)
+}
 
-	var status span
+// stepStatus says how a step ended, if it did not end well.
+func stepStatus(w *words.Words, t step) span {
 	switch {
 	case t.denied:
-		status = span{" × " + w.Say("shell.tool.denied"), attention}
+		return span{" × " + w.Say("shell.tool.denied"), attention}
 	case t.cancelled:
-		status = span{" " + w.Say("shell.tool.cancelled"), dim}
+		return span{" " + w.Say("shell.tool.cancelled"), dim}
 	case t.Blocked: // it did not run, so it did not fail
-		status = span{" × " + w.Say("shell.tool.blocked"), attention}
+		return span{" × " + w.Say("shell.tool.blocked"), attention}
 	case t.Failed && t.Action == chat.ActionNote:
-		status = span{" × " + w.Say("shell.tool.unsaved"), attention}
+		return span{" × " + w.Say("shell.tool.unsaved"), attention}
 	case t.Failed:
-		status = span{" × " + w.Say("shell.tool.failed"), attention}
+		return span{" × " + w.Say("shell.tool.failed"), attention}
 	case t.Open && t.waiting:
-		status = span{" …", dim}
+		return span{" …", dim}
 	}
+	return span{}
+}
 
-	running := t.running()
-	said := []span{{what, plain}}
-	if _, ok := verbs[t.Action]; ok {
-		said = t.about(w)
+// stepRow is the row that tells a step: lit, and with how long it has run, while
+// it does.
+func stepRow(s scene, t step) line {
+	w := s.words
+	col := column(w)
+	head, said := stepHead(w, t)
+	row := line{spans: append(append([]span{{head, dim}}, said...), stepStatus(w, t)), hang: col, right: right(t.results(w))}
+	if !t.running() {
+		return row
 	}
-	row := line{spans: append(append([]span{{head, dim}}, said...), status), hang: col, right: right(t.results(w))}
-	if running {
-		row.spans = []span{{"▌ ", live}, {head, live}}
-		for _, sp := range said {
-			if sp.style == plain {
-				sp.style = bold
-			}
-			row.spans = append(row.spans, sp)
+	row.spans = []span{{"▌ ", live}, {head, live}}
+	for _, sp := range said {
+		if sp.style == plain {
+			sp.style = bold
 		}
-		row.hang, row.lead = col+2, 2
-		if from := t.began(); !from.IsZero() && !s.now.IsZero() {
-			row.right = []span{{elapsed(w, s.now.Sub(from), true), plain}}
-		}
+		row.spans = append(row.spans, sp)
 	}
-	out := []line{row}
+	row.hang, row.lead = col+2, 2
+	if from := t.began(); !from.IsZero() && !s.now.IsZero() {
+		row.right = []span{{elapsed(w, s.now.Sub(from), true), plain}}
+	}
+	return row
+}
 
-	// what a tool that never ran says is for the model
-	var printed []string
-	first := false // the start of it is what is shown, not the end
+// stepPrinted is what of the output of a step is shown under it, and whether it
+// is its start and not its end. What a tool that never ran says is for the model.
+func stepPrinted(t step) (printed []string, first bool) {
 	switch {
 	case t.denied:
 		printed = lines(t.answer.Value)
@@ -327,6 +341,14 @@ func oneStep(s scene, i int, t step) []line {
 	default:
 		printed = lines(t.Text)
 	}
+	return printed, first
+}
+
+// stepOutput draws what a step wrote under its row: a few lines of it, and a
+// notice of those left out.
+func stepOutput(s scene, t step, open bool, printed []string, first bool) []line {
+	var out []line
+	w, running, col := s.words, t.running(), column(s.words)
 	add := func(l string, cut bool) {
 		if running {
 			out = append(out, line{spans: []span{{"▌ ", live}, {strings.Repeat(" ", col) + l, dim}}, hang: col + 2, lead: col + 2, cut: cut})

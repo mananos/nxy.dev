@@ -45,87 +45,118 @@ func Choose(ctx context.Context, c Choosing) (chosen int, err error) {
 	}
 	defer func() { err = errors.Join(err, c.Screen.Full(false)) }()
 
-	q := &render.Question{Words: c.Words, NoColor: c.NoColor, Text: c.Text, Options: c.Options, Chosen: c.Marked, EscKeys: c.EscKeys}
-	frame := canvas.Frame{Level: canvas.TrueColor}
-	switch {
-	case c.NoColor:
-		frame.Level = canvas.NoColor
-	case c.Color256:
-		frame.Level = canvas.Color256
-	}
-	paint := func() error {
-		cols, rows, err := c.Screen.Size()
-		if err != nil || cols <= 0 || rows <= 0 {
-			cols, rows = 80, 24
-		}
-		if out := frame.Paint(q.Rows(cols, rows), cols, rows, -1, 0); out != "" {
-			_, err := io.WriteString(c.Screen, out)
-			return err
-		}
-		return nil
-	}
-	if err := paint(); err != nil {
+	h := newChooser(c)
+	if err := h.paint(); err != nil {
 		return ChoseToLeave, err
 	}
-
-	var keys input.Decoder
-	var escape <-chan time.Time // the end of the wait for the rest of a key
-	since := time.Now()         // when it was seen, or a key was last ignored
+	h.since = time.Now() // now it is seen
 	look := time.NewTicker(sizeEvery)
 	defer look.Stop()
 	for {
-		var pressed []input.Key
-		select {
-		case <-ctx.Done():
+		pressed, gone := h.read(ctx, look.C)
+		if gone {
 			return ChoseToLeave, nil
-		case b, ok := <-c.Screen.Input():
-			if !ok {
-				return ChoseToLeave, nil
-			}
-			pressed = keys.Feed(b)
-			escape = nil
-			if keys.Pending() {
-				escape = time.After(input.EscWait)
-			}
-		case <-escape:
-			escape = nil
-			pressed = keys.Flush()
-		case <-look.C:
 		}
 		for _, k := range pressed {
-			switch k.Kind {
-			case input.WheelUp:
-				q.Scroll(0, -wheelRows)
-				continue
-			case input.WheelDown:
-				q.Scroll(0, wheelRows)
-				continue
-			case input.MousePress, input.MouseDrag, input.MouseRelease, input.RightPress, input.MiddlePress:
-				continue
-			case input.CtrlC:
-				return ChoseToLeave, nil
-			}
-			if time.Since(since) < c.Guard {
-				since = time.Now() // what was being typed goes nowhere
-				continue
-			}
-			switch k.Kind {
-			case input.Up:
-				q.Chosen = max(q.Chosen-1, 0)
-			case input.Down:
-				q.Chosen = min(q.Chosen+1, len(c.Options)-1)
-			case input.PageUp:
-				q.Scroll(-1, 0)
-			case input.PageDown:
-				q.Scroll(1, 0)
-			case input.Enter:
-				return q.Chosen, nil
-			case input.Esc:
-				return ChoseEsc, nil
+			if chosen, done := h.press(k); done {
+				return chosen, nil
 			}
 		}
-		if err := paint(); err != nil {
+		if err := h.paint(); err != nil {
 			return ChoseToLeave, err
 		}
 	}
+}
+
+// chooser is a question of Choose while it is on the screen.
+type chooser struct {
+	Choosing
+	q      render.Question
+	frame  canvas.Frame
+	keys   input.Decoder
+	escape <-chan time.Time // the end of the wait for the rest of a key
+	since  time.Time        // when it was seen, or a key was last ignored
+}
+
+func newChooser(c Choosing) *chooser {
+	h := &chooser{
+		Choosing: c,
+		q:        render.Question{Words: c.Words, NoColor: c.NoColor, Text: c.Text, Options: c.Options, Chosen: c.Marked, EscKeys: c.EscKeys},
+		frame:    canvas.Frame{Level: canvas.TrueColor},
+	}
+	switch {
+	case c.NoColor:
+		h.frame.Level = canvas.NoColor
+	case c.Color256:
+		h.frame.Level = canvas.Color256
+	}
+	return h
+}
+
+// paint draws the question by the size the terminal has now.
+func (h *chooser) paint() error {
+	cols, rows := terminalSize(h.Screen)
+	if out := h.frame.Paint(h.q.Rows(cols, rows), cols, rows, -1, 0); out != "" {
+		_, err := io.WriteString(h.Screen, out)
+		return err
+	}
+	return nil
+}
+
+// read waits for what comes next and gives its keys, none if it is time to look
+// at the size; gone, the question is not to be answered any more.
+func (h *chooser) read(ctx context.Context, look <-chan time.Time) (pressed []input.Key, gone bool) {
+	select {
+	case <-ctx.Done():
+		return nil, true
+	case b, ok := <-h.Screen.Input():
+		if !ok {
+			return nil, true
+		}
+		pressed = h.keys.Feed(b)
+		h.escape = nil
+		if h.keys.Pending() {
+			h.escape = time.After(input.EscWait)
+		}
+	case <-h.escape:
+		h.escape = nil
+		pressed = h.keys.Flush()
+	case <-look:
+	}
+	return pressed, false
+}
+
+// press applies a key, and reports whether it ends the question and with what.
+func (h *chooser) press(k input.Key) (chosen int, done bool) {
+	switch k.Kind {
+	case input.WheelUp:
+		h.q.Scroll(0, -wheelRows)
+		return 0, false
+	case input.WheelDown:
+		h.q.Scroll(0, wheelRows)
+		return 0, false
+	case input.MousePress, input.MouseDrag, input.MouseRelease, input.RightPress, input.MiddlePress:
+		return 0, false
+	case input.CtrlC:
+		return ChoseToLeave, true
+	}
+	if time.Since(h.since) < h.Guard {
+		h.since = time.Now() // what was being typed goes nowhere
+		return 0, false
+	}
+	switch k.Kind {
+	case input.Up:
+		h.q.Chosen = max(h.q.Chosen-1, 0)
+	case input.Down:
+		h.q.Chosen = min(h.q.Chosen+1, len(h.Options)-1)
+	case input.PageUp:
+		h.q.Scroll(-1, 0)
+	case input.PageDown:
+		h.q.Scroll(1, 0)
+	case input.Enter:
+		return h.q.Chosen, true
+	case input.Esc:
+		return ChoseEsc, true
+	}
+	return 0, false
 }

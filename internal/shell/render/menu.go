@@ -59,19 +59,8 @@ func menuRows(w *words.Words, m Menu, width, most int, framed, noColor bool) (ou
 	}
 	title, body, cursorRow, cursorCol, through := menuBody(w, m, width, n, framed, noColor)
 	st := edge(true, noColor) // every window has the frame of the lists
-	head := row(canvas.Truncate(title, width))
+	out = enclosed(title, body, width, framed, st)
 	if framed {
-		head = frameTop(title, nil, width, st)
-	}
-	out = []row{head}
-	for _, r := range body {
-		if framed {
-			r = sided(r, width, st)
-		}
-		out = append(out, r)
-	}
-	if framed {
-		out = append(out, frameBottom(width, st))
 		sidebar(out, through, width, st)
 	}
 	for _, r := range foot {
@@ -96,28 +85,15 @@ func menuKeys(w *words.Words, m Menu, width int, noColor bool) []row {
 // of a framed one.
 func menuBody(w *words.Words, m Menu, width, n int, framed, noColor bool) (title []canvas.Cell, out []row, cursorRow, cursorCol int, through scrolled) {
 	cursorRow = noCursor
-	// the list has a space on each side of the frame; the models have more room:
-	// further from the side, and air around
-	inner, indent, airy := width, 0, false
-	if framed {
-		inner, indent = max(width-4, 2), 1
-		if m.Kind == MenuModel && !m.Info {
-			inner, indent, airy = max(inner-1, 2), 2, true
-		}
-	}
 	searched := !m.Info && m.Search != "" && n >= 2
 	// not oneLine: a space just written is seen
 	filter := strings.ReplaceAll(Clean(m.Filter), "\n", " ")
 
 	var onTitle []span // what was written, with no row for it
-	if m.Info {
-		title = titleOf(m.Title, false, true, nil, noColor)
-	} else {
-		if !searched && m.Search != "" && filter != "" {
-			onTitle = []span{{filter, plain}}
-		}
-		title = titleOf(m.Title, false, true, onTitle, noColor)
+	if !m.Info && !searched && m.Search != "" && filter != "" {
+		onTitle = []span{{filter, plain}}
 	}
+	title = titleOf(m.Title, false, true, onTitle, noColor)
 	if onTitle != nil {
 		cursorRow, cursorCol = 0, row(title).width()
 		if framed { // the corner, a piece of line and a space are before it
@@ -125,71 +101,104 @@ func menuBody(w *words.Words, m Menu, width, n int, framed, noColor bool) (title
 		}
 	}
 
-	if n > 0 {
-		var search []row
-		if searched {
-			label := w.Say("shell.menu.search") + "  "
-			shown := filter
-			// of a long search the end is what is seen
-			for Width(shown) > max(inner-Width(label)-1, 1) {
-				g, _ := canvas.Cluster(shown)
-				shown = shown[len(g):]
-			}
-			styles := theme(noColor)
-			said := canvas.Cells(shown, styles[plain])
-			if shown == "" {
-				said = canvas.Cells(m.Search, styles[dim])
-			}
-			field := append(row(canvas.Cells(label, styles[dim])), said...)
-			search = []row{indented(canvas.Truncate(field, inner), indent)}
-			cursorRow, cursorCol = 1, indent+Width(label)+Width(shown)
-			if framed {
-				cursorCol++ // the side of the frame
-			}
-			n--
-		}
-		// air is what the rows of a list have around them in n rows
-		air := func(rows []row, n int) (before, after int) {
-			switch {
-			case airy && len(rows) <= n-2:
-				return 1, 1
-			case searched && len(rows) < n:
-				return 1, 0
-			}
-			return 0, 0
-		}
-		if !m.Info { // what is only read takes what there is
-			n = min(n, menuMost)
-		}
-		// the rows that all the entries ask for are those it takes
-		if m.All != nil {
-			full := m
-			full.Entries, full.Selected = m.All, 0
-			all, _, _, _ := listRows(w, full, inner, n, noColor)
-			before, after := air(all, n)
-			n = before + len(all) + after
-		}
-		rows, chosen, above, below := listRows(w, m, inner, n, noColor)
-		listed := len(rows)
-		for i := range rows {
-			rows[i] = indented(rows[i], indent)
-		}
-		if chosen >= 0 && !noColor {
-			side := width
-			if framed {
-				side = max(width-2, 0)
-			}
-			rows[chosen] = striped(rows[chosen:chosen+1], selectedBehind, side)[0]
-		}
-		before, after := air(rows, n)
-		through = scrolled{at: len(search) + before, rows: listed, above: above, below: below}
-		rows = append(append(make([]row, before), rows...), make([]row, after)...)
-		for m.All != nil && len(rows) < n {
-			rows = append(rows, row{})
-		}
-		out = append(search, rows...)
+	if n <= 0 {
+		return title, nil, cursorRow, cursorCol, through
 	}
-	return title, out, cursorRow, cursorCol, through
+	var search []row
+	if searched {
+		var field row
+		field, cursorCol = searchRow(w, m, filter, width, framed, noColor)
+		search, cursorRow = []row{field}, 1
+		n--
+	}
+	rows, through := airedRows(w, m, width, n, searched, framed, noColor)
+	through.at += len(search)
+	return title, append(search, rows...), cursorRow, cursorCol, through
+}
+
+// menuMargins are the cells of the lines of a list of width cells and those
+// before them. airy has an empty row over and under its entries.
+func menuMargins(m Menu, width int, framed bool) (inner, indent int, airy bool) {
+	// the list has a space on each side of the frame; the models have more room:
+	// further from the side, and air around
+	if !framed {
+		return width, 0, false
+	}
+	inner = max(width-4, 2)
+	if m.Kind == MenuModel && !m.Info {
+		return max(inner-1, 2), 2, true
+	}
+	return inner, 1, false
+}
+
+// searchRow is the row of the search, with filter written in it, and the column
+// of the cursor.
+func searchRow(w *words.Words, m Menu, filter string, width int, framed, noColor bool) (out row, cursorCol int) {
+	inner, indent, _ := menuMargins(m, width, framed)
+	label := w.Say("shell.menu.search") + "  "
+	shown := filter
+	// of a long search the end is what is seen
+	for Width(shown) > max(inner-Width(label)-1, 1) {
+		g, _ := canvas.Cluster(shown)
+		shown = shown[len(g):]
+	}
+	styles := theme(noColor)
+	said := canvas.Cells(shown, styles[plain])
+	if shown == "" {
+		said = canvas.Cells(m.Search, styles[dim])
+	}
+	field := append(row(canvas.Cells(label, styles[dim])), said...)
+	cursorCol = indent + Width(label) + Width(shown)
+	if framed {
+		cursorCol++ // the side of the frame
+	}
+	return indented(canvas.Truncate(field, inner), indent), cursorCol
+}
+
+// airedRows are the entries of a list in at most n rows, with their air and the
+// chosen one marked; through tells where they start and what is not seen.
+func airedRows(w *words.Words, m Menu, width, n int, searched, framed, noColor bool) ([]row, scrolled) {
+	inner, indent, airy := menuMargins(m, width, framed)
+	// air is what the rows of a list have around them in n rows
+	air := func(rows []row, n int) (before, after int) {
+		switch {
+		case airy && len(rows) <= n-2:
+			return 1, 1
+		case searched && len(rows) < n:
+			return 1, 0
+		}
+		return 0, 0
+	}
+	if !m.Info { // what is only read takes what there is
+		n = min(n, menuMost)
+	}
+	// the rows that all the entries ask for are those it takes
+	if m.All != nil {
+		full := m
+		full.Entries, full.Selected = m.All, 0
+		all, _, _, _ := listRows(w, full, inner, n, noColor)
+		before, after := air(all, n)
+		n = before + len(all) + after
+	}
+	rows, chosen, above, below := listRows(w, m, inner, n, noColor)
+	listed := len(rows)
+	for i := range rows {
+		rows[i] = indented(rows[i], indent)
+	}
+	if chosen >= 0 && !noColor {
+		side := width
+		if framed {
+			side = max(width-2, 0)
+		}
+		rows[chosen] = striped(rows[chosen:chosen+1], selectedBehind, side)[0]
+	}
+	before, after := air(rows, n)
+	through := scrolled{at: before, rows: listed, above: above, below: below}
+	rows = append(append(make([]row, before), rows...), make([]row, after)...)
+	for m.All != nil && len(rows) < n {
+		rows = append(rows, row{})
+	}
+	return rows, through
 }
 
 // effortSaid is the level of the entry chosen, between the marks of the keys
@@ -226,98 +235,153 @@ func noteOf(w *words.Words, m Menu) string {
 // listRows are the n rows of the entries that are shown, which of them is
 // that of the chosen one, -1 for none, and how many are over and under them.
 func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int, int, int) {
+	if m.Info {
+		return readRows(m, width, n, noColor)
+	}
+	return aroundChosen(entryLines(w, m, width), m, width, n, noColor)
+}
+
+// readRows are those of a list only to be read, from the row Selected: nothing
+// of it is cut.
+func readRows(m Menu, width, n int, noColor bool) ([]row, int, int, int) {
 	var all []line
-	var group []int               // of each line, the one that names its group; -1 for none
-	at, header, below := 0, -1, 0 // below: the rows of the chosen one after its own
-
-	// in columns: the name, the mark of the one in use and, at the right, the
-	// level. With no room for them, those of the others give way
-	note, levels, names := noteOf(w, m), effortWidth(m.Entries), 0
 	for _, e := range m.Entries {
-		names = max(names, Width(oneLine(e.Text)))
-	}
-	column := max(names+3, min(width/menuColumnPart, menuColumnMost))
-	// gap are the cells between the name of the one in use and its mark
-	gap := func(name string) int {
-		if levels > 0 && 2+column+Width(note) <= width-levels-2 {
-			return column - Width(name)
-		}
-		return 2
-	}
-	taken := func(e MenuEntry) int { // the cells of the name and the mark
-		name := oneLine(e.Text)
-		if !e.Current {
-			return 2 + Width(name)
-		}
-		return 2 + Width(name) + gap(name) + Width(note)
-	}
-	others := !slices.ContainsFunc(m.Entries, func(e MenuEntry) bool { return taken(e)+2+levels > width })
-
-	for i, e := range m.Entries {
-		if m.Info {
-			all = append(all, text(oneLine(e.Text), plain))
-			continue
-		}
-		if e.Group != "" && (i == 0 || e.Group != m.Entries[i-1].Group) {
-			if len(all) > 0 { // air between the groups
-				all, group = append(all, line{}), append(group, -1)
-			}
-			header = len(all)
-			all, group = append(all, text(oneLine(e.Group), bold)), append(group, header)
-		}
-		lead, st := span{"  ", plain}, plain
-		if i == m.Selected {
-			lead, st, at = span{"› ", live}, bold, len(all)
-		}
-		name := oneLine(e.Text)
-		spans := []span{lead, {name, st}}
-		if e.Current {
-			spans = append(spans, span{strings.Repeat(" ", gap(name)) + note, code})
-		}
-		var under []line
-		if len(e.Levels) > 0 {
-			said, look := levelOf(e), dim
-			if i == m.Selected {
-				said, look = effortSaid(said), plain
-			} else if !others {
-				said = ""
-			}
-			switch space := width - levels - taken(e); {
-			case said == "":
-			case space >= 2:
-				spans = append(spans, span{strings.Repeat(" ", space) + said, look})
-			case i == m.Selected: // that of the chosen one is never left out
-				under = []line{{spans: []span{{"    " + said, look}}, cut: true}}
-				below = len(under)
-			}
-		}
-		for _, l := range append([]line{{spans: spans, cut: true}}, under...) {
-			all, group = append(all, l), append(group, header)
-		}
+		all = append(all, text(oneLine(e.Text), plain))
 	}
 	if len(all) == 0 {
 		all = []line{text(m.Empty, dim)}
-		group = []int{-1}
 	}
-
 	var rows []row
-	if m.Info { // nothing of what is to be read is cut
-		for _, l := range all {
-			rows = append(rows, wrap(l, width, noColor)...)
+	for _, l := range all {
+		rows = append(rows, wrap(l, width, noColor)...)
+	}
+	from := max(min(m.Selected, len(rows)-n), 0)
+	to := min(from+n, len(rows))
+	return rows[from:to], -1, from, len(rows) - to
+}
+
+// entryColumns are where the parts of an entry go: the name, the mark of the one
+// in use and, at the right, the level.
+type entryColumns struct {
+	width, column, levels int
+	note                  string
+	others                bool // there is room for the levels of those not chosen
+}
+
+// entryColumnsOf are those of the entries of m on width cells. With no room for
+// them, the levels of those not chosen give way.
+func entryColumnsOf(w *words.Words, m Menu, width int) entryColumns {
+	names := 0
+	for _, e := range m.Entries {
+		names = max(names, Width(oneLine(e.Text)))
+	}
+	c := entryColumns{width: width, column: max(names+3, min(width/menuColumnPart, menuColumnMost)),
+		levels: effortWidth(m.Entries), note: noteOf(w, m)}
+	c.others = !slices.ContainsFunc(m.Entries, func(e MenuEntry) bool { return c.taken(e)+2+c.levels > width })
+	return c
+}
+
+// gap are the cells between the name of the one in use and its mark.
+func (c entryColumns) gap(name string) int {
+	if c.levels > 0 && 2+c.column+Width(c.note) <= c.width-c.levels-2 {
+		return c.column - Width(name)
+	}
+	return 2
+}
+
+// taken are the cells of the name and the mark of e.
+func (c entryColumns) taken(e MenuEntry) int {
+	name := oneLine(e.Text)
+	if !e.Current {
+		return 2 + Width(name)
+	}
+	return 2 + Width(name) + c.gap(name) + Width(c.note)
+}
+
+// entry are the lines of e: its own and, under it, that of the level of the
+// chosen one if it does not fit.
+func (c entryColumns) entry(e MenuEntry, chosen bool) []line {
+	lead, st := span{"  ", plain}, plain
+	if chosen {
+		lead, st = span{"› ", live}, bold
+	}
+	name := oneLine(e.Text)
+	spans := []span{lead, {name, st}}
+	if e.Current {
+		spans = append(spans, span{strings.Repeat(" ", c.gap(name)) + c.note, code})
+	}
+	var under []line
+	if len(e.Levels) > 0 {
+		said, look := levelOf(e), dim
+		if chosen {
+			said, look = effortSaid(said), plain
+		} else if !c.others {
+			said = ""
 		}
-		from := max(min(m.Selected, len(rows)-n), 0)
-		to := min(from+n, len(rows))
-		return rows[from:to], -1, from, len(rows) - to
+		switch space := c.width - c.levels - c.taken(e); {
+		case said == "":
+		case space >= 2:
+			spans = append(spans, span{strings.Repeat(" ", space) + said, look})
+		case chosen: // that of the chosen one is never left out
+			under = []line{{spans: []span{{"    " + said, look}}, cut: true}}
+		}
 	}
-	from := max(min(at-n/2, len(all)-n), 0)
-	if n > below {
-		from = max(from, at+below+1-n)
+	return append([]line{{spans: spans, cut: true}}, under...)
+}
+
+// listLines are the lines of all the entries of a list.
+type listLines struct {
+	lines     []line
+	group     []int // of each line, the one that names its group; -1 for none
+	at, below int   // the line of the chosen one and those of it after its own
+}
+
+// add appends lines of the group named at header.
+func (l *listLines) add(header int, lines ...line) {
+	for _, one := range lines {
+		l.lines, l.group = append(l.lines, one), append(l.group, header)
 	}
-	shown := all[from:min(from+n, len(all))]
+}
+
+// entryLines are those of the entries of m on width cells, each group after its
+// name.
+func entryLines(w *words.Words, m Menu, width int) listLines {
+	var out listLines
+	columns, header := entryColumnsOf(w, m, width), -1
+	for i, e := range m.Entries {
+		if e.Group != "" && (i == 0 || e.Group != m.Entries[i-1].Group) {
+			if len(out.lines) > 0 { // air between the groups
+				out.add(-1, line{})
+			}
+			header = len(out.lines)
+			out.add(header, text(oneLine(e.Group), bold))
+		}
+		lines := columns.entry(e, i == m.Selected)
+		if i == m.Selected {
+			out.at, out.below = len(out.lines), len(lines)-1
+		}
+		out.add(header, lines...)
+	}
+	if len(out.lines) == 0 {
+		out.add(-1, text(m.Empty, dim))
+	}
+	return out
+}
+
+// aroundChosen are the n rows of all around the chosen one, as listRows tells
+// them.
+func aroundChosen(all listLines, m Menu, width, n int, noColor bool) ([]row, int, int, int) {
+	at := all.at
+	from := max(min(at-n/2, len(all.lines)-n), 0)
+	if n > all.below {
+		from = max(from, at+all.below+1-n)
+	}
+	shown := all.lines[from:min(from+n, len(all.lines))]
+	var rows []row
 	for i, l := range shown {
 		// the group of the first one shown stays in view
-		if i == 0 && n > 1 && from != at && group[from] >= 0 {
-			l = all[group[from]]
+		if i == 0 && n > 1 && from != at && all.group[from] >= 0 {
+			l = all.lines[all.group[from]]
 		}
 		rows = append(rows, wrap(l, width, noColor)[0])
 	}
@@ -325,7 +389,7 @@ func listRows(w *words.Words, m Menu, width, n int, noColor bool) ([]row, int, i
 	if len(m.Entries) > 0 && at-from < len(rows) {
 		chosen = at - from
 	}
-	return rows, chosen, from, len(all) - from - len(shown)
+	return rows, chosen, from, len(all.lines) - from - len(shown)
 }
 
 // menuWidth are the cells a framed list takes for none of its lines to be cut.

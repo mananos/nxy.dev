@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -12,7 +13,9 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// remembering is the view of /memory while it is open.
+// remembering is the view of /memory while it is open. It takes its own keys and
+// says what is left to do with them; reading and deleting are for who gives it
+// the keys.
 type remembering struct {
 	view     *render.Memory // what is drawn, filled from the rest
 	all      Memories
@@ -31,30 +34,43 @@ type recalled struct {
 	refused error
 }
 
+// memoryAct is what a key of the view of the memory asks for.
+type memoryAct int
+
+const (
+	memoryStays  memoryAct = iota // nothing outside of it
+	memoryForget                  // to delete the one that was asked about
+	memoryClose                   // to go back to the conversation
+)
+
+// newRemembering is the view before the memory is read, searching sought if it is
+// not empty.
+func newRemembering(said *words.Words, noColor bool, project, sought string) *remembering {
+	r := &remembering{view: &render.Memory{Words: said, NoColor: noColor, Project: project, Loading: true}}
+	r.search.Replace(sought)
+	r.view.Searching = sought != ""
+	r.refresh()
+	return r
+}
+
 // remember opens the view of the memory, searching arg if there is one.
 func (s *shell) remember(arg string) {
 	if s.Memory == nil {
 		s.say(s.Words.Say("shell.memory.none"))
 		return
 	}
-	r := &remembering{view: &render.Memory{Words: s.Words, NoColor: s.NoColor, Project: s.Project, Loading: true}}
-	r.search.Replace(arg)
-	r.view.Searching = arg != ""
+	r := newRemembering(s.Words, s.NoColor, s.Project, arg)
 	s.remembering, s.pane, s.list.on = r, r.view, false
-	r.refresh()
-	store, ctx := s.Memory, s.ctx
-	s.aside(func() {
+	store := s.Memory
+	s.aside(func(ctx context.Context, back comeBack) {
 		all, err := store.List(ctx)
-		s.recall(recalled{of: r, all: all, err: err})
+		back(recall(recalled{of: r, all: all, err: err}))
 	})
 }
 
 // recall gives the loop what came of the memory.
-func (s *shell) recall(out recalled) {
-	select {
-	case s.memories <- out:
-	case <-s.gone:
-	}
+func recall(out recalled) func(*shell) outcome {
+	return drawn(func(s *shell) { s.took(out) })
 }
 
 // open reports whether the view of the memory is the one seen.
@@ -81,25 +97,30 @@ func (s *shell) took(out recalled) {
 			s.say(s.Words.Say("shell.memory.deleted", "name", out.alias))
 		}
 	}
-	r := out.of
-	if r != s.remembering || !s.recalling() {
+	if out.of != s.remembering || !s.recalling() {
 		return
 	}
+	out.of.take(out.all, out.err, out.id != "", s.Words)
+}
+
+// take takes what was read of the memory, and why it could not be. deleted: it
+// was read after a deletion, which is over.
+func (r *remembering) take(all Memories, err error, deleted bool, said *words.Words) {
 	first := r.view.Loading
 	r.view.Loading, r.deleting = false, false
-	if out.id != "" {
+	if deleted {
 		r.asked = ""
 	}
 	r.view.Failed = ""
-	if out.err != nil {
+	if err != nil {
 		var fault *words.Fault
-		if errors.As(out.err, &fault) {
-			r.view.Failed = s.Words.Error(out.err)
+		if errors.As(err, &fault) {
+			r.view.Failed = said.Error(err)
 		} else {
-			r.view.Failed = s.Words.Say("shell.memory.failed", "cause", out.err)
+			r.view.Failed = said.Say("shell.memory.failed", "cause", err)
 		}
 	}
-	r.all = out.all
+	r.all = all
 	r.refresh()
 	if first {
 		r.settle()
@@ -190,57 +211,90 @@ func (r *remembering) confirm() {
 	}
 }
 
-// forget deletes the one that was asked about and reads the memory again.
-func (s *shell) forget(r *remembering) {
-	id, alias := r.chosen()
-	if id == "" || id != r.asked { // what was asked about is no longer there
-		return
+// forgetting is the id and the name of what is to be deleted, which is under way
+// from here on. It reports false if what was asked about is no longer there.
+func (r *remembering) forgetting() (id, alias string, ok bool) {
+	id, alias = r.chosen()
+	if id == "" || id != r.asked {
+		return "", "", false
 	}
 	r.deleting = true
+	return id, alias, true
+}
+
+// forget deletes the one that was asked about and reads the memory again.
+func (s *shell) forget(r *remembering) {
+	id, alias, ok := r.forgetting()
+	if !ok {
+		return
+	}
 	s.underWay(s.Words.Say("shell.memory.deleting"))
-	store, ctx := s.Memory, s.ctx
-	s.aside(func() {
+	store := s.Memory
+	s.aside(func(ctx context.Context, back comeBack) {
 		_, refused := store.Delete(ctx, id)
 		all, err := store.List(ctx)
-		s.recall(recalled{of: r, all: all, err: err, id: id, alias: alias, refused: refused})
+		back(recall(recalled{of: r, all: all, err: err, id: id, alias: alias, refused: refused}))
 	})
 }
 
 // memoryKey gives a key to the view of the memory, which takes them before the
 // conversation and the box. It reports false if it is not open.
 func (s *shell) memoryKey(k input.Key) bool {
-	if !s.recalling() || s.ask != nil {
+	if !s.recalling() || s.asks.current != nil {
 		return false
 	}
 	if s.menuView() != nil { // a list that came on its own takes the keys
 		s.closeMemory()
 		return false
 	}
-	r := s.remembering
-	v := r.view
-	move := func(n int) {
-		v.Selected = max(min(v.Selected+n, len(v.Sections[v.Section])-1), 0)
-	}
 	switch k.Kind {
 	case input.MouseDrag, input.MouseRelease:
 		return false
 	}
-	s.leaving = nil
-	if v.Confirm { // options, no first: nothing written answers them
-		switch k.Kind {
-		case input.Up:
-			v.Yes = false
-		case input.Down:
-			v.Yes = true
-		case input.Enter:
-			v.Confirm = false
-			if v.Yes {
-				s.forget(r)
-			}
-		case input.Esc, input.CtrlC:
-			v.Confirm = false
+	callOff(&s.leaving)
+	r := s.remembering
+	switch r.key(k, s.Words.Say("shell.memory.delete_key")) {
+	case memoryForget:
+		s.forget(r)
+	case memoryClose:
+		s.closeMemory()
+	}
+	return true
+}
+
+// key takes a key of the view. letter is the one that asks to delete.
+func (r *remembering) key(k input.Key, letter string) memoryAct {
+	if r.view.Confirm {
+		return r.confirmKey(k)
+	}
+	return r.browseKey(k, letter)
+}
+
+// confirmKey takes a key while it asks before deleting: options, no first, so
+// that nothing written answers them.
+func (r *remembering) confirmKey(k input.Key) memoryAct {
+	v := r.view
+	switch k.Kind {
+	case input.Up:
+		v.Yes = false
+	case input.Down:
+		v.Yes = true
+	case input.Enter:
+		v.Confirm = false
+		if v.Yes {
+			return memoryForget
 		}
-		return true
+	case input.Esc, input.CtrlC:
+		v.Confirm = false
+	}
+	return memoryStays
+}
+
+// browseKey takes a key while the memory is gone through and searched.
+func (r *remembering) browseKey(k input.Key, letter string) memoryAct {
+	v := r.view
+	move := func(n int) {
+		v.Selected = max(min(v.Selected+n, len(v.Sections[v.Section])-1), 0)
 	}
 	before := r.search.Text()
 	switch k.Kind {
@@ -255,13 +309,12 @@ func (s *shell) memoryKey(k input.Key) bool {
 		}
 		v.Section, v.Selected = (v.Section+step)%render.MemorySections, 0
 	case input.Esc, input.CtrlC:
-		if v.Searching || before != "" {
-			r.search.Replace("")
-			v.Searching = false
-			r.sought(before)
-			break
+		if !v.Searching && before == "" {
+			return memoryClose
 		}
-		s.closeMemory()
+		r.search.Replace("")
+		v.Searching = false
+		r.sought(before)
 	case input.Delete:
 		r.confirm()
 	case input.Enter:
@@ -273,11 +326,11 @@ func (s *shell) memoryKey(k input.Key) bool {
 			switch {
 			case slash:
 				v.Searching, typed = true, rest
-			case k.Kind == input.Rune && strings.EqualFold(typed, s.Words.Say("shell.memory.delete_key")):
+			case k.Kind == input.Rune && strings.EqualFold(typed, letter):
 				r.confirm()
-				return true
+				return memoryStays
 			default:
-				return true
+				return memoryStays
 			}
 		}
 		if utf8.RuneCountInString(typed) > 0 {
@@ -290,5 +343,5 @@ func (s *shell) memoryKey(k input.Key) bool {
 			r.sought(before)
 		}
 	}
-	return true
+	return memoryStays
 }

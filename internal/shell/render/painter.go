@@ -98,6 +98,31 @@ func (p *Painter) Note(c chat.Chat) {
 // Paint returns what has to be written for a screen of v.Width by v.Height to
 // show v: only the rows that changed, and "" if none did.
 func (p *Painter) Paint(v View) string {
+	// the steps go in this order: each one keeps what the next ones go by
+	v = p.takeView(v)
+	s := p.measure(v)
+	b := p.composed(s)
+	beside := p.besides(s, b)
+	out := make([][]canvas.Cell, s.v.margin, s.v.margin+len(beside))
+	for _, r := range beside {
+		out = append(out, indented(r, s.screen.left))
+	}
+	p.lit(out, s, b)
+	p.frame.Level = p.level()
+	cursor := s.v.margin + b.at + b.foot.cursorRow
+	if b.foot.cursorRow == noCursor {
+		cursor = -1
+	}
+	cursorX, shown := s.screen.left+b.foot.cursorCol, b.foot.shown
+	if p.windowed {
+		out, cursor, cursorX, shown = p.withWindow(out, s)
+	}
+	return p.send(out, s, cursor, cursorX, shown)
+}
+
+// takeView takes note of the conversation and the question of v, and returns it
+// with what the painter knows of them.
+func (p *Painter) takeView(v View) View {
 	p.Note(v.Chat)
 	v.open, v.known = p.talk.open, true
 	if v.Sent != "" {
@@ -125,10 +150,25 @@ func (p *Painter) Paint(v View) string {
 		v.Find = &found
 	}
 	v.top = p.scroll.top
+	return v
+}
+
+// screenPlan is how a view takes the screen of a terminal.
+type screenPlan struct {
+	v View // as it goes in the main place, under the margin
+	// over is it as a window over the conversation is given it
+	over         View
+	screen       sides
+	sections     []section // of the panel, none if there is no panel
+	start        bool      // the conversation has not started
+	full, height int       // cells of the terminal, and rows between the margins
+}
+
+// measure shares the screen between the main place and the panel.
+func (p *Painter) measure(v View) screenPlan {
 	// the panel takes its column only if it has something to say
 	_, edgeRows := margins(v.Width, v.Height)
-	full, screen := v.Width, columns(v.Width, v.Height)
-	start := untouched(v.Chat)
+	s := screenPlan{full: v.Width, screen: columns(v.Width, v.Height), start: untouched(v.Chat)}
 	v.home = homed(v)
 	// a question takes the keys, and is seen below
 	if asked(v) != nil {
@@ -136,39 +176,53 @@ func (p *Painter) Paint(v View) string {
 	}
 	// a list or another view over a conversation is a window: what is behind is
 	// painted as if it were not there, and what the shell has to say is said in it
-	over := v
+	s.over = v
 	p.windowed = (v.Menu != nil || v.Pane != nil) && !v.home
 	if p.windowed {
 		v.Menu, v.Pane, v.Hint = nil, nil, ""
 		p.talk.mark = nil
 	}
-	var sections []section
-	if screen.panel > 0 && !v.home {
-		sections = panelSections(v, screen.panel-panelAround, p.NoColor)
+	if s.screen.panel > 0 && !v.home {
+		s.sections = panelSections(v, s.screen.panel-panelAround, p.NoColor)
 	}
-	if v.paneled = len(sections) > 0; !v.paneled {
-		screen = alone(full, v.Height, 0)
+	if v.paneled = len(s.sections) > 0; !v.paneled {
+		s.screen = alone(s.full, v.Height, 0)
 	}
-	v.Width, v.margin = screen.main, edgeRows
-	height := v.Height - 2*edgeRows
+	v.Width, v.margin = s.screen.main, edgeRows
+	s.height = v.Height - 2*edgeRows
 	boxed := v.Width
 	if v.home {
 		boxed, _ = homeColumn(v.Width)
 	}
-	p.cols, p.box = full, textWidth(boxed, v.Height >= compactBelow)
-	foot, cursorRow, cursorCol, plate, scroll, shown := bottom(v, p.NoColor)
-	p.scroll = scroll
-	main := Pane(&p.talk)
-	if start {
-		main = home{v, &p.talk, p.NoColor}
+	p.cols, p.box = s.full, textWidth(boxed, v.Height >= compactBelow)
+	s.v = v
+	return s
+}
+
+// mainRows are the rows of the main place, with what goes below it.
+type mainRows struct {
+	foot bottomRows
+	main Pane
+	rows [][]canvas.Cell
+	// at is the row where what is below starts, and room the rows over it
+	at, room int
+}
+
+// composed puts together the header, the conversation and what goes below it.
+func (p *Painter) composed(s screenPlan) mainRows {
+	v := s.v
+	b := mainRows{foot: bottom(v, p.NoColor), main: Pane(&p.talk)}
+	p.scroll = b.foot.scroll
+	if s.start {
+		b.main = home{v, &p.talk, p.NoColor}
 	}
 	var head []row
 	if headed(v) {
 		head = headerRows(v, p.NoColor)
 	}
 	p.talk.shown = p.talk.shown[:0] // only the conversation is marked
-	rows, at, room := compose(head, main, foot, v.Width, height)
-	p.width, p.room, p.top, p.left = v.Width, room, edgeRows+at-room, screen.left
+	rows, at, room := compose(head, b.main, b.foot.rows, v.Width, s.height)
+	p.width, p.room, p.top, p.left = v.Width, room, v.margin+at-room, s.screen.left
 	p.talk.invert(rows[at-room:at], p.width)
 	p.talk.highlight(rows[at-room:at], p.width)
 	// the empty row over the box, if there is room for it, tells what is new
@@ -176,64 +230,74 @@ func (p *Painter) Paint(v View) string {
 		said := line{spans: []span{{p.Words.Say("shell.scroll.new", "n", n), attention}}, cut: true}
 		rows[at] = wrap(margined([]line{said})[0], v.Width, p.NoColor)[0]
 	}
-	beside := make([]row, len(rows))
-	for i, r := range rows {
+	b.rows, b.at, b.room = rows, at, room
+	return b
+}
+
+// besides puts the panel and the position bar beside the main place.
+func (p *Painter) besides(s screenPlan, b mainRows) []row {
+	v := s.v
+	beside := make([]row, len(b.rows))
+	for i, r := range b.rows {
 		beside[i] = r
 	}
 	if v.paneled {
+		plate := b.foot.plate
 		if plate >= 0 {
-			plate += at
+			plate += b.at
 		}
-		beside = leashed(beside, sections, screen, plate, at, height, v.Chat.Turn.Running, waiting(v),
-			start, p.NoColor) // at the start the dog is in the main place
+		beside = leashed(beside, s.sections, s.screen, plate, b.at, s.height, v.Chat.Turn.Running, waiting(v),
+			s.start, p.NoColor) // at the start the dog is in the main place
 	}
 	// the position bar goes in the margin of the column, if there is one
-	if x := v.Width + 1; main == Pane(&p.talk) && screen.left+x < full {
+	if x := v.Width + 1; b.main == Pane(&p.talk) && s.screen.left+x < s.full {
 		above, below := p.talk.around(v.Width)
-		positioned(beside[at-room:at], x, above, below, p.NoColor)
+		positioned(beside[b.at-b.room:b.at], x, above, below, p.NoColor)
 	}
-	out := make([][]canvas.Cell, edgeRows, edgeRows+len(beside))
-	for _, r := range beside {
-		out = append(out, indented(r, screen.left))
+	return beside
+}
+
+// lit runs the light over the screen while there is work.
+func (p *Painter) lit(out [][]canvas.Cell, s screenPlan, b mainRows) {
+	v := s.v
+	if !v.Animate || p.NoColor || !(v.Chat.Turn.Running || v.Chat.Compacting) || waiting(v) {
+		return
 	}
-	if v.Animate && !p.NoColor && (v.Chat.Turn.Running || v.Chat.Compacting) && !waiting(v) {
-		leash, line := -1, -1
-		if v.paneled {
-			leash = screen.left + screen.main + panelGap
-		}
-		if plate >= 0 {
-			line = edgeRows + plate
-			if !v.paneled { // beside the panel it was already placed
-				line += at
-			}
-		}
-		light(out, lightPath(out, leash, line, screen.left), v.Now)
+	leash, line := -1, -1
+	if v.paneled {
+		leash = s.screen.left + s.screen.main + panelGap
 	}
-	p.frame.Level = p.level()
-	cursor := edgeRows + at + cursorRow
-	if cursorRow == noCursor {
-		cursor = -1
+	if b.foot.plate >= 0 { // the rows of the panel are those of the main place
+		line = v.margin + b.foot.plate + b.at
 	}
-	cursorX := screen.left + cursorCol
-	if p.windowed {
-		faded(out, p.NoColor)
-		window, x, y, wide, at, col, rows := windowed(over, full, v.Height, p.NoColor)
-		shown = rows
-		for len(out) < y+len(window) {
-			out = append(out, nil)
-		}
-		for i, r := range window {
-			out[y+i] = overlaid(out[y+i], r, x, wide)
-		}
-		cursor, cursorX = -1, x+col
-		if at != noCursor {
-			cursor = y + at
-		}
+	light(out, lightPath(out, leash, line, s.screen.left), v.Now)
+}
+
+// withWindow opens the window over the screen, which is left behind it. It
+// returns where the cursor is and the rows seen of what is in the window.
+func (p *Painter) withWindow(out [][]canvas.Cell, s screenPlan) (_ [][]canvas.Cell, cursor, cursorX, shown int) {
+	faded(out, p.NoColor)
+	window, x, y, wide, at, col, shown := windowed(s.over, s.full, s.over.Height, p.NoColor)
+	for len(out) < y+len(window) {
+		out = append(out, nil)
 	}
+	for i, r := range window {
+		out[y+i] = overlaid(out[y+i], r, x, wide)
+	}
+	cursor = -1
+	if at != noCursor {
+		cursor = y + at
+	}
+	return out, cursor, x + col, shown
+}
+
+// send keeps the rows seen of what is gone through and returns what has to be
+// written for the screen.
+func (p *Painter) send(out [][]canvas.Cell, s screenPlan, cursor, cursorX, shown int) string {
 	if shown > 0 { // what is gone through is the view in a frame
 		p.room = shown
 	}
-	return p.frame.Paint(out, full, v.Height, cursor, cursorX)
+	return p.frame.Paint(out, s.full, s.over.Height, cursor, cursorX)
 }
 
 // Close returns the conversation as it is left in a terminal that scrolls, from

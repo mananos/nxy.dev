@@ -790,3 +790,110 @@ func testSupply(t *testing.T, lang string) {
 		p.counts(0, 0)
 	})
 }
+
+// unlendable is a terminal that cannot be lent: run is not called.
+type unlendable struct{ *screen }
+
+func (unlendable) Lend(func()) error { return errors.New("no-se-presta") }
+
+// stuck is a terminal whose full screen fails once, on or off, after skip times.
+type stuck struct {
+	*screen
+	on     bool
+	skip   *int
+	broken error
+}
+
+func (s stuck) Full(on bool) error {
+	if on == s.on {
+		if *s.skip == 0 {
+			*s.skip = -1
+			return s.broken
+		}
+		*s.skip--
+	}
+	return s.screen.Full(on)
+}
+
+func TestLoginTerminal(t *testing.T) {
+	for name, c := range map[string]struct {
+		wrap func(*screen) Screen
+		why  string
+	}{
+		"it cannot be lent": {func(s *screen) Screen { return unlendable{s} }, "no-se-presta"},
+		"the full screen cannot be left": {func(s *screen) Screen {
+			return stuck{s, false, new(int), errors.New("no-se-apaga")}
+		}, "no-se-apaga"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := startSigning(t, "es", succeeds, func(cfg *Config) { cfg.Screen = c.wrap(cfg.Screen.(*screen)) })
+			s.type_("/login solo\r")
+			s.expect("No se pudo entrar a Solo Clave")
+			s.expect(c.why)
+			s.expect("/login solo")
+			s.enteredNothing()
+			s.stays()
+			s.type_("sigue\r")
+			s.gets("sigue")
+		})
+	}
+
+	t.Run("a full screen that does not come back ends the shell", func(t *testing.T) {
+		gone := errors.New("se perdió la terminal")
+		s := startSigning(t, "es", succeeds, func(cfg *Config) {
+			skip := 1 // the one of opening
+			cfg.Screen = stuck{cfg.Screen.(*screen), true, &skip, gone}
+		})
+		s.type_("/login solo\r")
+		s.entered("solo key")
+		select {
+		case err := <-s.done:
+			if !errors.Is(err, gone) {
+				t.Fatalf("err = %v", err)
+			}
+		case <-time.After(wait):
+			t.Fatalf("still there:\n%s", s.screen.text())
+		}
+	})
+}
+
+func TestSupplyNotThere(t *testing.T) {
+	es := words.New("es")
+	const up, down = "\x1b[A", "\x1b[B"
+
+	t.Run("something started since the list was opened", func(t *testing.T) {
+		p := startSupplying(t, "es", nil)
+		p.type_("/login\r")
+		p.expect("Solo Clave")
+		p.happen(chat.Event{Type: chat.TurnStarted})
+		p.type_(down + down + down + "\r")
+		p.expect(es.Say("shell.login.busy"))
+		p.counts(0, 0)
+		p.enteredNothing()
+		if frame := p.frame(); strings.Contains(frame, "¿Instalar") {
+			t.Fatalf("asked anyway:\n%s", frame)
+		}
+	})
+
+	t.Run("there is nothing to install it with", func(t *testing.T) {
+		p := startSupplying(t, "es", func(c *Config) { c.Supply = nil })
+		p.type_("/login claude-bridge\r")
+		p.expect(es.Say("shell.login.none"))
+		p.counts(0, 0)
+		p.enteredNothing()
+	})
+
+	t.Run("installed and the engine does not list it", func(t *testing.T) {
+		p := startSupplying(t, "es", func(c *Config) {
+			c.Supply = func(string) (Supply, bool) {
+				return Supply{Install: func(context.Context) error { return nil }}, true
+			}
+		})
+		p.type_("/login claude-bridge\r")
+		p.expect("¿Instalar lo que falta para Claude?")
+		p.type_(up + "\r")
+		p.expect(es.Say("shell.supply.unlisted"))
+		p.enteredNothing()
+		p.stays()
+	})
+}

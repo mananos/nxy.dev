@@ -102,8 +102,8 @@ func TestEvenText(t *testing.T) {
 
 	for name, then := range map[string]func(*shell){
 		"the end of the turn": func(s *shell) { s.chat.Apply(chat.Event{Type: chat.TurnEnded, Result: chat.Done}) },
-		"a stop":              func(s *shell) { s.stopping = true },
-		"a question":          func(s *shell) { s.ask = &asking{} },
+		"a stop":              func(s *shell) { s.msgs.stopping = true },
+		"a question":          func(s *shell) { s.asks.current = &asking{} },
 		"what follows it": func(s *shell) {
 			s.chat.Apply(chat.Event{Type: chat.ToolStarted, ID: "h", Tool: "read"})
 		},

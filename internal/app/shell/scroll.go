@@ -11,7 +11,7 @@ const wheelRows = 3
 // paneView is the view in place of the conversation, which waits while there is
 // a question.
 func (s *shell) paneView() render.Pane {
-	if s.ask != nil {
+	if s.asks.current != nil {
 		return nil
 	}
 	return s.pane
@@ -46,10 +46,10 @@ func (s *shell) scrollKey(k input.Key) bool {
 		s.painter.ToggleThought()
 	case input.End:
 		typed := s.box.Text()
-		if s.find != nil {
-			typed = s.find.Text()
+		if s.find.on() {
+			typed = s.find.text()
 		}
-		if a := s.ask; a != nil { // the box of messages is not seen then
+		if a := s.asks.current; a != nil { // the box of messages is not seen then
 			typed = ""
 			if a.takesText() {
 				typed = a.box.Text()
@@ -68,7 +68,7 @@ func (s *shell) scrollKey(k input.Key) bool {
 // move goes through the text of a question that does not fit, rows rows and
 // pages pages of it, or else moves the main place n rows.
 func (s *shell) move(rows, pages, n int) {
-	if s.ask == nil || !s.painter.ScrollAsk(rows, pages) {
+	if s.asks.current == nil || !s.painter.ScrollAsk(rows, pages) {
 		s.scroll(n)
 	}
 }

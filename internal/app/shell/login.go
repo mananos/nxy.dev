@@ -81,16 +81,14 @@ func (s *shell) loginOptions() func() ([]option, error) {
 // With pick, the list of sessions follows the login. The list starts on the
 // provider of asked, the model asked for, or without one on that of the chat.
 func (s *shell) offerLogin(pick bool, asked string) {
-	s.noProvider, s.pick = true, pick
+	s.signing.offer(pick)
 	s.underWay(s.Words.Say("shell.login.offer"))
 	s.login("")
-	if s.menu != nil {
-		// read when it is used: the model of the chat may arrive later
-		s.menu.start = func() string {
-			provider, _, _ := strings.Cut(cmp.Or(asked, s.chat.Model), "/")
-			return provider
-		}
-	}
+	// read when it is used: the model of the chat may arrive later
+	s.menu.startOn(func() string {
+		provider, _, _ := strings.Cut(cmp.Or(asked, s.chat.Model), "/")
+		return provider
+	})
 }
 
 // ways asks how to sign in to p, if there is more than one way.
@@ -99,22 +97,22 @@ func (s *shell) ways(p chat.Provider) {
 		s.enter(p, p.Ways[0])
 		return
 	}
-	menu := &picker{kind: render.MenuLogin, title: s.Words.Say("shell.menu.way", "provider", cmp.Or(p.Name, p.ID))}
+	list := &picker{kind: render.MenuLogin, title: s.Words.Say("shell.menu.way", "provider", cmp.Or(p.Name, p.ID))}
 	for _, way := range p.Ways {
-		menu.options = append(menu.options, option{
+		list.options = append(list.options, option{
 			entry: render.MenuEntry{Text: s.Words.Say(wayKeys[way])},
 			value: string(way),
 			then:  func(s *shell) { s.enter(p, way) },
 		})
 	}
-	s.menu = menu
+	s.menu.show(list)
 }
 
 // busy reports whether something is going on, which lending the terminal would
 // leave unattended.
 func (s *shell) busy() bool {
-	return s.chat.Turn.Running || s.chat.Compacting || s.sending != nil || len(s.waiting) > 0 ||
-		s.stopping || s.summing != nil || s.changing > 0 || s.ask != nil
+	return s.chat.Turn.Running || s.chat.Compacting || s.msgs.pending() ||
+		s.summing.running || s.changing > 0 || s.asks.current != nil
 }
 
 // enter lends the terminal to the program of p, and then sees how it went.
@@ -125,7 +123,7 @@ func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 	}
 	name := cmp.Or(p.Name, p.ID)
 	s.unhint()
-	s.menu = nil
+	s.menu.close()
 	// the program has the normal screen of the terminal
 	notice := s.before + s.Words.Say("shell.login.lending", "provider", name) + "\r\n"
 	var (
@@ -144,7 +142,8 @@ func (s *shell) enter(p chat.Provider, way chat.LoginWay) {
 		})
 	}
 	// what was half read before lending does not go on after it
-	s.keys, s.leaving = input.Decoder{}, nil
+	s.keys = input.Decoder{}
+	callOff(&s.leaving)
 	s.alerts.title = "" // lending gave the title of before back: it is written again
 	if ran {
 		// the program may have left the cursor in the middle of a line
@@ -213,17 +212,13 @@ func (s *shell) check(id, name string, ended Entered) {
 // sessions was to open at the start it goes first, and the models follow if it
 // is closed without choosing.
 func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
-	pick := s.pick
-	s.noProvider, s.pick = false, false
-	if s.rejected != "" && !strings.Contains(s.box.Text(), s.rejected) {
-		s.box.Restore([]string{s.rejected})
+	pick := s.signing.done()
+	if text := s.msgs.unreject(); text != "" && !strings.Contains(s.box.Text(), text) {
+		s.box.Restore([]string{text})
 	}
-	s.rejected = ""
-	if pick && s.ask == nil {
+	if pick && s.asks.current == nil {
 		s.sessions("")
-		if s.menu != nil {
-			s.menu.closed = func(s *shell) { s.needModel(id, models, unlisted) }
-		}
+		s.menu.onClose(func(s *shell) { s.needModel(id, models, unlisted) })
 		return
 	}
 	s.needModel(id, models, unlisted)
@@ -232,11 +227,8 @@ func (s *shell) signedIn(id string, models []chat.ModelInfo, unlisted error) {
 // needModel opens the models of the provider id if the conversation has none it
 // can use.
 func (s *shell) needModel(id string, models []chat.ModelInfo, unlisted error) {
-	usable := !s.unusable && slices.ContainsFunc(models, func(m chat.ModelInfo) bool {
-		return m.Provider+"/"+m.ID == s.chat.Model
-	})
-	if unlisted == nil && !usable && s.ask == nil {
+	if unlisted == nil && !s.signing.usable(s.chat.Model, models) && s.asks.current == nil {
 		s.models("")
-		s.menu.filter = id + "/"
+		s.menu.open.filter = id + "/"
 	}
 }

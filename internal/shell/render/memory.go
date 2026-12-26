@@ -212,72 +212,94 @@ func (m *Memory) Rows(width, height int) [][]canvas.Cell {
 	if height <= 0 {
 		return nil
 	}
-	cut := func(lines ...line) []row { return m.cut(width, lines...) }
-	said := func(s string) []row { return cut(text(s, dim)) }
 	var head, list []row
 	from, to := 0, 0 // the rows of the chosen one
 	switch {
 	case m.Failed != "":
-		list = cut(text(oneLine(m.Failed), attention))
+		list = m.cut(width, text(oneLine(m.Failed), attention))
 	case m.Loading:
-		list = said(m.Words.Say("shell.memory.loading"))
+		list = m.cut(width, text(m.Words.Say("shell.memory.loading"), dim))
 	default:
-		items := m.Sections[m.Section]
-		name := aliased(items)
-		opened := func(it MemoryItem) []row {
-			alias, pad := name(it)
-			return m.opened(it, alias, pad, width)
-		}
-		tabs, start, size := m.tabs()
-		head = cut(tabs)
-		ruled := 0 // the rows of the rule: there is none under sections in two rows
-		if len(head) == 1 {
-			ruled = 1
-		}
-		about := said(m.Words.Say(memoryAbout[m.Section]))
-
-		// the air goes by the height and by the tallest that the list can be, not by
-		// the chosen one, so that nothing jumps as the arrows move
-		tallest := 0
-		for _, it := range items {
-			tallest = max(tallest, len(opened(it)))
-		}
-		need, gaps := len(items)-1+tallest, max(len(items)-1, 0)
-		if len(items) == 0 {
-			key := "shell.memory.empty"
-			if m.Query != "" {
-				key = "shell.memory.no_match"
-			}
-			list = said(m.Words.Say(key))
-			need = len(list)
-		}
-		spare := height - len(head) - len(about) - need
-		if height >= memoryRoomy {
-			spare = ruled + 1 + gaps
-		}
-		if ruled == 1 && spare >= ruled {
-			head = append(head, m.rule(width, start, size))
-		}
-		head = append(head, about...)
-		if spare >= ruled+1 {
-			head = append(head, row{})
-		}
-		apart := spare >= ruled+1+gaps
-
-		for i, it := range items {
-			if i > 0 && apart {
-				list = append(list, row{})
-			}
-			if i != m.Selected {
-				alias, pad := name(it)
-				list = append(list, cut(line{spans: []span{{"  ", plain}, {alias + pad, dim}, {oneLine(it.Text), plain}}, cut: true})...)
-				continue
-			}
-			from = len(list)
-			list = append(list, opened(it)...)
-			to = len(list)
-		}
+		var apart bool
+		head, apart = m.heading(width, height)
+		list, from, to = m.listed(width, apart)
 	}
+	return m.gone(head, list, from, to, height)
+}
+
+// nothing are the rows said instead of the items of a section without them.
+func (m *Memory) nothing(width int) []row {
+	key := "shell.memory.empty"
+	if m.Query != "" {
+		key = "shell.memory.no_match"
+	}
+	return m.cut(width, text(m.Words.Say(key), dim))
+}
+
+// heading are the rows over the list, in height rows, and whether there is air
+// between its items.
+func (m *Memory) heading(width, height int) (head []row, apart bool) {
+	items := m.Sections[m.Section]
+	tabs, start, size := m.tabs()
+	head = m.cut(width, tabs)
+	ruled := 0 // the rows of the rule: there is none under sections in two rows
+	if len(head) == 1 {
+		ruled = 1
+	}
+	about := m.cut(width, text(m.Words.Say(memoryAbout[m.Section]), dim))
+
+	// the air goes by the height and by the tallest that the list can be, not by
+	// the chosen one, so that nothing jumps as the arrows move
+	name, tallest := aliased(items), 0
+	for _, it := range items {
+		alias, pad := name(it)
+		tallest = max(tallest, len(m.opened(it, alias, pad, width)))
+	}
+	need, gaps := len(items)-1+tallest, max(len(items)-1, 0)
+	if len(items) == 0 {
+		need = len(m.nothing(width))
+	}
+	spare := height - len(head) - len(about) - need
+	if height >= memoryRoomy {
+		spare = ruled + 1 + gaps
+	}
+	if ruled == 1 && spare >= ruled {
+		head = append(head, m.rule(width, start, size))
+	}
+	head = append(head, about...)
+	if spare >= ruled+1 {
+		head = append(head, row{})
+	}
+	return head, spare >= ruled+1+gaps
+}
+
+// listed are the rows of the items of the section, with air between them if
+// apart, and those from and to which the chosen one goes.
+func (m *Memory) listed(width int, apart bool) (list []row, from, to int) {
+	items := m.Sections[m.Section]
+	if len(items) == 0 {
+		return m.nothing(width), 0, 0
+	}
+	name := aliased(items)
+	for i, it := range items {
+		if i > 0 && apart {
+			list = append(list, row{})
+		}
+		alias, pad := name(it)
+		if i != m.Selected {
+			list = append(list, m.cut(width, line{spans: []span{{"  ", plain}, {alias + pad, dim}, {oneLine(it.Text), plain}}, cut: true})...)
+			continue
+		}
+		from = len(list)
+		list = append(list, m.opened(it, alias, pad, width)...)
+		to = len(list)
+	}
+	return list, from, to
+}
+
+// gone is head over what of list is seen in height rows, gone through as little
+// as it takes to see the chosen one, which goes from from to to.
+func (m *Memory) gone(head, list []row, from, to, height int) [][]canvas.Cell {
 	if len(head) >= height {
 		head = head[:max(height-1, 0)]
 	}

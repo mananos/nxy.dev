@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
@@ -44,12 +45,9 @@ func (s *shell) copyReply(string) {
 // copyOut puts a text in the clipboard, apart: it may take long.
 func (s *shell) copyOut(text string) {
 	screen := s.Screen
-	s.aside(func() {
+	s.aside(func(_ context.Context, back comeBack) {
 		c := copied{utf8.RuneCountInString(text), screen.Copy(text)}
-		select {
-		case s.copies <- c:
-		case <-s.gone:
-		}
+		back(drawn(func(s *shell) { s.told(c) }))
 	})
 }
 

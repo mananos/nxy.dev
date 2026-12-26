@@ -33,86 +33,97 @@ func cardLine(lead int, draw func(width int, noColor bool) []row) line {
 // of those changed; opened, all that were kept, each one whole. closing: it is
 // left in the terminal, so it goes without its frame and without keys.
 func cardLines(w *words.Words, t step, live, open, closing bool) []line {
+	out := []line{cardHead(w, t, closing)}
+	changes, drawn := cardChanges(t, cardShown(t, live, open), !live && !open, open, closing)
+	out = append(out, changes...)
+	if notice, ok := cardNotice(w, t, drawn, open, closing); ok {
+		out = append(out, notice)
+	}
+	if closing {
+		return out
+	}
+	return append(out, framing("", func(width int, noColor bool) row { return frameBottom(width, edge(false, noColor)) }))
+}
+
+// framing is a line that draws the frame of a card: it is not text of it.
+func framing(said string, draw func(width int, noColor bool) row) line {
+	return line{card: func(width int, noColor bool) []row { return []row{draw(width, noColor)} }, air: true, said: said}
+}
+
+// framed puts the rows of a line between the sides of the card, if it has them:
+// one left in the terminal has none.
+func framed(closing bool, width int, noColor bool, rows ...row) []row {
+	if !closing {
+		for i, r := range rows {
+			rows[i] = sided(r, width, edge(false, noColor))
+		}
+	}
+	return rows
+}
+
+// cardHead is the title of a card.
+func cardHead(w *words.Words, t step, closing bool) line {
 	head := w.Say(verbs[chat.ActionEdit].past)
 	head += strings.Repeat(" ", column(w)-Width(head))
 	what, known := t.what(), t.results(w)
+	if closing {
+		return line{spans: []span{{head, dim}, {what, plain}}, hang: column(w), right: right(known)}
+	}
 	var added, removed int
 	if t.Lines != nil {
 		added, removed = t.Lines.Added, t.Lines.Removed
 	}
-	// the lines that draw the frame are not text of the card
-	framing := func(said string, draw func(width int, noColor bool) row) line {
-		return line{card: func(width int, noColor bool) []row { return []row{draw(width, noColor)} }, air: true, said: said}
-	}
-	// framed puts the rows of a line between the sides of the card, if it has them
-	framed := func(width int, noColor bool, rows ...row) []row {
-		if !closing {
-			for i, r := range rows {
-				rows[i] = sided(r, width, edge(false, noColor))
-			}
-		}
-		return rows
-	}
-	var out []line
-	if closing {
-		out = []line{{spans: []span{{head, dim}, {what, plain}}, hang: column(w), right: right(known)}}
-	} else {
-		out = []line{framing(head+what, func(width int, noColor bool) row {
-			return cardTitle(head, what, known, proportion(added, removed, noColor), width, noColor)
-		})}
-	}
+	return framing(head+what, func(width int, noColor bool) row {
+		return cardTitle(head, what, known, proportion(added, removed, noColor), width, noColor)
+	})
+}
 
+// cardShown are the changes of an edit that its card goes through.
+func cardShown(t step, live, open bool) []chat.Change {
+	if !live || open {
+		return t.Changes
+	}
+	shown := t.Changes[:min(len(t.Changes), cardRows)]
+	total := 0
+	if t.Lines != nil {
+		total = t.Lines.Added + t.Lines.Removed
+	}
+	// with one change left out, it goes in the place of the notice of it
+	if next := slices.IndexFunc(t.Changes[len(shown):], changed); next >= 0 && total-countChanged(shown) == 1 {
+		shown = t.Changes[:len(shown)+next+1]
+	}
+	return shown
+}
+
+// countChanged is how many of some lines were added or taken off.
+func countChanged(changes []chat.Change) (n int) {
+	for _, c := range changes {
+		if changed(c) {
+			n++
+		}
+	}
+	return n
+}
+
+// cardChanges draws each line of a card with its highlighting, and tells how many
+// of those changed are drawn. folded: only a few of those changed, and none of
+// those around them.
+func cardChanges(t step, shown []chat.Change, folded, open, closing bool) (out []line, drawn int) {
 	digits := 1
 	for _, c := range t.Changes {
 		digits = max(digits, len(strconv.Itoa(c.Number)))
 	}
-	total, seen := added+removed, 0
-	shown := t.Changes
-	if live && !open {
-		shown = shown[:min(len(shown), cardRows)]
-		for _, c := range shown {
-			if changed(c) {
-				seen++
-			}
-		}
-		// with one change left out, it goes in the place of the notice of it
-		if next := slices.IndexFunc(t.Changes[len(shown):], changed); next >= 0 && total-seen == 1 {
-			shown = t.Changes[:len(shown)+next+1]
-		}
-	}
-	// drawn are those changed that are drawn, of the kept that are there
-	drawn, kept := 0, 0
-	for _, c := range t.Changes {
-		if changed(c) {
-			kept++
-		}
-	}
-	folded := !live && !open
 	most := outputLines // of those changed, in a folded one
-	if total == most+1 {
+	if t.Lines != nil && t.Lines.Added+t.Lines.Removed == most+1 {
 		most++ // the notice would take the row of the only one left
 	}
 	marks := changedParts(shown)
-	// what a line leaves open goes on in the next one of its side: that of what
-	// was before and that of what is now
-	lang := syntax.ForFile(what)
-	var before, after syntax.State
+	code := highlighting{lang: syntax.ForFile(t.what())}
 	for i, c := range shown {
 		if folded && drawn == most {
 			break
 		}
-		var tokens []syntax.Token
-		switch c.Sign {
-		case chat.ChangeRemoved:
-			tokens, before = syntax.Line(lang, changeText(c), before)
-		case chat.ChangeAdded:
-			tokens, after = syntax.Line(lang, changeText(c), after)
-		case chat.ChangeKept:
-			_, before = syntax.Line(lang, changeText(c), before)
-			tokens, after = syntax.Line(lang, changeText(c), after)
-		case chat.ChangeCut:
-			before, after = syntax.State{}, syntax.State{}
-		}
+		tokens := code.line(c)
 		if changed(c) {
 			drawn++
 		} else if folded {
@@ -124,32 +135,57 @@ func cardLines(w *words.Words, t step, live, open, closing bool) []line {
 		}
 		mark := marks[i]
 		drawnLine := cardLine(lead, func(width int, noColor bool) []row {
-			return framed(width, noColor, changeRows(c, tokens, mark, digits, width-2, open, noColor)...)
+			return framed(closing, width, noColor, changeRows(c, tokens, mark, digits, width-2, open, noColor)...)
 		})
 		if c.Sign != chat.ChangeCut {
 			drawnLine.said = changeText(c)
 		}
 		out = append(out, drawnLine)
 	}
-	// what is left out is counted by what changed: the lines around it that were
-	// not kept or shown are not missed
+	return out, drawn
+}
+
+// highlighting is how far the code of a card has been highlighted: what a line
+// leaves open goes on in the next one of its side, that of what was before and
+// that of what is now.
+type highlighting struct {
+	lang          *syntax.Lang
+	before, after syntax.State
+}
+
+// line are the parts of the next line of the card.
+func (h *highlighting) line(c chat.Change) (tokens []syntax.Token) {
+	switch c.Sign {
+	case chat.ChangeRemoved:
+		tokens, h.before = syntax.Line(h.lang, changeText(c), h.before)
+	case chat.ChangeAdded:
+		tokens, h.after = syntax.Line(h.lang, changeText(c), h.after)
+	case chat.ChangeKept:
+		_, h.before = syntax.Line(h.lang, changeText(c), h.before)
+		tokens, h.after = syntax.Line(h.lang, changeText(c), h.after)
+	case chat.ChangeCut:
+		h.before, h.after = syntax.State{}, syntax.State{}
+	}
+	return tokens
+}
+
+// cardNotice says what is left out of a card, if anything is. It is counted by
+// what changed: the lines around it that were not kept or shown are not missed.
+func cardNotice(w *words.Words, t step, drawn int, open, closing bool) (line, bool) {
 	left := 0
 	if t.Lines != nil {
 		left = t.Lines.Added + t.Lines.Removed
 	}
-	if left -= drawn; left > 0 {
-		said := w.Say("shell.card.more", "n", left)
-		if !open && !closing && kept > drawn {
-			said = w.Say("shell.fold.long", "said", said)
-		}
-		out = append(out, cardLine(3, func(width int, noColor bool) []row {
-			return framed(width, noColor, canvas.Cells("  "+said, ink(canvas.Faint, noColor)))
-		}))
+	if left -= drawn; left <= 0 {
+		return line{}, false
 	}
-	if closing {
-		return out
+	said := w.Say("shell.card.more", "n", left)
+	if !open && !closing && countChanged(t.Changes) > drawn {
+		said = w.Say("shell.fold.long", "said", said)
 	}
-	return append(out, framing("", func(width int, noColor bool) row { return frameBottom(width, edge(false, noColor)) }))
+	return cardLine(3, func(width int, noColor bool) []row {
+		return framed(closing, width, noColor, canvas.Cells("  "+said, ink(canvas.Faint, noColor)))
+	}), true
 }
 
 // proportion is a line that tells how much of an edit was added and how much
