@@ -52,6 +52,7 @@ type pressed struct {
 	answer *chat.Answer // the one chosen, if any
 	own    string       // what was written instead of choosing, for the model
 	passed bool         // another question is current now
+	stop   bool         // the one chosen is to stop there, as with Esc
 }
 
 // id is that of the current question, empty without one.
@@ -204,8 +205,12 @@ func (a *asking) choose(w *words.Words) pressed {
 		return pressed{answer: &chat.Answer{Value: c.Text}}
 	case render.RoleYes, render.RoleNo, render.RoleAlways:
 		return pressed{answer: &chat.Answer{Confirmed: &yes, Always: c.Role == render.RoleAlways}}
-	case render.RoleWhy, render.RoleOwn:
+	case render.RoleWhy, render.RoleOwn, render.RoleTry:
 		a.typing = true
+	case render.RoleGo:
+		return pressed{answer: &chat.Answer{Confirmed: &yes}}
+	case render.RoleLeave:
+		return pressed{stop: true}
 	}
 	return pressed{}
 }
@@ -230,7 +235,7 @@ func (a *asking) ownKey(w *words.Words, k input.Key) pressed {
 }
 
 // write writes the answer. Unlike a message, it may be empty, save for one of
-// the person's own to a list.
+// the person's own to a list and what to try.
 func (a *asking) write(w *words.Words, k input.Key) pressed {
 	before := a.box.Text()
 	sent, ok := a.box.Handle(k)
@@ -248,8 +253,16 @@ func (a *asking) write(w *words.Words, k input.Key) pressed {
 	case render.RoleWhy:
 		no := false
 		return pressed{answer: &chat.Answer{Confirmed: &no, Value: strings.TrimSpace(text)}}
+	case render.RoleTry:
+		if said := strings.TrimSpace(text); said != "" {
+			return pressed{answer: &chat.Answer{Value: said}}
+		}
 	case render.RoleOwn:
-		if strings.TrimSpace(text) != "" {
+		switch {
+		case strings.TrimSpace(text) == "":
+		case a.q.Own:
+			return pressed{answer: &chat.Answer{Value: text}}
+		default:
 			// an extension never gets a value it did not offer: the list is
 			// cancelled, and what was written goes to the model
 			return pressed{answer: &chat.Answer{Cancelled: true}, own: text}
@@ -286,6 +299,9 @@ func (s *shell) answerKey(k input.Key) bool {
 	switch {
 	case got.passed:
 		s.faceQuestion()
+	case got.stop:
+		s.stop()
+		s.nextQuestion() // the stop cancels them: none takes keys now
 	case got.answer != nil:
 		s.answer(*got.answer)
 		if got.own != "" {

@@ -33,6 +33,7 @@ func (s *shell) takers() []func(input.Key) bool {
 		s.homeKey,
 		s.retryKey,
 		s.dropKey, // a paste that is only paths of images
+		s.editKey, // ↑ on an empty box, before what was sent
 		s.boxKey,  // takes what is left
 	}
 }
@@ -106,6 +107,7 @@ func (s *shell) escKey(k input.Key) bool {
 		s.list.on = false // nor does closing this one stop the turn
 	case s.paneView() != nil:
 		s.pane = nil // back to the conversation, which goes on
+	case s.dontChange(): // nor does this one stop the turn
 	default:
 		s.stop()
 		s.nextQuestion() // the stop cancels them: none takes keys now

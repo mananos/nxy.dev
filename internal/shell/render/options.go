@@ -9,16 +9,32 @@ import (
 // What is answered by choosing is drawn the same way wherever it is: the options
 // where the box of messages was, the chosen one marked, and the keys under them.
 
+// chosenLead goes before what is chosen.
+var chosenLead = span{"› ", live}
+
+// aboutGap are the cells between an option and what is said of it.
+const aboutGap = "   "
+
 // optionRows are the rows of the options, the chosen one, from 0, marked and in
 // bold, with a stripe behind it where there are colors; -1 marks none. from and
-// to are the rows of the chosen one, and tallest the rows of the longest.
-func optionRows(options []string, chosen, width int, noColor bool) (out []row, from, to, tallest int) {
+// to are the rows of the chosen one, and tallest the rows of the longest. about
+// is what is said of each, beside it or, without room, under it.
+func optionRows(options []string, chosen, width int, noColor bool, about ...string) (out []row, from, to, tallest int) {
 	for i, o := range options {
 		lead, st := span{"  ", plain}, plain
 		if i == chosen {
-			lead, st = span{"› ", live}, bold
+			lead, st = chosenLead, bold
 		}
-		rows := wrap(line{spans: []span{lead, {o, st}}, hang: 2}, width, noColor)
+		said := line{spans: []span{lead, {o, st}}, hang: 2}
+		var under []row
+		if i < len(about) && about[i] != "" {
+			if Width(lead.text+o+aboutGap+about[i]) <= width {
+				said.spans = append(said.spans, span{aboutGap, plain}, span{about[i], dim})
+			} else {
+				under = wrap(line{spans: []span{{"    ", plain}, {about[i], dim}}, hang: 4}, width, noColor)
+			}
+		}
+		rows := append(wrap(said, width, noColor), under...)
 		tallest = max(tallest, len(rows))
 		if i == chosen {
 			from, to = len(out), len(out)+len(rows)

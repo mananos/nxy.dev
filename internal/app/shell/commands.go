@@ -73,6 +73,9 @@ func (s *shell) submit(d input.Draft, later bool) {
 		return
 	}
 	s.installs.newer = ""
+	if e := s.msgs.edit; e != nil && !e.taking { // it is what was being changed
+		s.msgs.edit = nil
+	}
 	s.msgs.add(d, later)
 	s.dispatch()
 }

@@ -311,10 +311,26 @@ func fakePi() {
 	// stopping is the scenario of the turn that waits to be stopped, and
 	// prompt the id of its message.
 	stopping, prompt := "", ""
-	muted := false                                 // the mute read of the providers went by
-	unanswered := 0                                // questions of a turn that settles once all are answered
-	runningCall := ""                              // tool call that ends once its permission is answered
-	memoryCall := ""                               // tool call that ends with what nxy answers of the memory
+	var queue *fakeQueue             // nil until the message "cola"
+	muted := false                   // the mute read of the providers went by
+	unanswered := 0                  // questions of a turn that settles once all are answered
+	runningCall := ""                // tool call that ends once its permission is answered
+	memoryCall, memoryName := "", "" // tool call that ends with what nxy answers of a tool of its own
+	var steps []fakeStep             // those of "pasos" that did not end
+	stepID := func() string { return "llamada-" + strconv.Itoa(asks) }
+	// nextStep starts the first of steps and asks permission for it
+	nextStep := func() {
+		asks++
+		begin, _ := json.Marshal(map[string]any{
+			"type": "tool_execution_start", "toolCallId": stepID(), "toolName": steps[0].Tool, "args": steps[0].Input,
+		})
+		placeholder, _ := json.Marshal(map[string]any{"id": stepID(), "tool": steps[0].Tool, "input": steps[0].Input})
+		request, _ := json.Marshal(map[string]any{
+			"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+			"title": "nxy:permiso", "placeholder": string(placeholder),
+		})
+		say(string(begin), string(request))
+	}
 	if os.Getenv(fakeModeVar) == "sin programas" { // as the extension says it
 		say(`{"type":"extension_ui_request","id":"p1","method":"setStatus","statusKey":"nxy:faltan","statusText":"[\"rg\",\"fd\"]"}`)
 	}
@@ -356,6 +372,9 @@ func fakePi() {
 			return // stdin closed
 		}
 		fakeLog(c)
+		if queue != nil && queue.take(c) {
+			continue
+		}
 		switch c.Type {
 		case "get_commands":
 			commands := []map[string]string{}
@@ -435,6 +454,27 @@ func fakePi() {
 			continue
 		}
 		if c.Type == "extension_ui_response" {
+			if len(steps) > 0 {
+				var v verdict
+				if c.Value != nil {
+					_ = json.Unmarshal([]byte(*c.Value), &v)
+				}
+				out, failed := v.Reason, true
+				if v.Allow {
+					out, failed = steps[0].Out, steps[0].Failed
+				}
+				end, _ := json.Marshal(map[string]any{
+					"type": "tool_execution_end", "toolCallId": stepID(), "toolName": steps[0].Tool,
+					"result": map[string]any{"content": out}, "isError": failed,
+				})
+				say(string(end))
+				if steps = steps[1:]; len(steps) > 0 {
+					nextStep()
+				} else {
+					say(settled)
+				}
+				continue
+			}
 			if memoryCall != "" { // without a value it was cancelled
 				var v struct {
 					Text   string `json:"text"`
@@ -445,7 +485,7 @@ func fakePi() {
 					_ = json.Unmarshal([]byte(*c.Value), &v)
 				}
 				end, _ := json.Marshal(map[string]any{
-					"type": "tool_execution_end", "toolCallId": memoryCall,
+					"type": "tool_execution_end", "toolCallId": memoryCall, "toolName": memoryName,
 					"result": map[string]any{"content": v.Text}, "isError": v.Failed,
 				})
 				say(string(end))
@@ -507,7 +547,7 @@ func fakePi() {
 		case strings.HasPrefix(text, "memoria "): // a tool of the memory, as the extension runs it
 			asks++
 			tool, input, _ := strings.Cut(strings.TrimPrefix(text, "memoria "), " ")
-			memoryCall = "llamada-" + strconv.Itoa(asks)
+			memoryCall, memoryName = "llamada-"+strconv.Itoa(asks), tool
 			begin, _ := json.Marshal(map[string]any{
 				"type": "tool_execution_start", "toolCallId": memoryCall, "toolName": tool, "args": json.RawMessage(input),
 			})
@@ -519,6 +559,12 @@ func fakePi() {
 			disposition(c.ID, "started")
 			say(start, string(begin), string(request))
 			unanswered, stopping = 1, "obediente"
+		case strings.HasPrefix(text, "pasos "): // several steps of one turn
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(text, "pasos ")), &steps)
+			disposition(c.ID, "started")
+			say(start)
+			nextStep()
+			stopping = "obediente"
 		case strings.HasPrefix(text, "salida "): // the output of a grep to be checked
 			asks++
 			placeholder, _ := json.Marshal(map[string]any{
@@ -642,6 +688,10 @@ func fakePi() {
 			say(start, userMessage(text), message, delta("trabajando"))
 			disposition(c.ID, "started")
 			running = true
+		case text == "cola": // keeps a queue and delivers when told
+			disposition(c.ID, "started")
+			say(start, userMessage(text), message, delta("trabajando"))
+			queue = &fakeQueue{running: true}
 		case text == "compactando":
 			disposition(c.ID, "started")
 			say(start, userMessage(text), `{"type":"compaction_start","reason":"threshold"}`)
@@ -696,6 +746,107 @@ func fakePi() {
 				settled)
 		}
 	}
+}
+
+// fakeQueue is the queue of the fake that keeps one as Pi does. A
+// set_thinking_level with a level "cola ..." tells it what to do.
+type fakeQueue struct {
+	steering, followUp []fakeEntry
+	running            bool
+	dies               bool   // on the next clear_queue
+	late               string // id of the message answered only on an abort
+}
+
+func (q *fakeQueue) update() {
+	texts := func(list []fakeEntry) []string {
+		out := []string{}
+		for _, e := range list {
+			out = append(out, e.Message)
+		}
+		return out
+	}
+	b, _ := json.Marshal(map[string]any{"type": "queue_update", "steering": texts(q.steering), "followUp": texts(q.followUp)})
+	say(string(b))
+}
+
+// take says if the command was of the queue.
+func (q *fakeQueue) take(c fakeEntry) bool {
+	const tool = `{"type":"tool_execution_start","toolCallId":"q1","toolName":"bash","args":{"command":"ls"}}`
+	switch c.Type {
+	case "prompt", "steer", "follow_up":
+		if c.Type == "prompt" && !q.running {
+			q.running = true
+			disposition(c.ID, "started")
+			say(start, userMessage(c.Message, c.Images...))
+			return true
+		}
+		if c.Type == "follow_up" || c.StreamingMode == "followUp" {
+			q.followUp = append(q.followUp, c)
+		} else {
+			q.steering = append(q.steering, c)
+		}
+		q.update()
+		if strings.HasPrefix(c.Message, "lento ") && q.late == "" && len(q.steering)+len(q.followUp) == 1 {
+			q.late = c.ID
+			return true
+		}
+		disposition(c.ID, "queued")
+	case "clear_queue":
+		if q.dies {
+			os.Exit(2)
+		}
+		texts := map[string][]string{"steering": {}, "followUp": {}}
+		for _, e := range q.steering {
+			texts["steering"] = append(texts["steering"], e.Message)
+		}
+		for _, e := range q.followUp {
+			texts["followUp"] = append(texts["followUp"], e.Message)
+		}
+		q.steering, q.followUp = nil, nil
+		q.update()
+		respond(c.ID, texts)
+	case "abort":
+		if q.late != "" {
+			disposition(q.late, "queued")
+			q.late = ""
+		}
+		q.running = false
+		say(`{"type":"agent_settled","aborted":true}`)
+		respond(c.ID, nil)
+	case "set_thinking_level":
+		what, ok := strings.CutPrefix(c.Level, "cola ")
+		if !ok {
+			return false
+		}
+		switch what {
+		case "entrega":
+			list := &q.steering
+			if len(*list) == 0 {
+				list = &q.followUp
+			}
+			next := (*list)[0]
+			*list = (*list)[1:]
+			q.update()
+			say(userMessage(next.Message, next.Images...))
+		case "respuesta":
+			say(message)
+		case "fin respuesta":
+			say(`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"toolUse"}}`)
+		case "herramienta":
+			say(tool)
+		case "fin herramienta":
+			say(`{"type":"tool_execution_end","toolCallId":"q1","result":{"content":""},"isError":false}`)
+		case "fin":
+			q.running = false
+			say(settled)
+		case "morir":
+			q.dies = true
+		}
+		respond(c.ID, nil)
+	default:
+		return false
+	}
+	return true
 }
 
 // fakeStop answers the two commands of a stop as the scenario says, and returns

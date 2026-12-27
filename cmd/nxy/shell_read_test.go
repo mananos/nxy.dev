@@ -56,7 +56,7 @@ func TestShellRead(t *testing.T) {
 	w.send("largo\r")
 	w.showing("trabajando")
 	w.send("despues\x11") // Ctrl+Q
-	w.showing("cuando termine: despues")
+	w.showing("│ despues")
 	w.send("termina\r")
 	w.showing("eco:termina", "eco:despues")
 

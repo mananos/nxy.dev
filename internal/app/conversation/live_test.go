@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -39,7 +40,11 @@ func (e *fakeEngine) Send(text string, images ...chat.Image) error {
 	e.sent, e.images = append(e.sent, text), append(e.images, images...)
 	return nil
 }
-func (e *fakeEngine) Stop() chat.Pending                    { e.stops <- struct{}{}; return chat.Pending{} }
+func (e *fakeEngine) Stop() chat.Pending { e.stops <- struct{}{}; return chat.Pending{} }
+func (e *fakeEngine) Withdraw(text string, later bool) (bool, error) {
+	e.sent = append(e.sent, fmt.Sprintf("withdraw %s %t", text, later))
+	return true, nil
+}
 func (e *fakeEngine) Answer(string, chat.Answer) error      { return nil }
 func (e *fakeEngine) Models() ([]chat.ModelInfo, error)     { return nil, nil }
 func (e *fakeEngine) SetModel(string, string) error         { return nil }
@@ -251,6 +256,20 @@ func TestLive(t *testing.T) {
 		}
 		if r, _ = next(t, ch); r.Event.Type != chat.TurnEnded {
 			t.Fatalf("got %+v", r.Event)
+		}
+	})
+
+	t.Run("a queued message is withdrawn while the conversation is saved", func(t *testing.T) {
+		l, engine, _ := start(t)
+		if taken, err := l.Withdraw("uno", true); !taken || err != nil {
+			t.Fatalf("withdraw %t, %v", taken, err)
+		}
+		if !slices.Equal(engine.sent, []string{"withdraw uno true"}) {
+			t.Fatalf("sent %q", engine.sent)
+		}
+		l.fail(errors.New("disco lleno"))
+		if _, err := l.Withdraw("dos", false); err == nil || len(engine.sent) != 1 {
+			t.Fatalf("sent %q, %v", engine.sent, err)
 		}
 	})
 

@@ -166,12 +166,18 @@ func (p *plainRun) refuse(id string, q *chat.Ask) {
 	}
 	a := chat.Answer{Cancelled: true}
 	switch {
+	case q.Kind == chat.AskStuck: // cancelled, the step does not run
+		p.tell(p.Words.Say("shell.stuck.blocked", "what", q.Message, "why", render.StuckWords(p.Words, *q)))
 	case q.Kind != chat.AskPermission:
 		p.tell(p.Words.Say("shell.plain.unanswered", "question", strings.TrimSpace(q.Title+" "+q.Message)))
 	case q.Secret != "": // --no-ask asks about these too
 		no := false
 		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
 		p.tell(p.Words.Say("shell.plain.blocked_secret", "what", q.Message, "file", q.Secret))
+	case q.Harm != "": // nor does --no-ask allow these
+		no := false
+		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
+		p.tell(p.Words.Say("shell.plain.blocked_harm", "why", render.HarmWords(p.Words, q.Harm), "what", q.Message))
 	default:
 		no := false
 		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}

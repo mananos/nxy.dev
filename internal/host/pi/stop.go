@@ -18,6 +18,8 @@ type stopping struct {
 	clear   string           // id of its clear_queue
 	cleared bool             // which Pi answered
 	queue   chat.Pending     // what the stop gives back
+	// kept says that a Withdraw had the queue apart: it says what was there, not Pi
+	kept bool
 }
 
 // Stop ends the running turn and the message being sent, and returns what was
@@ -42,16 +44,33 @@ func (s *Session) stop(reply chan chat.Pending) {
 	}
 	s.held = nil
 	s.dropSummaries()
+	if w := s.withdrawing; w != nil {
+		for _, req := range w.held {
+			req.reply <- ErrStopped
+		}
+		w.held = nil
+		if w.id == "" { // Pi was told nothing: all of it is in its queue
+			s.dropWithdraw(ErrStopped)
+		} else {
+			w.stopped = true
+		}
+	}
 	switch {
 	case s.stopping != nil:
 		s.stopping.replies = append(s.stopping.replies, reply)
-	case !s.running && len(s.pending) == 0 && !s.compacting && !s.summingUp():
+	case !s.running && len(s.pending) == 0 && !s.compacting && !s.summingUp() && s.withdrawing == nil:
 		reply <- chat.Pending{}
 	default:
 		s.stopping = &stopping{
 			replies: []chan chat.Pending{reply},
 			late:    time.After(s.opts.grace),
 			queue:   s.queue,
+		}
+		if w := s.withdrawing; w != nil {
+			s.stopping.kept = true
+			if w.cleared {
+				s.stopping.queue = w.pending() // with what was not put back yet
+			}
 		}
 		// Both at once: a Pi that does not answer the first still gets the second.
 		s.stopping.clear = s.write(command{Type: "clear_queue"})
@@ -64,13 +83,15 @@ func (s *Session) cleared(r envelope) {
 	s.stopping.cleared = true
 	if r.Success {
 		s.proc.tr.sent = nil // what was queued will not be delivered
-		s.stopping.queue = chat.Pending{Steering: r.Data.Steering, FollowUp: r.Data.FollowUp}
+		if !s.stopping.kept {
+			s.stopping.queue = chat.Pending{Steering: r.Data.Steering, FollowUp: r.Data.FollowUp}
+		}
 	}
 }
 
 // stopIfDone ends the stop once Pi has nothing left going.
 func (s *Session) stopIfDone() {
-	if st := s.stopping; st != nil && st.cleared && !s.running && len(s.pending) == 0 && !s.compacting && !s.summingUp() {
+	if st := s.stopping; st != nil && st.cleared && !s.running && len(s.pending) == 0 && !s.compacting && !s.summingUp() && s.withdrawing == nil {
 		s.finishStop()
 	}
 }

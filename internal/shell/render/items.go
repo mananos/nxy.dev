@@ -29,7 +29,15 @@ func final(c chat.Chat, i int) bool {
 // at i, or -1. Engines repeat the ids of calls: the search ends at the next one.
 // It ends too at the next message of the person, which the engine takes once the
 // calls ended, so that it does not go through the rest of a long chat.
-func permissionOf(c chat.Chat, i int) int {
+func permissionOf(c chat.Chat, i int) int { return questionOf(c, i, asksFor) }
+
+// stuckOf is the index of the question of a step that repeats that held the tool
+// at i, or -1.
+func stuckOf(c chat.Chat, i int) int { return questionOf(c, i, holds) }
+
+// questionOf is the index of the first question after the tool at i that is of
+// it, or -1.
+func questionOf(c chat.Chat, i int, of func(chat.Item, string) bool) int {
 	id := c.Items[i].ID
 	for k := i + 1; k < len(c.Items); k++ {
 		switch it := c.Items[k]; {
@@ -37,7 +45,7 @@ func permissionOf(c chat.Chat, i int) int {
 			return -1
 		case it.Kind == chat.KindTool && it.ID == id:
 			return -1
-		case it.Kind == chat.KindQuestion && asksFor(it, id):
+		case it.Kind == chat.KindQuestion && of(it, id):
 			return k
 		}
 	}
@@ -60,6 +68,10 @@ func toolOf(c chat.Chat, i int) int {
 
 func asksFor(q chat.Item, tool string) bool {
 	return tool != "" && q.Question != nil && q.Question.Kind == chat.AskPermission && q.Question.Tool == tool
+}
+
+func holds(q chat.Item, tool string) bool {
+	return tool != "" && q.Question != nil && q.Question.Kind == chat.AskStuck && q.Question.Tool == tool
 }
 
 // scene is what the items of a conversation are drawn with.

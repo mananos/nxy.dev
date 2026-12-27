@@ -66,7 +66,7 @@ func (s *shell) homeKey(k input.Key) bool {
 		return false
 	}
 	v := s.view()
-	n := v.Marked
+	n := v.Recents.Marked
 	switch {
 	case k.Kind == input.Down && v.Text == "" && render.AtHome(v):
 		r.chosen = min(n+1, len(r.list))

@@ -202,6 +202,19 @@ func (l *Live) give(send func(string, ...chat.Image) error, text string, images 
 	return err
 }
 
+// Withdraw takes a message out of the queue, without stopping anything; false if
+// it was used already. It fails once the conversation could not be saved.
+func (l *Live) Withdraw(text string, later bool) (bool, error) {
+	if err := l.err(); err != nil {
+		return false, err
+	}
+	taken, err := l.engine.Withdraw(text, later)
+	if failed := l.err(); failed != nil {
+		return false, failed
+	}
+	return taken, err
+}
+
 // Answer replies to an open question. It fails once the conversation could not
 // be saved.
 func (l *Live) Answer(id string, a chat.Answer) error {

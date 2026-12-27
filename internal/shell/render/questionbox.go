@@ -34,11 +34,13 @@ type askBox struct {
 	keys   row   // the ones under the box, nil for none
 
 	options  []row
-	from, to int // the rows of the chosen option
-	tallest  int // the rows of the longest option
+	after    []row // the options under the one that is being written on
+	from, to int   // the rows of the chosen option
+	tallest  int   // the rows of the longest option
 	how      *line
 
 	writes  bool
+	inline  bool  // it is written on the row of the option that says so
 	input   []row // where the answer is written
 	at, col int   // the cursor in input
 }
@@ -66,8 +68,15 @@ func questionBox(v View, it chat.Item, above []row, room int, noColor bool) ques
 
 // asking puts what is asked in the box, and its title on the line.
 func (b *askBox) asking(v View, it chat.Item, noColor bool) {
-	permission := it.Question.Kind == chat.AskPermission
+	permission, listed := it.Question.Kind == chat.AskPermission, it.Question.Kind == chat.AskSelect
+	repeats := it.Question.Kind == chat.AskStuck
 	name := v.Words.Say("shell.box.waiting")
+	switch {
+	case listed:
+		name = v.Words.Say("shell.box.asks")
+	case repeats:
+		name = v.Words.Say("shell.stuck.title")
+	}
 	if !permission { // the options of a list are under it, to be chosen
 		q := *it.Question
 		q.Options = nil
@@ -80,13 +89,19 @@ func (b *askBox) asking(v View, it chat.Item, noColor bool) {
 			asked = commandLines(v.Words, asked, *q)
 		}
 	}
+	if repeats { // inside its box the step is not indented
+		asked = stuckLines(v.Words, *it.Question, "")
+	}
 	var said []span
 	if n := counted(v); n != "" {
 		said = []span{{n, dim}}
 	}
-	// what another question asks goes on the line of the box if it fits there; a
-	// permission says it inside
-	if !permission {
+	// a list and a permission say inside what they ask; what another question asks
+	// goes on the line of the box if it fits there
+	switch {
+	case listed && len(asked) > 0:
+		asked[0] = text(asked[0].spans[0].text, bold)
+	case !permission && !repeats:
 		said, asked = onTheLine(name, said, asked, v.Width-6)
 	}
 	title := titleOf(name, false, true, said, noColor)
@@ -119,18 +134,44 @@ func onTheLine(name string, said []span, asked []line, width int) ([]span, []lin
 // answering puts in the box the options to choose from, or where the answer is
 // written.
 func (b *askBox) answering(v View, noColor bool) {
-	warning, options, how := askParts(v)
+	warning, options, about, how := askParts(v)
 	b.how = how
 	b.warned = wrapAll(warning, b.wide, noColor)
-	b.options, b.from, b.to, b.tallest = optionRows(options, v.Ask.Selected-1, b.wide, noColor)
-	b.writes = writing(v)
-	if !b.writes {
+	chosen := v.Ask.Selected - 1
+	b.writes, b.inline = writing(v), writingOwn(v)
+	if b.inline { // its row is where the answer is written
+		if rest := options[chosen+1:]; len(rest) > 0 {
+			b.after, _, _, _ = optionRows(rest, -1, b.wide, noColor, about[chosen+1:]...)
+		}
+		options, chosen = options[:chosen], -1
+	}
+	b.options, b.from, b.to, b.tallest = optionRows(options, chosen, b.wide, noColor, about...)
+	if b.inline { // the window of the options is the one next to what is written
+		b.from, b.to = max(len(b.options)-1, 0), len(b.options)
+	}
+	if b.writes {
+		b.write(v, noColor)
+	}
+}
+
+// write puts in the box where the answer is written.
+func (b *askBox) write(v View, noColor bool) {
+	inner, width, before := textWidth(v.Width, b.framed), b.wide+b.pad, "  "
+	if b.inline { // it starts where the text of the options does
+		inner, width, before = max(b.wide-2, 2), b.wide, ""
+	}
+	b.input, b.at, b.col = boxRows(v.Ask.Text, v.Ask.Cursor, inner, noColor || !b.framed)
+	if hint := writeHint(v); hint != "" {
+		said := canvas.Cells(before+hint, theme(noColor)[dim])
+		b.input[0] = canvas.Truncate(append(slices.Clip(b.input[0]), said...), width)
+	}
+	if !b.inline {
 		return
 	}
-	b.input, b.at, b.col = boxRows(v.Ask.Text, v.Ask.Cursor, textWidth(v.Width, b.framed), noColor || !b.framed)
-	if hint := writeHint(v); hint != "" {
-		said := canvas.Cells("  "+hint, theme(noColor)[dim])
-		b.input[0] = canvas.Truncate(append(slices.Clip(b.input[0]), said...), b.wide+b.pad)
+	lead := row(cellsOf([]span{chosenLead}, theme(noColor)))
+	b.input[0] = append(lead, b.input[0][1:]...) // boxRows leads with one cell of two
+	if !noColor {
+		b.input = striped(b.input, selectedBehind, b.wide)
 	}
 }
 
@@ -138,7 +179,7 @@ func (b *askBox) answering(v View, noColor bool) {
 // order: how to answer, and what is written. over are the rows above the box.
 func (b *askBox) giveWay(v View, over int, noColor bool) {
 	// the keys go under the box, if there is room for them
-	if b.framed && b.room >= len(b.warned)+min(len(b.options), 3)+len(b.input)+4 {
+	if b.framed && b.room >= len(b.warned)+min(len(b.options), 3)+len(b.input)+len(b.after)+4 {
 		b.keys = keyRow(askKeys(v), max(v.Width-talkMargin, 1), noColor)
 		b.room--
 	}
@@ -148,13 +189,17 @@ func (b *askBox) giveWay(v View, over int, noColor bool) {
 	case !b.framed:
 		b.foot = []row{keyRow(askKeys(v), b.wide, noColor)}
 	}
-	if 1+min(len(b.body), 3)+len(b.warned)+min(len(b.options), 3)+len(b.foot)+max(len(b.input), 1) > b.room {
+	if 1+min(len(b.body), 3)+len(b.warned)+min(len(b.options), 3)+len(b.foot)+max(len(b.input), 1)+len(b.after) > b.room {
 		b.foot = nil
 	}
 	if b.writes {
 		need := min(len(b.body), 2)
-		avail := max(b.room-over-1-len(b.warned)-len(b.options)-len(b.foot)-need, min(b.room-len(b.options)-2, 2), 1)
-		b.input, b.at = capped(v, b.input, b.at, avail, b.wide+b.pad, noColor)
+		avail := max(b.room-over-1-len(b.warned)-len(b.options)-len(b.after)-len(b.foot)-need, min(b.room-len(b.options)-len(b.after)-2, 2), 1)
+		width := b.wide + b.pad
+		if b.inline {
+			width = b.wide
+		}
+		b.input, b.at = capped(v, b.input, b.at, avail, width, noColor)
 	}
 }
 
@@ -168,13 +213,13 @@ func (b *askBox) fit(above []row) (kept []row, free int) {
 	// too many options to be all in view are seen through a window that follows
 	// the chosen one; one that does not fit in it is also gone through with the
 	// text
-	most := max(b.room-3-len(b.warned)-len(b.input), 1)
+	most := max(b.room-3-len(b.warned)-len(b.input)-len(b.after), 1)
 	if b.tallest > most {
 		b.body = append(b.body, b.options...)
 	}
 	b.pinned = append(slices.Clip(b.warned), following(b.options, b.from, b.to, most)...)
 
-	free = b.room - len(above) - 1 - len(b.pinned) - len(b.foot) - len(b.input)
+	free = b.room - len(above) - 1 - len(b.pinned) - len(b.foot) - len(b.input) - len(b.after)
 	if short := min(len(b.body), 3) - free; short > 0 {
 		drop := min(short, len(above))
 		above, free = above[drop:], free+drop
@@ -188,7 +233,7 @@ func (b *askBox) through(v View, free int, noColor bool) (rest, under []row, scr
 	// what is left over is air: before the options, and around it all
 	var gap, top []row
 	if spare := free - len(b.body); b.framed {
-		if spare >= 1 && len(b.pinned) > 0 {
+		if spare >= 1 && len(b.pinned)+len(b.after) > 0 {
 			gap = []row{{}}
 		}
 		if spare >= 3 && v.Height >= tallFrom {
@@ -207,7 +252,11 @@ func (b *askBox) through(v View, free int, noColor bool) (rest, under []row, scr
 		}
 		body = cut
 	}
-	for _, r := range slices.Concat(top, body, gap, b.pinned, b.foot) {
+	foot := b.foot
+	if b.inline { // nothing parts it from the options
+		foot = nil
+	}
+	for _, r := range slices.Concat(top, body, gap, b.pinned, foot) {
 		rest = append(rest, indented(r, b.pad))
 	}
 	return rest, under, scroll
@@ -218,7 +267,17 @@ func (b *askBox) through(v View, free int, noColor bool) (rest, under []row, scr
 func (b *askBox) assemble(v View, rest, under []row, noColor bool) questionFrame {
 	st := edge(true, noColor)
 	cursorRow, col := 1+len(rest)+b.at, b.col
-	rest = append(append(rest, b.input...), under...)
+	input := b.input
+	if b.inline {
+		input, col = nil, col+b.pad
+		for _, r := range b.input {
+			input = append(input, indented(r, b.pad))
+		}
+		for _, r := range slices.Concat(b.after, b.foot) {
+			under = append(under, indented(r, b.pad))
+		}
+	}
+	rest = append(append(rest, input...), under...)
 	out := []row{b.head}
 	for _, r := range rest {
 		if b.framed {
@@ -244,17 +303,25 @@ func (b *askBox) assemble(v View, rest, under []row, noColor bool) questionFrame
 }
 
 // commandLines are those of the permission to run a command: the question, and
-// the command after its sign.
+// the command after its sign. One that harms says what it does, and the command
+// alone.
 func commandLines(w *words.Words, asked []line, q chat.Ask) []line {
 	out := slices.Clone(asked)
 	out[0] = text(w.Say("shell.permission.command"), bold)
 	for i := range len(lines(visible(wanted(q)))) {
 		l := out[i+1].spans[0].text[2:]
+		if q.Harm != "" {
+			out[i+1] = line{spans: []span{{l, bold}}}
+			continue
+		}
 		sign := span{"  ", plain}
 		if i == 0 {
 			sign = span{"$ ", live}
 		}
 		out[i+1] = line{spans: []span{sign, {l, bold}}, hang: 2}
+	}
+	if q.Harm != "" {
+		out[0] = text(HarmWords(w, q.Harm), harmful)
 	}
 	return out
 }

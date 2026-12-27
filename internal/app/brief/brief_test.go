@@ -113,7 +113,7 @@ func TestBrief(t *testing.T) {
 		if len(s) == 0 || len(s) > 1500 {
 			t.Errorf("%d bytes, the cap is 1500", len(s))
 		}
-		for _, want := range []string{"nxy_learn", "nxy_rule", "nxy_recall", "language"} {
+		for _, want := range []string{"nxy_learn", "nxy_rule", "nxy_recall", "nxy_ask", "nxy_tasks", "language"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("they do not say %q", want)
 			}
@@ -122,8 +122,14 @@ func TestBrief(t *testing.T) {
 
 	t.Run("without memory", func(t *testing.T) {
 		// without memory no tool of it is named
-		if got := text(t, Memory{}); got != withoutMemory() || strings.Contains(got, "nxy_") || !strings.Contains(got, "no memory") {
-			t.Errorf("got %q", got)
+		alone := text(t, Memory{})
+		if alone != withoutMemory() || !strings.Contains(alone, "no memory") || !strings.Contains(alone, "nxy_ask") || !strings.Contains(alone, "nxy_tasks") || len(alone) > 1500 {
+			t.Errorf("got %q", alone)
+		}
+		for _, tool := range []string{"nxy_learn", "nxy_rule", "nxy_recall"} {
+			if strings.Contains(alone, tool) {
+				t.Errorf("%s is named without memory", tool)
+			}
 		}
 		if got := text(t, over(&fake{})); got != Instructions() {
 			t.Errorf("empty memory: %q", got)

@@ -225,6 +225,24 @@ func TestAskOptions(t *testing.T) {
 	})
 }
 
+// TestAskWithOptions: a list of the model has a word on each option, and what is
+// written instead of choosing is its answer.
+func TestAskWithOptions(t *testing.T) {
+	w := start(t)
+	w.happen(chat.Event{Type: chat.TurnStarted}, question("s", chat.Ask{Kind: chat.AskSelect, Title: "¿Qué pasa con el envío?",
+		Options: []string{"Es cero", "No se muestra"}, About: []string{"se muestra como $ 0", "desaparece el renglón"}, Own: true}))
+	w.sees("Te pregunta", "¿Qué pasa con el envío?", "› Es cero   se muestra como $ 0",
+		"  No se muestra   desaparece el renglón", "  Contestar con mis palabras")
+	w.type_(down + down + "\r")
+	w.sees("› Escribí tu respuesta", "Enter contestar", "volver a las opciones")
+	w.lacks("Contestar con mis palabras", "Esc frenar")
+	w.type_("Mostrá el retiro")
+	w.sees("› Mostrá el retiro")
+	w.type_("\r")
+	w.answers("s", chat.Answer{Value: "Mostrá el retiro"})
+	w.nothingSent()
+}
+
 func TestAskNext(t *testing.T) {
 	w := start(t)
 	w.happen(chat.Event{Type: chat.TurnStarted}, permission("a", "bash", "primero"), permission("b", "bash", "segundo"))

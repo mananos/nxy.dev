@@ -30,7 +30,24 @@ const (
 	// Briefed says with what text the engine was launched, in Text: what the
 	// chat knows from the start.
 	Briefed Type = "briefed"
+	Tasks   Type = "tasks" // Tasks, the whole list
 )
+
+// TaskState is how far a task is.
+type TaskState string
+
+// The states of a task.
+const (
+	TaskPending TaskState = "pending"
+	TaskActive  TaskState = "in_progress"
+	TaskDone    TaskState = "done"
+)
+
+// Task is one of the things the model says it has to do.
+type Task struct {
+	Text  string    `json:"text"`
+	State TaskState `json:"state"`
+}
 
 // Result is how a turn ended.
 type Result string
@@ -159,6 +176,7 @@ type Event struct {
 	Context *ContextUse `json:"context,omitempty"`
 	// Images are those of a message of the person, in the order of their tags.
 	Images []Picture `json:"images,omitempty"`
+	Tasks  []Task    `json:"tasks,omitempty"` // the list as it is now
 }
 
 // ContextUse is how full the conversation is, in tokens. A nil field is not
@@ -222,14 +240,21 @@ const (
 	// AskPermission asks to use a tool: Answer it with Confirmed, with Always
 	// for a yes that lasts the conversation, or with the reason of a no in Value.
 	AskPermission AskKind = "permission"
+	// AskStuck says a step is being repeated and asks how to go on: Answer it
+	// with Confirmed to let it run, with what to try in Value, or cancel it.
+	AskStuck AskKind = "stuck"
 )
 
 // Ask is a question the engine puts to the person.
 type Ask struct {
-	Kind        AskKind  `json:"kind"`
-	Title       string   `json:"title,omitempty"`
-	Message     string   `json:"message,omitempty"`
-	Options     []string `json:"options,omitempty"`
+	Kind    AskKind  `json:"kind"`
+	Title   string   `json:"title,omitempty"`
+	Message string   `json:"message,omitempty"`
+	Options []string `json:"options,omitempty"`
+	// About says something of each option, in the same order. With Own an
+	// answer that is not one of the Options is taken too.
+	About       []string `json:"about,omitempty"`
+	Own         bool     `json:"own,omitempty"`
 	Placeholder string   `json:"placeholder,omitempty"`
 	Prefill     string   `json:"prefill,omitempty"`
 	TimeoutMS   int      `json:"timeout_ms,omitempty"` // 0 waits forever
@@ -242,7 +267,25 @@ type Ask struct {
 	File   string `json:"file,omitempty"`
 	// Secret is the file with keys that the command of a permission names.
 	Secret string `json:"secret,omitempty"`
+	// Harm is what the command of a permission destroys; such a one is only
+	// allowed once.
+	Harm Harm `json:"harm,omitempty"`
+	// Times is how many times the step of an AskStuck ended the same way, and
+	// Failed says it was failing. Title and Message are then those of the step.
+	Times  int  `json:"times,omitempty"`
+	Failed bool `json:"failed,omitempty"`
 }
+
+// Harm is what a command destroys.
+type Harm string
+
+// The kinds of harm.
+const (
+	HarmDelete    Harm = "delete"
+	HarmOverwrite Harm = "overwrite"
+	HarmDiscard   Harm = "discard" // work of git
+	HarmUnknown   Harm = "unknown" // what it runs cannot be told
+)
 
 // Covers is how far a yes for the whole conversation reaches.
 type Covers string

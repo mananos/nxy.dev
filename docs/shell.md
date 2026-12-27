@@ -143,10 +143,25 @@ Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí 
 | --- | --- | --- |
 | Permiso | Sí, esta vez · el sí para toda la charla · No · No, y decirle qué prefiero | Sí, esta vez |
 | Permiso que nombra un archivo con claves | Sí, esta vez · No · No, y decirle qué prefiero | No |
+| Permiso de un comando que borra, pisa o descarta | No · No, y decirle qué prefiero · Sí, esta vez | No |
 | Sí o no del agente, también guardar una regla | Sí · No | No |
-| Lista del agente | Sus opciones · Contestar con mis palabras | La primera |
+| Lista del agente | Sus opciones, cada una con su aclaración · Contestar con mis palabras | La primera |
 
-**Con tus palabras.** «No, y decirle qué prefiero» y «Contestar con mis palabras» abren dónde escribir recién al confirmarlas. Con `↑` en el primer renglón, o borrando con el renglón vacío, volvés a las opciones; Esc frena igual. El motivo del no puede ir vacío. En una lista, lo que escribís cancela la lista y le llega al modelo como un mensaje.
+**Lo que borra o pisa se pregunta siempre.** Un comando que borra (`rm`, `find -delete`, `docker rm`, un `DROP`, `Remove-Item`, `gh repo delete`, `aws s3 rm`, `redis-cli flushall`; también a través de `xargs`, `fd -x`, `parallel` o `trap`), que pisa un archivo que ya existe (`>`, `cp`, `mv`, `truncate`, `dd`) o que descarta trabajo de git (`git reset --hard`, `git checkout -- archivo`, `git push --force`, `git tag -d`) se pregunta cada vez, de a uno, también con `--no-ask` y aunque antes hayas dicho que sí: no ofrece «siempre». Arriba del comando dice qué hace. Un destino que no se puede saber antes de correrlo (una variable, un comodín) cuenta como pisado, y lo que entra por un tubo a un intérprete sin poder leerse (`curl … | sh`) se pregunta como que puede borrar; `sed -i` es una edición y pide el permiso común. Sin una terminal queda bloqueado y se avisa por la salida de errores. Se reconoce por cómo está escrito el comando: lo que haga por dentro un script o un programa no se ve.
+
+**Si se traba, frena y pregunta.** Cuando el agente pide por cuarta vez en un turno el mismo paso (la misma herramienta con la misma entrada) y las tres anteriores fallaron igual, aunque haya editado en el medio, o dieron el mismo resultado una detrás de otra, ese paso no corre hasta que contestes. Las fechas, las horas y cuánto tardó no cuentan como diferencia. El cuadro se titula **Se trabó**, dice qué repetía y ofrece:
+
+| Opción | Qué hace |
+| --- | --- |
+| Decirle qué probar | Se escribe en su renglón, sin ir vacío; el paso no corre y el agente recibe lo que escribiste |
+| Que siga intentando | Sigue como siempre: si el paso pide permiso, lo pide. Vuelve a preguntar si se repite otras tres veces |
+| Dejarlo acá | Frena, como Esc |
+
+El paso que no corrió queda en la charla con «× no se corrió», sin contar como un intento más. Pregunta también con `--no-ask`. La cuenta empieza de nuevo en cada turno, con un mensaje tuyo y al resumir la charla; lo que nxy no dejó correr no cuenta. Sin una terminal el paso queda bloqueado y se avisa por la salida de errores.
+
+Una lista del agente se titula **Te pregunta**, con la pregunta adentro. La aclaración de cada opción va en gris a su lado o, si no entra, abajo.
+
+**Con tus palabras.** «No, y decirle qué prefiero» y «Contestar con mis palabras» abren dónde escribir recién al confirmarlas. Con `↑` en el primer renglón, o borrando con el renglón vacío, volvés a las opciones; Esc frena igual. El motivo del no puede ir vacío. En una lista se escribe en el renglón de esa opción: cuando la pregunta es del modelo, lo que escribís es su respuesta; en la lista de otra extensión, la cancela y le llega al modelo como un mensaje.
 
 Una pregunta nueva no toma teclas hasta medio segundo después de aparecer, y cada tecla que llega antes vuelve a empezar la espera: un Enter que venías apretando no la acepta. Si la pregunta pide una respuesta escrita, escribila y Enter.
 
@@ -159,6 +174,7 @@ Una pregunta nueva no toma teclas hasta medio segundo después de aparecer, y ca
 | Moverte en la lista | `↑↓` eligen, Tab completa, Enter usa y Esc cierra |
 | Decirle algo mientras trabaja | Enter se lo dice ahora, dentro del turno en curso |
 | Dejarlo para después | Ctrl+Q lo manda cuando termine. En reposo, Enter y Ctrl+Q envían igual |
+| Modificar lo que espera | Con la caja vacía, `↑` saca de la cola el último y lo trae a la caja, sin frenar. Enter se lo dice ahora, Ctrl+Q lo deja en la cola y Esc lo devuelve como estaba. Si justo se usó, lo avisa. Sin nada en espera, `↑` trae los anteriores |
 | Recuperar lo que espera | Esc frena y devuelve a la caja, en orden, lo que todavía no se usó |
 | Reintentar lo que falló | Si el último turno falló, Ctrl+R manda otra vez tu último mensaje, una sola vez y sin tocar lo que estés escribiendo. Un mensaje que no llegó a salir vuelve a la caja y se manda con Enter |
 | Otro renglón sin enviar | Shift+Enter donde la terminal lo distinga; en todas, Ctrl+J, Alt+Enter o `\` al final y Enter |
@@ -246,6 +262,8 @@ Si no entra todo, se saca en este orden:
 El proyecto se corta al final. Los avisos (que no se piden permisos, que la versión es de prueba) no se sacan. Si no hay lugar ni para el modelo, el gasto queda bajo la caja. En una ventana de menos de 10 renglones no hay renglón de arriba.
 
 El perro va en el inicio y en la pregunta de confianza; en la charla, sólo en el panel, y ahí como mucho el mediano: si no entra entero va el chico y, si tampoco, ninguno.
+
+En trabajos de tres pasos o más el agente lleva una lista de tareas. Con el panel se ve debajo de la charla, en la sección Tareas: cuántas van («2 de 4»), las hechas juntas en un renglón (✓), la que está en curso (●) y las que faltan (○); si no entran todas, dice cuántas más hay. Sin panel, mientras trabaja, la línea de la caja dice la tarea en curso y su número («3 de 4»), con el tiempo al final. La lista queda guardada con la charla y vuelve al retomarla; una que ya está toda hecha se va al empezar el turno siguiente.
 
 ## Leer
 

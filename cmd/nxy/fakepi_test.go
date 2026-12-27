@@ -308,13 +308,34 @@ func fakeArrived(images []fakeImage) string {
 	return said
 }
 
+// The calls of the fake to the tools of nxy, by the message that makes them.
+var fakeNxyCalls = map[string]struct {
+	tool  string
+	input map[string]any
+}{
+	"decidir": {"nxy_ask", map[string]any{"question": "¿Qué base usamos?", "options": []map[string]string{
+		{"label": "SQLite", "about": "Un archivo solo"},
+		{"label": "Postgres", "about": "Un servidor aparte"},
+	}}},
+	"tareas": {"nxy_tasks", map[string]any{"tasks": []map[string]string{
+		{"text": "leer el código", "state": "done"},
+		{"text": "escribir la prueba", "state": "in_progress"},
+		{"text": "correr el CI", "state": "pending"},
+	}}},
+}
+
+// fakeRepeated is the command that "repite" runs over and over.
+const fakeRepeated = "go test ./carrito"
+
 // fakeShellPi speaks the RPC of Pi. "largo" starts a turn that goes on until it
 // is stopped or "termina" comes into it, "colgado" stops reading, "pregunta" asks
 // to choose a color, "limite" is rejected by a usage limit, "falla" is a turn
 // that fails the first time, "lee" answers with what it thought, a command of a
-// long output and a block of code, compact sums up, and any other message is
-// echoed. Uno takes images and Dos does not; a message with images comes back
-// with them, and the echo says their sizes in the order they arrived.
+// long output and a block of code, "decidir" asks with nxy_ask, "tareas" keeps a
+// list with nxy_tasks and goes on as "largo", "repite" runs a command that fails
+// until it is not let, compact sums up, and any other message is echoed. Uno
+// takes images and Dos does not; a message with images comes back with them, and
+// the echo says their sizes in the order they arrived.
 func fakeShellPi() {
 	// two live at once while the shell changes of conversation
 	lock, err := platform.TryLock(os.Getenv(fakePiLockVar))
@@ -402,6 +423,19 @@ func fakeShellPi() {
 	update := func(kind string, index int, delta string) {
 		say(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": kind, "contentIndex": index, "delta": delta}})
 	}
+	// consult asks nxy whether a command runs, as the extension does
+	consult := func(request, call, command string) {
+		args := map[string]string{"command": command}
+		say(map[string]any{"type": "tool_execution_start", "toolCallId": call, "toolName": "bash", "args": args})
+		asked, _ := json.Marshal(map[string]any{"id": call, "tool": "bash", "input": args})
+		say(map[string]any{"type": "extension_ui_request", "id": request, "method": "input",
+			"title": "nxy:permiso", "placeholder": string(asked)})
+	}
+	tries := 0 // of the command that repeats
+	again := func() {
+		tries++
+		consult(fmt.Sprintf("rep%d", tries), fmt.Sprintf("r%d", tries), fakeRepeated)
+	}
 	if os.Getenv(fakeMissingVar) != "" { // as the extension says it
 		say(map[string]any{"type": "extension_ui_request", "id": "p1", "method": "setStatus",
 			"statusKey": "nxy:faltan", "statusText": `["rg","fd"]`})
@@ -422,11 +456,43 @@ func fakeShellPi() {
 				say(map[string]any{"type": "agent_settled", "aborted": false})
 				continue
 			}
+			if call, ok := fakeNxyCalls[c.ID]; ok {
+				var reply struct {
+					Text   string
+					Failed bool
+				}
+				_ = json.Unmarshal([]byte(c.Value), &reply)
+				say(map[string]any{"type": "tool_execution_end", "toolCallId": c.ID, "toolName": call.tool,
+					"result": map[string]any{"content": reply.Text}, "isError": reply.Failed})
+				switch {
+				case c.ID == "decidir":
+					answer("dicho:" + reply.Text)
+					deliver()
+				case strings.Contains(reply.Text, "1 de 3"):
+					answer("anotado") // and the turn goes on
+				default:
+					answer("sin anotar:" + reply.Text)
+				}
+				continue
+			}
 			var verdict struct {
 				Allow  bool
 				Reason string
 			}
 			_ = json.Unmarshal([]byte(c.Value), &verdict) // cancelled: it is a no
+			if strings.HasPrefix(c.ID, "rep") {
+				say(map[string]any{"type": "tool_execution_end", "toolCallId": fmt.Sprintf("r%d", tries), "toolName": "bash",
+					"result": map[string]any{"content": "FALLA"}, "isError": true})
+				if verdict.Allow {
+					again()
+					continue
+				}
+				// the reason ends with what the person said
+				_, told, _ := strings.Cut(verdict.Reason, "pruebes esto: ")
+				answer("probar:" + told)
+				deliver()
+				continue
+			}
 			said := "si"
 			if !verdict.Allow {
 				said = "no:" + verdict.Reason
@@ -530,6 +596,24 @@ func fakeShellPi() {
 					say(map[string]any{"type": "extension_ui_request", "id": fmt.Sprintf("q%d", asked), "method": "input",
 						"title": "nxy:permiso", "placeholder": string(call)})
 					running = true // messages wait for the answer
+					continue
+				}
+				if call, ok := fakeNxyCalls[c.Message]; ok {
+					if !strings.Contains(os.Getenv("NXY_TOOLS"), `"`+call.tool+`"`) {
+						answer("sin la herramienta " + call.tool)
+						say(map[string]any{"type": "agent_settled", "aborted": false})
+						continue
+					}
+					say(map[string]any{"type": "tool_execution_start", "toolCallId": c.Message, "toolName": call.tool, "args": call.input})
+					asked, _ := json.Marshal(map[string]any{"id": c.Message, "tool": call.tool, "input": call.input})
+					say(map[string]any{"type": "extension_ui_request", "id": c.Message, "method": "input",
+						"title": "nxy:memoria", "placeholder": string(asked)})
+					running = true // messages wait
+					continue
+				}
+				if c.Message == "repite" {
+					running, tries = true, 0
+					again()
 					continue
 				}
 				if c.Message == "pregunta" {

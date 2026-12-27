@@ -128,23 +128,26 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	// The tools of the memory, only if nxy has one to give. They are registered
-	// on loading, the same in every Pi of the chat. nxy does the work: without a
-	// clear answer of it nothing is told as done.
-	let memory: { name: string; description: string; parameters: any }[] = [];
+	// The tools of nxy: those of the work and, if it has one to give, those of
+	// the memory. They are registered on loading, the same in every Pi of the
+	// chat. nxy does the work: without a clear answer of it nothing is told as
+	// done.
+	let tools: { name: string; description: string; parameters: any }[] = [];
 	try {
-		memory = JSON.parse(process.env.NXY_TOOLS || "[]");
+		tools = JSON.parse(process.env.NXY_TOOLS || "[]");
 	} catch {
-		memory = [];
+		tools = [];
 	}
-	for (const tool of memory) {
+	// the failure each tool tells without a clear answer
+	const unclear: Record<string, string> = { nxy_ask: "unasked", nxy_tasks: "unlisted", nxy_recall: "unsearched" };
+	for (const tool of tools) {
 		pi.registerTool({
 			...tool,
 			label: tool.name,
 			execute: async (toolCallId: string, params: unknown, signal: AbortSignal | undefined, _update: unknown, ctx: any) => {
 				let reply: { text?: unknown; failed?: boolean } | undefined;
 				try {
-					// The title is reserved: nxy takes it as a tool of the memory.
+					// The title is reserved: nxy takes it as one of its tools.
 					const request = JSON.stringify({ id: toolCallId, tool: tool.name, input: params });
 					reply = JSON.parse((await ctx.ui.input("nxy:memoria", request, { signal })) ?? "");
 				} catch {
@@ -152,7 +155,7 @@ export default function (pi: ExtensionAPI) {
 				}
 				const text = reply?.text;
 				// Pi takes what is thrown as the failure of the tool
-				if (typeof text !== "string") throw new Error(say(tool.name === "nxy_recall" ? "unsearched" : "unsaved"));
+				if (typeof text !== "string") throw new Error(say(unclear[tool.name] ?? "unsaved"));
 				if (reply?.failed) throw new Error(text);
 				return { content: [{ type: "text" as const, text }], details: {} };
 			},

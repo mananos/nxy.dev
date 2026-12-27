@@ -5,12 +5,16 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/filter"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
@@ -38,6 +42,10 @@ func extensionWords(w *words.Words) string {
 		// of a tool of the memory that got no clear answer
 		"unsaved":    w.Say("pi.memory.unanswered"),
 		"unsearched": w.Say("pi.memory.unreached"),
+		// of nxy_ask
+		"unasked": w.Say("pi.ask.unanswered"),
+		// of nxy_tasks
+		"unlisted": w.Say("pi.tasks.unanswered"),
 	})
 	return string(b)
 }
@@ -132,19 +140,17 @@ func (s *Session) permission(r uiRequest) {
 	var p permissionRequest
 	// one that cannot be read is asked about, and is never already allowed
 	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
-	// the tools of the memory of nxy open no file and run nothing: a rule asks
-	// by itself
-	if read && s.opts.Memory != nil && memoryTool(p.Tool) && s.stopping == nil {
+	// the tools of nxy open no file and run nothing: a rule and nxy_ask ask by
+	// themselves
+	if read && s.stopping == nil && (workTool(p.Tool) || s.opts.Memory != nil && memoryTool(p.Tool)) {
 		s.decide(r.ID, verdict{Allow: true})
 		return
 	}
-	covers := reach{covers: chat.CoversOnce}
-	secret := ""
 	if read {
-		dir := s.folder(p.Dir)
+		s.stuck.drop(p.ID)
 		// before any yes, and without asking too
 		if reads(p.Tool) || editing(p.Tool) {
-			if why := blockedWhy(s.opts.Words, dir, p.Tool, p.Input); why != "" {
+			if why := blockedWhy(s.opts.Words, s.folder(p.Dir), p.Tool, p.Input); why != "" {
 				if s.blocked == nil {
 					s.blocked = map[string]bool{}
 				}
@@ -152,30 +158,84 @@ func (s *Session) permission(r uiRequest) {
 				s.decide(r.ID, verdict{Reason: why})
 				return
 			}
-		} else {
+		}
+		// before the permission, and without asking too
+		if again, ok := s.stuck.repeating(p); ok && s.stopping == nil {
+			s.askStuck(r.ID, p, again)
+			return
+		}
+	}
+	s.consult(r.ID, p, read)
+}
+
+// askStuck asks how to go on with a step that gets nowhere.
+func (s *Session) askStuck(request string, p permissionRequest, r repeated) {
+	message := string(p.Input)
+	if command, ok := commandOf(p.Tool, p.Input); ok {
+		message = command
+	}
+	// an id of its own: a yes goes on to the permission, which has that of Pi
+	q := &question{id: request + ":stuck", kind: chat.AskStuck, call: p, request: request, times: r.times}
+	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Times: r.times, Failed: r.failed})
+}
+
+// consult lets a call run if it is free or was allowed, and else asks the person.
+func (s *Session) consult(request string, p permissionRequest, read bool) {
+	covers := reach{covers: chat.CoversOnce}
+	secret := ""
+	var harm chat.Harm
+	if read {
+		dir := s.folder(p.Dir)
+		if !reads(p.Tool) && !editing(p.Tool) {
 			secret = secretArgument(dir, p.Input)
 		}
-		// a command that names keys is asked about every time
-		if secret == "" {
+		if command, ok := commandOf(p.Tool, p.Input); ok {
+			harm = chat.Harm(filter.Harm(command, dir, onDisk))
+		}
+		// a command that names keys or destroys something is asked about every time
+		if secret == "" && harm == "" {
 			covers = s.grants.reach(p.Tool, p.Input)
 		}
 	}
 	// not during a stop: the question is cancelled and the tool does not run
 	if read && s.stopping != nil && reads(p.Tool) {
-		s.respond(uiResponse{Type: "extension_ui_response", ID: r.ID, Cancelled: true})
+		s.respond(uiResponse{Type: "extension_ui_response", ID: request, Cancelled: true})
 		return
 	}
-	if read && s.stopping == nil && secret == "" && (reads(p.Tool) || s.grants.allows(covers)) {
-		s.count(p)
-		s.decide(r.ID, verdict{Allow: true})
+	if read && s.stopping == nil && secret == "" && harm == "" && (reads(p.Tool) || s.grants.allows(covers)) {
+		s.ran(p)
+		s.decide(request, verdict{Allow: true})
 		return
 	}
-	q := &question{id: r.ID, kind: chat.AskPermission, reach: covers, call: p}
+	q := &question{id: request, kind: chat.AskPermission, reach: covers, call: p}
 	message := string(p.Input)
 	if command, ok := commandOf(p.Tool, p.Input); ok {
 		message = command
 	}
-	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret})
+	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret, Harm: harm})
+}
+
+// ran keeps what is followed of a call that is let run.
+func (s *Session) ran(p permissionRequest) {
+	s.count(p)
+	s.stuck.start(p)
+}
+
+// statPath looks at the disk; a test sees what is asked of it.
+var statPath = os.Stat
+
+// onDisk tells what there is at a path. What cannot be looked at is taken as a
+// file that exists. A path of the network is not looked at: that would connect to
+// its host before the person answers.
+func onDisk(path string) (found, folder bool) {
+	if strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
+		return true, false
+	}
+	info, err := statPath(path)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist), false
+	}
+	return true, info.IsDir()
 }
 
 // folder is the one Pi resolves relative paths against.

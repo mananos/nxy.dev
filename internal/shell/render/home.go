@@ -101,7 +101,7 @@ func (h home) Rows(width, height int) [][]canvas.Cell {
 		return nil
 	}
 	said := h.said.Rows(width, height)
-	if h.view.Marked > 0 && len(said) >= height { // the one marked is seen
+	if h.view.Recents.Marked > 0 && len(said) >= height { // the one marked is seen
 		said = said[len(said)-height+1:]
 	}
 	free := height - len(said)
@@ -113,7 +113,7 @@ func (h home) Rows(width, height int) [][]canvas.Cell {
 	// with a list or another view open the keys are its
 	if h.view.Menu == nil && h.view.List == nil && h.view.Pane == nil {
 		list = recentRows(h.view, wide, free, h.noColor)
-		if h.view.Marked > 0 && len(list) == 0 {
+		if h.view.Recents.Marked > 0 && len(list) == 0 {
 			list = recentRows(h.view, wide, height-len(said), h.noColor)
 		}
 	}
@@ -147,13 +147,13 @@ func (h home) Rows(width, height int) [][]canvas.Cell {
 // it was, under their title and in at most height rows, among which is the one
 // marked.
 func recentRows(v View, width, height int, noColor bool) []row {
-	if len(v.Recent) == 0 || height <= 0 {
+	if len(v.Recents.List) == 0 || height <= 0 {
 		return nil
 	}
 	look := looks(noColor)
 	var out []row
-	for i, r := range v.Recent {
-		marked := v.Marked == i+1
+	for i, r := range v.Recents.List {
+		marked := v.Recents.Marked == i+1
 		lead := canvas.Cells("    ", canvas.Style{})
 		if marked {
 			lead = append(canvas.Cells("  ", canvas.Style{}), canvas.Cells("› ", look(canvas.Yellow, 0, true))...)
@@ -171,7 +171,7 @@ func recentRows(v View, width, height int, noColor bool) []row {
 	if len(out) < height {
 		return append([]row{title}, out...)
 	}
-	out, _ = window(out, max(v.Marked-1, 0), height)
+	out, _ = window(out, max(v.Recents.Marked-1, 0), height)
 	return out
 }
 
@@ -248,7 +248,7 @@ func homeTitle(v View, noColor bool) (title, right []canvas.Cell) {
 // homeKeys are the keys under the box at the start.
 func homeKeys(v View) string {
 	switch {
-	case v.Marked > 0:
+	case v.Recents.Marked > 0:
 		return v.Words.Say("shell.home.keys.marked")
 	case unseen(v):
 		return v.Words.Say("shell.box.keys_blind")
@@ -258,7 +258,7 @@ func homeKeys(v View) string {
 		return v.Words.Say("shell.box.keys")
 	}
 	keys := v.Words.Say("shell.home.keys.empty")
-	if len(v.Recent) > 0 {
+	if len(v.Recents.List) > 0 {
 		keys = v.Words.Say("shell.home.keys.down") + " · " + keys
 	}
 	return keys

@@ -20,6 +20,7 @@ const (
 	italic
 	code
 	attention // yellow: what asks to be looked at
+	harmful   // orange: what a command destroys
 	live      // what is running
 	good      // what was searched for
 	mine      // the bar of what the person said
@@ -45,7 +46,7 @@ const (
 // colors, which follow the theme of the terminal.
 var (
 	colored = [styleCount]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
-		code: {Fg: canvas.Gold}, attention: {Fg: canvas.Index(3)},
+		code: {Fg: canvas.Gold}, attention: {Fg: canvas.Index(3)}, harmful: {Fg: canvas.Warning},
 		live: {Bold: true, Fg: canvas.Yellow}, good: {Fg: canvas.Good},
 		mine: {Fg: canvas.Gold}, codeText: {Fg: canvas.Text}, codeKeyword: {Fg: canvas.Keyword},
 		codeName: {Fg: canvas.Name}, codeString: {Fg: canvas.Literal}, codeNumber: {Fg: canvas.Number},
@@ -55,7 +56,7 @@ var (
 		tableHead: {Fg: canvas.Secondary}}
 	// the parts of code are left as the terminal writes
 	colorless = [styleCount]canvas.Style{plain: {}, bold: {Bold: true}, dim: {Dim: true}, italic: {Italic: true},
-		code: {}, attention: {Bold: true}, live: {Bold: true}, good: {}, mine: {Bold: true}, codeLang: {Dim: true},
+		code: {}, attention: {Bold: true}, harmful: {Bold: true}, live: {Bold: true}, good: {}, mine: {Bold: true}, codeLang: {Dim: true},
 		headingTop: {Bold: true}, headingSecond: {Bold: true, Reverse: true},
 		tableHead: {Bold: true}}
 )

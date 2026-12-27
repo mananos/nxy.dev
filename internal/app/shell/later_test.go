@@ -22,8 +22,8 @@ func TestSendLater(t *testing.T) {
 		w.gets("uno")
 		w.type_("dos\r")
 		w.type_("tres\x11")
-		w.expect("va ahora: dos")
-		w.expect("cuando termine: tres")
+		w.expect("│ dos")
+		w.expect("│ tres")
 		w.accept(nil)
 		w.gets("dos")
 		w.accept(nil)
@@ -35,8 +35,8 @@ func TestSendLater(t *testing.T) {
 		w := start(t)
 		w.happen(working, chat.Event{Type: chat.Queue,
 			Queue: &chat.Pending{Steering: []string{"ya"}, FollowUp: []string{"luego"}}})
-		w.expect("va ahora: ya")
-		w.expect("cuando termine: luego")
+		w.expect("│ ya")
+		w.expect("│ luego")
 	})
 
 	t.Run("at rest both send", func(t *testing.T) {
@@ -86,7 +86,7 @@ func TestSendLater(t *testing.T) {
 		w.gets("enviando")
 		w.type_("para el final\x11")
 		w.type_("para ya\r")
-		w.expect("va ahora: para ya")
+		w.expect("│ para ya")
 		w.type_("\x1b")
 		w.asked()
 		w.accept(nil)
@@ -97,7 +97,7 @@ func TestSendLater(t *testing.T) {
 		w.type_("\r")
 		w.gets("ahora\nluego\npara el final\npara ya")
 		w.accept(nil)
-		if strings.Contains(w.frame(), "cuando termine:") {
+		if strings.Contains(w.frame(), "Esperan a que termine") {
 			t.Fatalf("still waiting:\n%s", w.frame())
 		}
 	})

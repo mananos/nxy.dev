@@ -213,14 +213,14 @@ func TestMemoryTools(t *testing.T) {
 		}
 	})
 
-	t.Run("without memory there are no tools", func(t *testing.T) {
+	t.Run("without memory there are no tools of it", func(t *testing.T) {
 		c := open(t, Options{})
 		c.answerAsk("nxy_learn", `{"text":"x"}`, chat.Answer{Confirmed: &no})
 		if it := c.memorize("nxy_learn", `{"text":"x"}`); !it.Failed {
 			t.Errorf("tool = %+v", it)
 		}
 		for _, e := range c.received() {
-			if e.Argv != nil && e.Tools != "" {
+			if e.Argv != nil && (strings.Contains(e.Tools, "nxy_learn") || strings.Contains(e.Tools, "nxy_recall")) {
 				t.Errorf("NXY_TOOLS = %q", e.Tools)
 			}
 		}

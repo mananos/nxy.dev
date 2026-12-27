@@ -56,7 +56,7 @@ func TestBoxPlate(t *testing.T) {
 		chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después"}}})
 	got = draw(View{Chat: c, Hint: "una pista"})
 	rule(got, " nxy")
-	mustContain(t, got, "Reintento 2: falló el proveedor\n  cuando termine: después\n  una pista\n╭─ nxy ─")
+	mustContain(t, got, "Reintento 2: falló el proveedor\n  Esperan a que termine\n  │ después\n  una pista\n╭─ nxy ─")
 
 	// what waits for the person
 	var q chat.Chat

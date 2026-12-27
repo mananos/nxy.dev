@@ -81,6 +81,9 @@ type Chat struct {
 	Brief      string   `json:"brief,omitempty"`   // the Text of the last Briefed
 	// Context is the last one reported; nil if none was.
 	Context *ContextUse `json:"context,omitempty"`
+	// Tasks is the last list of the model. One that is all done goes when the
+	// next turn starts.
+	Tasks []Task `json:"tasks,omitempty"`
 }
 
 // LastReply is the last thing the model answered, as it wrote it: its text since
@@ -121,6 +124,9 @@ func (c *Chat) apply(e Event, at time.Time) int {
 		if !c.Turn.Running {
 			c.Turn = Turn{Running: true, Start: len(c.Items), Began: at}
 			c.Retry = nil
+			if !slices.ContainsFunc(c.Tasks, func(t Task) bool { return t.State != TaskDone }) {
+				c.Tasks = nil
+			}
 		}
 	case TurnEnded:
 		return c.end(e, at)
@@ -165,6 +171,8 @@ func (c *Chat) apply(e Event, at time.Time) int {
 		c.Context = e.Context
 	case Briefed:
 		c.Brief = e.Text
+	case Tasks:
+		c.Tasks = e.Tasks
 	}
 	return len(c.Items)
 }

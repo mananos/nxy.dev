@@ -82,6 +82,9 @@ type Chat interface {
 	SendLater(text string, images ...chat.Image) error
 	// Answer replies to an open question. It may take long.
 	Answer(id string, a chat.Answer) error
+	// Withdraw takes a message out of the queue, without stopping anything; false
+	// if it was used already. It may take long.
+	Withdraw(text string, later bool) (bool, error)
 	// Stop ends the running turn and returns what was waiting in the queue. It
 	// may take long.
 	Stop() chat.Pending

@@ -433,7 +433,7 @@ func TestShellNoProvider(t *testing.T) {
 		s.type_("\r")
 		store.chose(t, "a")
 		s.type_("hola\r")
-		s.expect("va ahora: hola")
+		s.expect("│ hola")
 		close(opening)
 		s.expect(title)
 		s.esc()

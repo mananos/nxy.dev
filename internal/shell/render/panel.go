@@ -21,7 +21,8 @@ type section []row
 // panelSections are the sections of the panel, in rows of at most width cells.
 // One without data is not there.
 func panelSections(v View, width int, noColor bool) []section {
-	return slices.DeleteFunc([]section{modelSection(v, width, noColor), chatSection(v, width, noColor)},
+	return slices.DeleteFunc([]section{modelSection(v, width, noColor), chatSection(v, width, noColor),
+		tasksSection(v, width, noColor)},
 		func(s section) bool { return len(s) == 0 })
 }
 

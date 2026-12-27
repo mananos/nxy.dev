@@ -116,7 +116,7 @@ func TestImages(t *testing.T) {
 	text = "[imagen 1]"
 	one := []input.Placed{placed(text, "[imagen 1]", picture(1280, 720, ""))}
 	home := startView()
-	home.Words, home.Marked, home.Text, home.Cursor, home.Images = es, 0, text, len(text), one
+	home.Words, home.Recents.Marked, home.Text, home.Cursor, home.Images = es, 0, text, len(text), one
 	home.Width = 100
 	got, _ = draw(home)
 	mustContain(t, got, "1280 x 720", "Ctrl+V pega texto o imagen")
@@ -177,7 +177,7 @@ func TestImagesConsole(t *testing.T) {
 
 	// the key, over a conversation and at the start
 	home := startView()
-	home.Words, home.Marked, home.Width, home.Height = es, 0, 100, 30
+	home.Words, home.Recents.Marked, home.Width, home.Height = es, 0, 100, 30
 	for _, keeps := range []bool{false, true} {
 		v := boxed("[imagen 1]", 90, keeps)
 		home.Text, home.Cursor, home.Images = v.Text, v.Cursor, v.Images
@@ -214,7 +214,7 @@ func TestImagesConsole(t *testing.T) {
 
 	// at the start the notice begins where the frame does
 	home = startView()
-	home.Words, home.Marked, home.Width, home.Height = es, 0, 150, 40
+	home.Words, home.Recents.Marked, home.Width, home.Height = es, 0, 150, 40
 	home.Hint = "Uno no ve imágenes"
 	got, s := draw(home)
 	column := func(text string) int {

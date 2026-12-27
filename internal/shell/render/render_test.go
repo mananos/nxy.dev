@@ -9,6 +9,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/screentest"
+	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -304,7 +305,7 @@ Enter envía    /help comandos`
 		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
 			Ask: &AskView{ID: "q"}}))
 		mustContain(t, s.text(), "ojo", "Se resumió la charla", "Permiso para edit", "Reintento 2 de 3",
-			"falló el proveedor", "cuando termine: después esto", "una pista", "Sí, esta vez", "no pide permisos")
+			"falló el proveedor", "Esperan a que termine", "│ después esto", "una pista", "Sí, esta vez", "no pide permisos")
 		if strings.Contains(s.text(), "dos") || !s.CursorHidden() {
 			t.Errorf("the box of messages shows with a permission open:\n%s", s.text())
 		}
@@ -521,7 +522,7 @@ func TestRenderAsk(t *testing.T) {
 	// a title too long for the plate is whole in the box
 	title := "Cuál de todas " + strings.Repeat("muy ", 30) + "fin"
 	got = draw(chat.Ask{Kind: chat.AskSelect, Title: title, Options: []string{"alfa"}}, AskView{})
-	mustContain(t, got, " te espera ─")
+	mustContain(t, got, " Te pregunta ─")
 	mustContain(t, strings.Join(strings.Fields(got), " "), title)
 
 	// a permission that does not fit is gone through, saying how much is left
@@ -611,7 +612,84 @@ func TestRenderAsk(t *testing.T) {
 		t.Errorf("the box shows while the reason is written:\n%s", got)
 	}
 	got = draw(chat.Ask{Kind: chat.AskSelect, Title: "Cuál", Options: []string{"alfa"}}, AskView{Selected: 2, Writing: true})
-	mustContain(t, got, "› Contestar con mis palabras", "Escribí tu respuesta")
+	mustContain(t, got, "  alfa\n  › Escribí tu respuesta")
+}
+
+// A permission of a command that harms says so over it, and comes on the no.
+func TestAskHarm(t *testing.T) {
+	for lang, said := range map[string]map[chat.Harm]string{
+		"es": {chat.HarmDelete: "Este comando borra archivos", chat.HarmOverwrite: "Este comando pisa archivos que ya existen", chat.HarmDiscard: "Este comando descarta trabajo de git", chat.HarmUnknown: "No se puede saber qué hace este comando: puede borrar archivos"},
+		"en": {chat.HarmDelete: "This command deletes files", chat.HarmOverwrite: "This command overwrites existing files", chat.HarmDiscard: "This command discards git work", chat.HarmUnknown: "There is no telling what this command does: it may delete files"},
+	} {
+		w := words.New(lang)
+		for harm, warning := range said {
+			ask := chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "rm -rf dist/", Covers: chat.CoversOnce, Harm: harm}
+			var roles []Role
+			for _, c := range Choices(w, ask) {
+				roles = append(roles, c.Role)
+			}
+			if !slices.Equal(roles, []Role{RoleNo, RoleWhy, RoleYes}) || Marked(w, ask) != 1 {
+				t.Errorf("%s %s: roles %v, marked %d", lang, harm, roles, Marked(w, ask))
+			}
+			var c chat.Chat
+			apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &ask})
+			s := newScreen(t, 90, 30)
+			s.write((&Painter{Words: w}).Paint(View{Words: w, Chat: c, Width: 90, Height: 30, Ask: &AskView{ID: "q", Selected: 1}}))
+			got := s.text()
+			at, command := strings.Index(got, warning), strings.Index(got, "rm -rf dist/")
+			if at < 0 || command < at {
+				t.Errorf("%s %s: the warning is not over the command:\n%s", lang, harm, got)
+			}
+			for _, no := range []string{"$ rm", w.Say("shell.permission.command")} {
+				if strings.Contains(got, no) {
+					t.Errorf("%s %s: %q is in:\n%s", lang, harm, no, got)
+				}
+			}
+			mustContain(t, got, "› "+w.Say("shell.ask.deny"))
+			for y := range 30 {
+				row := s.Row(y)
+				if col := strings.Index(row, warning); col >= 0 {
+					if st := s.Cell(y, len([]rune(row[:col]))).Style; st.Fg != canvas.Warning {
+						t.Errorf("%s %s: the warning is not orange: %+v", lang, harm, st)
+					}
+				}
+				if col := strings.Index(row, "rm -rf"); col >= 0 && !s.Cell(y, len([]rune(row[:col]))).Style.Bold {
+					t.Errorf("%s %s: the command is not bold", lang, harm)
+				}
+			}
+		}
+	}
+	// with a file with keys both are said
+	ask := chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "rm .env", Covers: chat.CoversOnce, Harm: chat.HarmDelete, Secret: ".env"}
+	var c chat.Chat
+	apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &ask})
+	s := newScreen(t, 90, 30)
+	s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 30, Ask: &AskView{ID: "q", Selected: 1}}))
+	mustContain(t, s.text(), "Este comando borra archivos", "nombra un archivo con claves: .env")
+}
+
+// A list is titled as a question to the person, says beside each option what it
+// is, under it where it does not fit, and is answered on the row of its own.
+func TestAskWithOptions(t *testing.T) {
+	ask := chat.Ask{Kind: chat.AskSelect, Title: "¿Qué pasa?", Own: true,
+		Options: []string{"Es cero", "No se muestra"}, About: []string{"se ve como cero", "desaparece el renglón entero del total"}}
+	var c chat.Chat
+	apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &ask})
+	draw := func(width int, view AskView) string {
+		view.ID = "q"
+		s := newScreen(t, width, 24)
+		s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: width, Height: 24, Ask: &view}))
+		return s.text()
+	}
+	got := draw(80, AskView{Selected: 1})
+	mustContain(t, got, "Te pregunta", "¿Qué pasa?\n\n", "› Es cero   se ve como cero\n",
+		"  No se muestra   desaparece el renglón entero del total\n", "  Contestar con mis palabras")
+	mustContain(t, draw(44, AskView{Selected: 1}), "  No se muestra\n      desaparece el renglón")
+	got = draw(80, AskView{Selected: 3, Writing: true, Text: "otra cosa", Cursor: 9})
+	mustContain(t, got, "  Es cero   se ve como cero\n", "del total\n  › otra cosa", "Enter contestar", "↑ volver a las opciones")
+	if strings.Contains(got, "Contestar con mis palabras") || strings.Contains(got, "Esc frenar") {
+		t.Errorf("the option stays beside what is written:\n%s", got)
+	}
 }
 
 // What did not change is not sent again, until the screen is taken as lost.
@@ -856,7 +934,7 @@ func TestRenderLanguages(t *testing.T) {
 		{name: "working", view: View{Chat: chatOf(started)}, es: []string{"Trabajando…"}, en: []string{"Working…"}},
 		{name: "compacting and queue", view: View{Chat: chatOf(chat.Event{Type: chat.Compacting},
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"y"}}})},
-			es: []string{"Resumiendo la charla…", "cuando termine: y"}, en: []string{"Summing up the chat…", "when it finishes: y"}},
+			es: []string{"Resumiendo la charla…", "│ y"}, en: []string{"Summing up the chat…", "│ y"}},
 		{name: "compacted", view: View{Chat: chatOf(chat.Event{Type: chat.Compacted})},
 			es: []string{"— Se resumió la charla —"}, en: []string{"— The chat was summed up —"}},
 		{name: "retry", view: retry(chat.Attempt{Number: 2, Trouble: chat.TroubleServer, Error: "e"}),
@@ -905,8 +983,8 @@ func TestRenderLanguages(t *testing.T) {
 			es: []string{"› No, y decirle qué prefiero", "si querés, escribí qué preferís que haga", "Enter contestar que no", "volver a las opciones"},
 			en: []string{"› No, and tell it what I'd rather", "if you like, type what you would rather it did", "Enter answer no", "back to the options"}},
 		{name: "own words", view: asks(chat.Ask{Kind: chat.AskSelect, Title: "?", Options: []string{"alfa"}}, AskView{Selected: 2, Writing: true}),
-			es: []string{"› Contestar con mis palabras", "Escribí tu respuesta", "Enter contestar"},
-			en: []string{"› Answer in my own words", "Type your answer", "Enter answer"}},
+			es: []string{"› Escribí tu respuesta", "Enter contestar"},
+			en: []string{"› Type your answer", "Enter answer"}},
 		{name: "input", view: asks(chat.Ask{Kind: chat.AskInput, Title: "?"}, AskView{}),
 			es: []string{"Escribí la respuesta y Enter:"}, en: []string{"Type your answer, then Enter:"}},
 		{name: "editor", view: asks(chat.Ask{Kind: chat.AskEditor, Title: "?"}, AskView{}),

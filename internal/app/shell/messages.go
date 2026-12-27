@@ -42,6 +42,9 @@ type outbox struct {
 	// retried: the failure was tried again, or a message went back to the box
 	// since, until a turn starts or ends
 	retried bool
+	edit    *editing // the one being changed, nil if none
+	// returned is the one the engine gave back to be changed during a stop
+	returned []input.Draft
 }
 
 // add puts a message after those that wait; later, for the running turn to end.
@@ -162,6 +165,9 @@ func (q *outbox) delivered(err error) (back []input.Draft, wait bool) {
 	if err != nil && q.coming == m {
 		q.expectNo()
 	}
+	if err != nil {
+		q.forgetOnWay() // it was to be changed: it did not get there
+	}
 	switch {
 	case err == nil:
 		q.rejected = nil
@@ -196,7 +202,15 @@ func (q *outbox) drop() input.Draft {
 	if q.coming == m {
 		q.expectNo()
 	}
+	q.forgetOnWay()
 	return m.draft
+}
+
+// forgetOnWay gives up changing the message on its way.
+func (q *outbox) forgetOnWay() {
+	if q.edit != nil && q.edit.onWay {
+		q.edit = nil
+	}
 }
 
 // takeBack gives first and what waits, which waits no more.
@@ -239,6 +253,11 @@ func (q *outbox) stop() bool {
 	q.stopping = true
 	q.expectNo()
 	q.held, q.waiting = q.waiting, nil
+	// one already in the box stays there, as any draft
+	q.forgetOnWay()
+	if q.edit != nil && !q.edit.taking {
+		q.edit = nil
+	}
 	if q.sending != nil {
 		q.sending.stopped = true
 	}
@@ -251,11 +270,11 @@ func (q *outbox) stoppedWith(queued chat.Pending) { q.stopped = &queued }
 // settle ends the stop, once the engine stopped and the message on its way, if
 // any, has its answer: it gives what goes back to the box.
 func (q *outbox) settle() (back []input.Draft, ok bool) {
-	if !q.stopping || q.stopped == nil || q.sending != nil {
+	if !q.stopping || q.stopped == nil || q.sending != nil || q.edit != nil {
 		return nil, false
 	}
-	back = append(q.recovered(*q.stopped), waiting(q.held)...)
-	q.stopping, q.stopped, q.held = false, nil, nil
+	back = append(append(q.recovered(*q.stopped), q.returned...), waiting(q.held)...)
+	q.stopping, q.stopped, q.held, q.returned = false, nil, nil, nil
 	return back, true
 }
 
@@ -267,11 +286,12 @@ func (q *outbox) unreject() []input.Draft {
 }
 
 // another forgets what was of the conversation that was left.
-func (q *outbox) another() { q.rejected, q.given, q.retried = nil, nil, false }
+func (q *outbox) another() { q.rejected, q.given, q.retried, q.edit = nil, nil, false, nil }
 
-// pending reports whether a message waits or is on its way, or a stop is.
+// pending reports whether a message waits, is being changed or is on its way, or
+// a stop is.
 func (q *outbox) pending() bool {
-	return q.sending != nil || len(q.waiting) > 0 || q.stopping
+	return q.sending != nil || len(q.waiting) > 0 || q.stopping || q.edit != nil
 }
 
 // noRetry reports whether the messages do not let a failed turn be tried again.
@@ -295,8 +315,8 @@ func (q *outbox) sent(c chat.Chat) (d input.Draft, at time.Time, ok bool) {
 // the conversation c already shows.
 func (q *outbox) queued(c chat.Chat, queue chat.Pending) chat.Pending {
 	var here []message
-	if m := q.sending; m != nil && m != q.coming && !m.stopped && !m.arrived(c) {
-		here = append(here, *m)
+	if q.ahead(c) {
+		here = append(here, *q.sending)
 	}
 	here = append(append(here, q.held...), q.waiting...)
 	queue.Steering, queue.FollowUp = slices.Clip(queue.Steering), slices.Clip(queue.FollowUp)

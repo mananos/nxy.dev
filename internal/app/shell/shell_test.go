@@ -161,6 +161,8 @@ func (e *engine) SendLater(text string, images ...chat.Image) error {
 	return e.Send(later+text, images...)
 }
 
+func (e *engine) Withdraw(string, bool) (bool, error) { return false, nil }
+
 func (e *engine) Stop() chat.Pending {
 	e.stops <- struct{}{}
 	return <-e.stopped
@@ -335,14 +337,14 @@ func TestShell(t *testing.T) {
 		w.type_("uno\r")
 		w.gets("uno")
 		w.type_("dos\r")
-		w.expect("va ahora: dos")
+		w.expect("│ dos")
 		w.nothingSent()
 		w.accept(nil)
 		w.gets("dos")
 		w.accept(nil)
 		w.happen(chat.Event{Type: chat.TurnStarted},
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: []string{"tres"}}})
-		w.expect("va ahora: tres")
+		w.expect("│ tres")
 	})
 
 	t.Run("esc stops and gives the queue back to the box", func(t *testing.T) {
@@ -352,7 +354,7 @@ func TestShell(t *testing.T) {
 		w.type_("enviando\r")
 		w.gets("enviando")
 		w.type_("esperando\r")
-		w.expect("va ahora: esperando")
+		w.expect("│ esperando")
 		w.type_("\x1b")
 		w.asked()
 		w.accept(errors.New("se frenó antes"))

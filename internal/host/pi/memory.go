@@ -1,7 +1,6 @@
 package pi
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -17,8 +16,8 @@ import (
 var memoryTools []byte
 
 const (
-	memoryTitle = "nxy:memoria" // of the input that runs a tool of the memory
-	// toolsVar is how the extension is given the tools of the memory.
+	memoryTitle = "nxy:memoria" // of the input that runs a tool of nxy
+	// toolsVar is how the extension is given the tools of nxy.
 	toolsVar = "NXY_TOOLS"
 
 	learnTool  = "nxy_learn"
@@ -69,14 +68,21 @@ func memoryTool(name string) bool {
 	return name == learnTool || name == ruleTool || name == recallTool
 }
 
-// toolsValue is the value of toolsVar: empty without memory.
+// toolsValue is the value of toolsVar: the tools of the work and, with memory,
+// its own too.
 func (s *Session) toolsValue() string {
-	if s.opts.Memory == nil {
-		return ""
+	files := [][]byte{workTools}
+	if s.opts.Memory != nil {
+		files = append(files, memoryTools)
 	}
-	var out bytes.Buffer
-	_ = json.Compact(&out, memoryTools) // TestMemoryTools reads it
-	return out.String()
+	var tools []json.RawMessage
+	for _, f := range files {
+		var some []json.RawMessage
+		_ = json.Unmarshal(f, &some) // TestAskTool reads them
+		tools = append(tools, some...)
+	}
+	b, _ := json.Marshal(tools) // just read as JSON: it cannot fail
+	return string(b)
 }
 
 // memorize runs a tool of the memory. The database is used aside, and a rule is

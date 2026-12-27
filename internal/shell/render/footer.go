@@ -44,10 +44,10 @@ type View struct {
 	Title, Project, Branch string
 	// ModelName is what the model in use is called, empty if it is not known.
 	ModelName string
-	// Recent are the saved conversations offered at the start, and Marked the
-	// number of the one Enter would go on with, 0 for none.
-	Recent []Recent
-	Marked int
+	// Recents are the saved conversations offered at the start.
+	Recents Recents
+	// Editing: a message was taken out of the queue to be changed.
+	Editing Editing
 	// Animate: while there is work, a light runs by the clock of Now. It takes
 	// colors.
 	Animate bool
@@ -65,6 +65,22 @@ type View struct {
 	open  []int
 	known bool
 }
+
+// Recents are the saved conversations offered at the start, and Marked the
+// number of the one Enter would go on with, 0 for none.
+type Recents struct {
+	List   []Recent
+	Marked int
+}
+
+// Editing is where the message being changed waited, if one is.
+type Editing int
+
+const (
+	NotEditing   Editing = iota
+	EditingNow           // among those that go now
+	EditingLater         // among those that wait for the turn to end
+)
 
 // bottomRows is what goes below the conversation.
 type bottomRows struct {
@@ -255,16 +271,29 @@ func statusLines(v View) []line {
 	if c.Compacting && (c.Retry != nil || waiting(v) || v.Menu != nil || v.Find != nil) {
 		out = append(out, text(v.Words.Say("shell.status.compacting"), dim))
 	}
-	queued := func(said string) {
-		out = append(out, line{spans: []span{{said, dim}}, cut: true})
-	}
-	for _, m := range c.Queue.Steering {
-		queued(v.Words.Say("shell.status.steering", "message", oneLine(m)))
-	}
-	for _, m := range c.Queue.FollowUp {
-		queued(v.Words.Say("shell.status.follow_up", "message", oneLine(m)))
-	}
+	out = append(out, queueLines(v, v.Words.Say("shell.status.steering"), c.Queue.Steering, EditingNow)...)
+	out = append(out, queueLines(v, v.Words.Say("shell.status.follow_up"), c.Queue.FollowUp, EditingLater)...)
 	return append(out, hintLines(v)...)
+}
+
+// queueLines is a group of the messages that wait, under its name, with a bar
+// each; the one being changed is told in its place, if it was of this group.
+func queueLines(v View, name string, messages []string, group Editing) []line {
+	edited := v.Editing == group
+	if len(messages) == 0 && !edited {
+		return nil
+	}
+	out := []line{text(name, dim)}
+	barred := func(said string, s style) {
+		out = append(out, line{spans: []span{{"│ ", s}, {said, s}}, cut: true})
+	}
+	for _, m := range messages {
+		barred(oneLine(m), dim)
+	}
+	if edited {
+		barred(v.Words.Say("shell.status.editing"), attention)
+	}
+	return out
 }
 
 // hintLines is what whoever runs the shell has to say.

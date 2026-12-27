@@ -18,7 +18,7 @@ func (s *Session) Compact(notes string) error {
 // refuses says why Pi is not to be told to compact now, nil if it can be.
 func (s *Session) refuses() error {
 	switch {
-	case s.running, s.compacting, s.stopping != nil, len(s.pending) > 0, s.summingUp():
+	case s.running, s.compacting, s.stopping != nil, s.withdrawing != nil, len(s.pending) > 0, s.summingUp():
 		return words.NewFault("pi.compact.busy")
 	}
 	return s.missing // nothing is sent to another model than the one asked for

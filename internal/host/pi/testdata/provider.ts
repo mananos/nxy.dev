@@ -1,6 +1,7 @@
 // Only for the tests: a provider without an account that calls no model. A
 // message "<tool> <json>" asks for that tool, and the result of a tool, or the
-// reason it was blocked, is said back; "carpeta" says the folder of Claude that
+// reason it was blocked, is said back, and any other message is echoed; "carpeta"
+// says the folder of Claude that
 // is set, "herramientas" the names of the tools declared to the model, and
 // "memoria" what nxy adds to the prompt and to the tools. A
 // request to sum up the conversation gets a summary, or, asked to take care of
@@ -96,6 +97,8 @@ function stream(model: any, context: any, options?: any) {
 			if (asked === "despacio") reply = "listo.";
 			const images = typeof last.content === "string" ? [] : last.content.filter((part: any) => part.type === "image");
 			if (images.length) reply = `imágenes: ${images.map((i: any) => `${i.mimeType} ${widthOf(i)}`).join(", ")}.`;
+			// any other message, as those that waited in the queue while a tool ran
+			if (!reply && !/^\S+ \{/.test(asked)) reply = `eco: ${asked}.`;
 		}
 		if (last.role === "toolResult" || reply) {
 			const text = reply || "resultado: " + textOf(last.content);
