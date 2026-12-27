@@ -31,7 +31,7 @@ func (s *Session) Restart() error {
 func (s *Session) restart(reply chan error) {
 	switch {
 	case s.restarting != nil, s.running, s.compacting, s.stopping != nil, s.preparing,
-		len(s.pending) > 0, len(s.calls) > 0, len(s.asked) > 0:
+		s.withdrawing != nil, len(s.pending) > 0, len(s.calls) > 0, len(s.asked) > 0:
 		reply <- words.NewFault("pi.restart.busy")
 	case s.proc == nil:
 		reply <- s.launch()

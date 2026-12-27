@@ -84,13 +84,16 @@ type Options struct {
 // Session is a conversation with a Pi process, which is launched again if it
 // dies. Its methods may be called from any goroutine.
 type Session struct {
-	sends    chan sendRequest
-	stops    chan chan chat.Pending
-	restarts chan chan error
-	records  chan incoming
-	expired  chan string
-	answers  chan answerRequest
-	lapsed   chan *question
+	sends chan sendRequest
+	stops chan chan chat.Pending
+	takes chan withdrawRequest
+	// withdraws is held by the Withdraw under way
+	withdraws sync.Mutex
+	restarts  chan chan error
+	records   chan incoming
+	expired   chan string
+	answers   chan answerRequest
+	lapsed    chan *question
 	// memorized brings the operations of the memory, done aside; remembering
 	// counts those under way
 	memorized   chan remembered
@@ -127,12 +130,15 @@ type Session struct {
 	queue      chat.Pending // the messages Pi holds
 	stopping   *stopping    // nil unless a Stop is under way
 	restarting *restarting  // nil unless a Restart is under way
-	reported   string       // session file of the last Session event
-	calls      map[string]*call
-	grants     grants          // what was allowed for the whole Session
-	blocked    map[string]bool // calls nxy blocked and that did not end yet
+	// withdrawing is nil unless a Withdraw is under way
+	withdrawing *withdrawal
+	reported    string // session file of the last Session event
+	calls       map[string]*call
+	grants      grants          // what was allowed for the whole Session
+	blocked     map[string]bool // calls nxy blocked and that did not end yet
 	// written are the lines of the writes let run and that did not end yet
 	written  map[string]edit
+	stuck    stuck  // the steps of the turn that repeat
 	home     string // folder of nxy
 	provider string // of the last Model event
 	// sees says of each model, by provider/id, if it takes images; one Pi did
@@ -281,6 +287,7 @@ func Open(o Options) (*Session, error) {
 		grants:    grants{all: o.NoAsk, dir: o.Dir},
 		sends:     make(chan sendRequest),
 		stops:     make(chan chan chat.Pending),
+		takes:     make(chan withdrawRequest),
 		restarts:  make(chan chan error),
 		records:   make(chan incoming, 64),
 		expired:   make(chan string),
@@ -405,6 +412,12 @@ func (s *Session) loop() {
 			s.proc.tree.Kill()
 		case reply := <-s.stops:
 			s.stop(reply)
+		case req := <-s.takes:
+			if quit == nil {
+				req.reply <- withdrawn{err: ErrClosed}
+				continue
+			}
+			s.take(req)
 		case in := <-s.records:
 			s.receive(in, quit == nil)
 		case id := <-s.expired:
@@ -450,6 +463,7 @@ func (s *Session) loop() {
 		case <-kill:
 			s.proc.tree.Kill()
 		}
+		s.advance()
 		s.stopIfDone()
 	}
 }
@@ -529,6 +543,10 @@ func (s *Session) send(req sendRequest) {
 		s.stopping.held = append(s.stopping.held, req)
 		return
 	}
+	if w := s.withdrawing; w != nil { // it goes after what is put back
+		w.held = append(w.held, req)
+		return
+	}
 	if s.proc == nil {
 		if err := s.launch(); err != nil {
 			req.reply <- err
@@ -549,23 +567,29 @@ func (s *Session) send(req sendRequest) {
 			return
 		}
 	}
-	behavior, held := "steer", "steer" // of a turn going on, and of a compaction
-	if req.later {
-		behavior, held = "followUp", "follow_up"
-	}
-	c := command{Type: "prompt", Message: req.text, StreamingBehavior: behavior}
-	if s.compacting {
-		c = command{Type: held, Message: req.text}
-	}
 	var sent *sentMessage
 	if len(req.images) > 0 {
-		for _, i := range req.images {
-			c.Images = append(c.Images, piImage{Type: imageBlock, Data: i.Data, MimeType: i.Type})
-		}
 		sent = s.proc.tr.expect(req.text, req.images)
 	}
-	id := s.write(c)
+	id := s.write(messageCommand(req.text, req.later, s.compacting, req.images))
 	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id), sent: sent}
+}
+
+// messageCommand is the one that gives Pi a message: it starts a turn or is
+// queued in the running one, and with queued it is only put in the queue.
+func messageCommand(text string, later, queued bool, images []chat.Image) command {
+	behavior, only := "steer", "steer"
+	if later {
+		behavior, only = "followUp", "follow_up"
+	}
+	c := command{Type: "prompt", Message: text, StreamingBehavior: behavior}
+	if queued {
+		c = command{Type: only, Message: text}
+	}
+	for _, i := range images {
+		c.Images = append(c.Images, piImage{Type: imageBlock, Data: i.Data, MimeType: i.Type})
+	}
+	return c
 }
 
 // deadline is the time Pi has to answer the command with that id.
@@ -581,7 +605,12 @@ func (s *Session) deadline(id string) *time.Timer {
 func (s *Session) expire(id string) {
 	p, c := s.pending[id], s.calls[id]
 	wait := len(s.asked) > 0 || s.compacting // Pi waits for the person, or compacts before answering
+	w := s.withdrawing
 	switch {
+	case w != nil && w.id == id && wait:
+		w.timer.Reset(s.opts.timeout)
+	case w != nil && w.id == id:
+		s.lateWithdraw()
 	case p != nil && wait:
 		p.timer.Reset(s.opts.timeout)
 	case p != nil:
@@ -640,6 +669,7 @@ func (s *Session) receive(in incoming, closing bool) {
 						e.Lines, e.Changes = n.lines, n.changes
 					}
 					delete(s.written, e.ID)
+					s.stuck.end(e.ID, e.Failed, e.Text)
 					// what fails while stopping was cut short: it stays open, and
 					// the end of the turn cancels it
 					if s.stopping != nil && e.Failed && !e.Blocked {
@@ -668,6 +698,10 @@ func (s *Session) response(r envelope) {
 	}
 	if s.stopping != nil && r.ID == s.stopping.clear {
 		s.cleared(r)
+		return
+	}
+	if w := s.withdrawing; w != nil && r.ID == w.id {
+		s.withdrawResponse(r)
 		return
 	}
 	switch {
@@ -746,6 +780,7 @@ func (s *Session) emit(e chat.Event) {
 		}
 		s.running = true
 		s.turns++
+		s.stuck = stuck{}
 	case chat.TurnEnded:
 		if !s.running {
 			return
@@ -758,6 +793,7 @@ func (s *Session) emit(e chat.Event) {
 		s.limitEnded(&e)
 	case chat.Compacting:
 		s.compacting = true
+		s.stuck = stuck{} // the model will not remember what it tried
 	case chat.Compacted:
 		s.compacting = false
 		for _, p := range s.pending { // the answer gets its whole time again
@@ -772,8 +808,16 @@ func (s *Session) emit(e chat.Event) {
 			s.queue = *e.Queue
 		}
 		// emptied by clear_queue itself: the stop keeps what there was
-		if s.stopping != nil && queuedAny(s.queue) {
+		if s.stopping != nil && !s.stopping.kept && queuedAny(s.queue) {
 			s.stopping.queue = s.queue
+		}
+		if w := s.withdrawing; w != nil && w.id != "" {
+			return // of the middle of it: the one it ends with is told
+		}
+	case chat.User:
+		s.stuck = stuck{} // with something new from the person
+		if w := s.withdrawing; w != nil && w.cleared {
+			s.delivered(e.Text)
 		}
 	case chat.Effort:
 		s.opts.Effort = e.Effort
@@ -820,7 +864,8 @@ func (s *Session) gone(closing bool) {
 
 // drop ends the turn and the messages of a process that is no more.
 func (s *Session) drop(end chat.Event, err error) {
-	if queuedAny(s.queue) { // its queue left with it
+	hidden := s.dropWithdraw(err)
+	if hidden || queuedAny(s.queue) { // its queue left with it
 		s.emit(chat.Event{Type: chat.Queue})
 	}
 	s.cancelAsked() // there may be no turn to end

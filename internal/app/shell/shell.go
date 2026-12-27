@@ -311,6 +311,10 @@ func (s *shell) send(m *message) {
 // to the box, with the ones behind it.
 func (s *shell) delivered(err error) {
 	back, wait := s.msgs.delivered(err)
+	if e := s.msgs.edit; e != nil && e.onWay { // the engine has it now
+		e.onWay = false
+		s.withdraw(e)
+	}
 	if wait {
 		s.msgs.awaiting(s.after(quietAfter, drawn(func(s *shell) { s.msgs.expectNo() })))
 	}
@@ -445,13 +449,14 @@ func (s *shell) view() render.View {
 		images[opened(images, touched)].Opens = true
 	}
 	v.Images = images
+	v.Editing = s.msgs.editedMark()
 	if d, at, ok := s.msgs.sent(s.chat); ok {
 		v.Sent = render.Sending{Text: d.Text, Images: shownImages(d), At: at}
 	}
 	for _, r := range s.recents.list {
-		v.Recent = append(v.Recent, r.Recent)
+		v.Recents.List = append(v.Recents.List, r.Recent)
 	}
-	v.Marked = s.recents.marked(v)
+	v.Recents.Marked = s.recents.marked(v)
 	return v
 }
 

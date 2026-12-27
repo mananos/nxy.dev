@@ -325,6 +325,43 @@ func TestPermissions(t *testing.T) {
 		})
 	}
 
+	for name, noAsk := range map[string]bool{"asking": false, "without asking": true} {
+		t.Run("a command that deletes or overwrites always asks, "+name, func(t *testing.T) {
+			c := open(t, Options{NoAsk: noAsk})
+			// allowed for the whole chat while it overwrote nothing
+			const write = `{"command":"echo x > a.txt"}`
+			if noAsk {
+				c.free("bash", write)
+			} else {
+				c.answerAsk("bash", write, chat.Answer{Confirmed: &yes, Always: true})
+				c.free("bash", write)
+			}
+			put(t, c, "a.txt")
+			for _, call := range []struct {
+				input string
+				harm  chat.Harm
+			}{
+				{write, chat.HarmOverwrite},
+				{`{"command":"rm -rf dist"}`, chat.HarmDelete},
+				{`{"command":"rm -rf dist"}`, chat.HarmDelete},
+				{`{"command":"git reset --hard"}`, chat.HarmDiscard},
+			} {
+				before := c.count(chat.Question)
+				c.answerAsk("bash", call.input, chat.Answer{Confirmed: &yes, Always: true})
+				if c.count(chat.Question) != before+1 {
+					t.Fatalf("%s did not ask", call.input)
+				}
+				it := c.question(c.lastQuestion())
+				if q := it.Question; q.Covers != chat.CoversOnce || q.Harm != call.harm {
+					t.Errorf("%s: question = %+v", call.input, q)
+				}
+				if it.Answer.Always {
+					t.Errorf("%s: answer = %+v", call.input, it.Answer)
+				}
+			}
+		})
+	}
+
 	t.Run("a blocked tool ends blocked", func(t *testing.T) {
 		c := open(t, Options{})
 		c.send(`corre read {"path":".env"}`)

@@ -74,8 +74,8 @@ func TestHomeShape(t *testing.T) {
 	view := func() View {
 		return View{Project: "tienda", Branch: "fix/envio", Now: now,
 			Chat: chat.Chat{Model: "casa/grande", Effort: "medium"},
-			Recent: []Recent{{"Total del carrito", now}, {"Login con Google", now.Add(-24 * time.Hour)},
-				{"Subir a Go 1.27", now.Add(-time.Hour)}},
+			Recents: Recents{List: []Recent{{"Total del carrito", now}, {"Login con Google", now.Add(-24 * time.Hour)},
+				{"Subir a Go 1.27", now.Add(-time.Hour)}}},
 			Width: 150, Height: 44}
 	}
 
@@ -107,7 +107,7 @@ func TestHomeShape(t *testing.T) {
 	}
 
 	v := view()
-	v.Marked = 2
+	v.Recents.Marked = 2
 	s = painted(t, v)
 	mustContain(t, s.text(), "› Login con Google", "Enter seguir la charla")
 
@@ -123,7 +123,7 @@ func TestHomeShape(t *testing.T) {
 
 	// in a low window the one marked is still seen
 	v = view()
-	v.Height, v.Marked = 10, 3
+	v.Height, v.Recents.Marked = 10, 3
 	mustContain(t, painted(t, v).text(), "› Subir a Go 1.27")
 }
 
@@ -170,9 +170,9 @@ func logoRows(s *screen) (n int) {
 func homeView(width, height int) View {
 	now := time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
 	return View{Project: "tienda", Branch: "fix/envio", Now: now,
-		Chat:   chat.Chat{Model: "casa/grande", Effort: "medium"},
-		Recent: []Recent{{"Total del carrito", now}, {"Login con Google", now}, {"Subir a Go", now}},
-		Width:  width, Height: height}
+		Chat:    chat.Chat{Model: "casa/grande", Effort: "medium"},
+		Recents: Recents{List: []Recent{{"Total del carrito", now}, {"Login con Google", now}, {"Subir a Go", now}}},
+		Width:   width, Height: height}
 }
 
 func textOf(cells []canvas.Cell) string {
@@ -236,7 +236,7 @@ func TestHomeDog(t *testing.T) {
 	view := func(width, height int, recent bool) View {
 		v := homeView(width, height)
 		if !recent {
-			v.Recent = nil
+			v.Recents.List = nil
 		}
 		return v
 	}
@@ -394,7 +394,7 @@ func TestHomeWholeBlocks(t *testing.T) {
 		}
 	}
 	// with a list open it is the same with recent ones and without
-	v.Recent = nil
+	v.Recents.List = nil
 	if bare := painted(t, v); bare.text() != s.text() {
 		t.Errorf("without recent ones:\n%s\nwith them:\n%s", bare.text(), s.text())
 	}

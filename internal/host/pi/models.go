@@ -350,6 +350,7 @@ func (s *Session) prepared() {
 
 // abandon fails what waits for the process: it will not answer it.
 func (s *Session) abandon(err error) {
+	s.dropWithdraw(err)
 	if s.preparing {
 		s.preparing, s.late, s.failed = false, nil, err
 	}

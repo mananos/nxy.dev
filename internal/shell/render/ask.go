@@ -34,12 +34,17 @@ const (
 	RoleNo
 	RoleWhy // a no, writing first what is preferred
 	RoleOwn // writing an answer that is not in the list
+	// of a step that repeats
+	RoleTry   // writing what to try
+	RoleGo    // letting it go on
+	RoleLeave // stopping there
 )
 
 // Choice is one option of a question.
 type Choice struct {
-	Text string
-	Role Role
+	Text  string
+	Role  Role
+	About string // what is said of it, if anything
 }
 
 // Choices are what a question can be answered with by choosing: none for one
@@ -48,38 +53,90 @@ func Choices(w *words.Words, q chat.Ask) []Choice {
 	switch q.Kind {
 	case chat.AskSelect:
 		var out []Choice
-		for _, o := range q.Options {
-			out = append(out, Choice{o, RoleValue})
+		for i, o := range q.Options {
+			c := Choice{Text: o, Role: RoleValue}
+			if i < len(q.About) {
+				c.About = q.About[i]
+			}
+			out = append(out, c)
 		}
-		return append(out, Choice{w.Say("shell.ask.own"), RoleOwn})
+		return append(out, Choice{Text: w.Say("shell.ask.own"), Role: RoleOwn})
 	case chat.AskConfirm:
-		return []Choice{{w.Say("shell.ask.agree"), RoleYes}, {w.Say("shell.ask.deny"), RoleNo}}
+		return []Choice{{Text: w.Say("shell.ask.agree"), Role: RoleYes}, {Text: w.Say("shell.ask.deny"), Role: RoleNo}}
 	case chat.AskPermission:
 		var out []Choice
-		once := Choice{w.Say("shell.ask.this_time"), RoleYes}
+		once := Choice{Text: w.Say("shell.ask.this_time"), Role: RoleYes}
+		no := []Choice{{Text: w.Say("shell.ask.deny"), Role: RoleNo}, {Text: w.Say("shell.ask.deny_why"), Role: RoleWhy}}
+		if q.Harm != "" { // the nos first, and never for the chat
+			return append(no, once)
+		}
 		switch {
 		case q.Covers != chat.CoversOnce:
-			out = []Choice{once, {forTheChat(w, q), RoleAlways}}
+			out = []Choice{once, {Text: forTheChat(w, q), Role: RoleAlways}}
 		case q.Secret != "":
 			out = []Choice{once}
 		default: // the yes says why there is none for the chat
-			out = []Choice{{forTheChat(w, q), RoleYes}}
+			out = []Choice{{Text: forTheChat(w, q), Role: RoleYes}}
 		}
-		return append(out, Choice{w.Say("shell.ask.deny"), RoleNo}, Choice{w.Say("shell.ask.deny_why"), RoleWhy})
+		return append(out, no...)
+	case chat.AskStuck:
+		return []Choice{
+			{Text: w.Say("shell.stuck.try"), Role: RoleTry},
+			{Text: w.Say("shell.stuck.go_on"), Role: RoleGo},
+			{Text: w.Say("shell.stuck.leave"), Role: RoleLeave},
+		}
 	}
 	return nil
 }
 
+// StuckWords says what a step that repeats did.
+func StuckWords(w *words.Words, q chat.Ask) string {
+	command := q.Title == "bash"
+	switch {
+	case command && q.Failed:
+		return w.Say("shell.stuck.ran_failed", "times", q.Times)
+	case command:
+		return w.Say("shell.stuck.ran_same", "times", q.Times)
+	case q.Failed:
+		return w.Say("shell.stuck.did_failed", "times", q.Times)
+	}
+	return w.Say("shell.stuck.did_same", "times", q.Times)
+}
+
+// stuckLines say what repeated and, under it, the step.
+func stuckLines(w *words.Words, q chat.Ask, indent string) []line {
+	step := lines(visible(wanted(q)))
+	if q.Title != "bash" { // a command says by itself what it is
+		step = append([]string{oneLine(q.Title)}, step...)
+	}
+	out := []line{text(StuckWords(w, q), harmful)}
+	for _, l := range step {
+		out = append(out, line{spans: []span{{indent + l, bold}}, hang: len(indent)})
+	}
+	return out
+}
+
 // Marked is the option a question comes with, from 1: the no of what is
-// delicate, a yes or no and a file with keys, and else the first. 0 for a
-// question that is answered writing.
+// delicate, a yes or no, a file with keys and a command that harms, and else
+// the first. 0 for a question that is answered writing.
 func Marked(w *words.Words, q chat.Ask) int {
 	choices := Choices(w, q)
-	if q.Kind == chat.AskConfirm || q.Kind == chat.AskPermission && q.Secret != "" {
+	if q.Kind == chat.AskConfirm || q.Kind == chat.AskPermission && (q.Secret != "" || q.Harm != "") {
 		return 1 + slices.IndexFunc(choices, func(c Choice) bool { return c.Role == RoleNo })
 	}
 	return min(len(choices), 1)
 }
+
+// harmKeys name what is said of each kind of harm.
+var harmKeys = map[chat.Harm]string{
+	chat.HarmDelete:    "shell.harm.delete",
+	chat.HarmOverwrite: "shell.harm.overwrite",
+	chat.HarmDiscard:   "shell.harm.discard",
+	chat.HarmUnknown:   "shell.harm.unknown",
+}
+
+// HarmWords says what a command destroys.
+func HarmWords(w *words.Words, h chat.Harm) string { return w.Say(harmKeys[h]) }
 
 // forTheChat is the yes for the whole chat, saying what it allows without
 // asking again.
@@ -149,6 +206,14 @@ func counted(v View) string {
 	return v.Words.Say("shell.ask.count", "number", v.Ask.Number, "total", v.Ask.Total)
 }
 
+// writingOwn reports whether what is being written is in the place of an option:
+// an answer that is not in the list, or what to try.
+func writingOwn(v View) bool {
+	q := asked(v)
+	return q != nil && v.Ask.Writing &&
+		(q.Kind == chat.AskSelect && roleOf(v) == RoleOwn || q.Kind == chat.AskStuck && roleOf(v) == RoleTry)
+}
+
 // askKeys are the keys of the open question, as keyRow takes them.
 func askKeys(v View) string {
 	out := optionKeys(v.Words)
@@ -163,6 +228,10 @@ func askKeys(v View) string {
 	if v.Ask.Total > 1 {
 		out += " · " + v.Words.Say("shell.ask.keys.next")
 	}
+	// the question of a step that repeats has an option that stops
+	if writingOwn(v) || asked(v).Kind == chat.AskStuck {
+		return out
+	}
 	return out + " · " + v.Words.Say("shell.ask.keys.stop")
 }
 
@@ -173,20 +242,23 @@ func writeHint(v View) string {
 		return ""
 	case roleOf(v) == RoleWhy:
 		return v.Words.Say("shell.ask.why")
+	case roleOf(v) == RoleTry:
+		return v.Words.Say("shell.stuck.try_hint")
 	}
 	return v.Words.Say("shell.ask.own_hint")
 }
 
 // askParts say how to answer the open question, under what it asks: what is to
-// be known before choosing, the options, and for one answered writing how to.
-func askParts(v View) (warning []line, options []string, how *line) {
+// be known before choosing, the options with what is said of each, and for one
+// answered writing how to.
+func askParts(v View) (warning []line, options, about []string, how *line) {
 	q := asked(v)
 	if q == nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
-	told := func(key string) ([]line, []string, *line) {
+	told := func(key string) ([]line, []string, []string, *line) {
 		l := text(v.Words.Say(key), attention)
-		return nil, nil, &l
+		return nil, nil, nil, &l
 	}
 	switch q.Kind {
 	case chat.AskInput:
@@ -207,9 +279,9 @@ func askParts(v View) (warning []line, options []string, how *line) {
 		if c.Role == RoleValue { // what an extension offers is one row of text
 			said = oneLine(said)
 		}
-		options = append(options, said)
+		options, about = append(options, said), append(about, oneLine(c.About))
 	}
-	return warning, options, nil
+	return warning, options, about, nil
 }
 
 // wanted is what a permission shows: the whole command, or the whole input of
@@ -279,6 +351,9 @@ func questionLines(w *words.Words, it chat.Item) []line {
 	if q == nil {
 		return nil
 	}
+	if q.Kind == chat.AskStuck {
+		return answerLine(w, it, stuckLines(w, *q, "  "))
+	}
 	title := oneLine(q.Title)
 	message := q.Message
 	if q.Kind == chat.AskPermission {
@@ -297,6 +372,11 @@ func questionLines(w *words.Words, it chat.Item) []line {
 	if q.Placeholder != "" && it.Open {
 		out = append(out, text("  "+oneLine(q.Placeholder), dim))
 	}
+	return answerLine(w, it, out)
+}
+
+// answerLine adds to what was asked how it was answered, if it was.
+func answerLine(w *words.Words, it chat.Item, out []line) []line {
 	if answer := answered(w, it); answer != "" {
 		out = append(out, line{spans: []span{{"  → " + answer, dim}}, hang: 4})
 	}
@@ -312,6 +392,8 @@ func answered(w *words.Words, it chat.Item) string {
 		return ""
 	case a.Confirmed == nil:
 		return oneLine(a.Value)
+	case *a.Confirmed && it.Question != nil && it.Question.Kind == chat.AskStuck:
+		return w.Say("shell.stuck.went_on")
 	case *a.Confirmed && a.Always:
 		return w.Say("shell.answer.always")
 	case *a.Confirmed:

@@ -49,6 +49,11 @@ type question struct {
 	call  permissionRequest // as far as it could be read
 	// rule is the one a yes saves; nil if the question is of another kind
 	rule *draft
+	// options are those of nxy_ask; nil if the question is of another kind
+	options []string
+	// of an AskStuck: the request of Pi that waits, and how many times it says
+	request string
+	times   int
 }
 
 type answerRequest struct {
@@ -91,10 +96,22 @@ func (s *Session) extensionUI(line []byte) {
 	case kind == chat.AskInput && r.Title == searchTitle:
 		s.searched(r)
 	case kind == chat.AskInput && r.Title == memoryTitle:
-		s.memorize(r)
+		s.toolOfNxy(r)
 	case kind == chat.AskSelect, kind == chat.AskConfirm, kind == chat.AskInput, kind == chat.AskEditor:
 		s.ask(kind, r)
 	}
+}
+
+// toolOfNxy runs a tool of nxy: one of the work or one of the memory.
+func (s *Session) toolOfNxy(r uiRequest) {
+	var p struct {
+		Tool string `json:"tool"`
+	}
+	if json.Unmarshal([]byte(r.Placeholder), &p) == nil && workTool(p.Tool) {
+		s.work(r)
+		return
+	}
+	s.memorize(r)
 }
 
 func (s *Session) ask(kind chat.AskKind, r uiRequest) {
@@ -146,6 +163,14 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		s.ruled(q, a)
 		return
 	}
+	if q.options != nil { // of nxy_ask: a result of a tool, not a value
+		s.picked(q, a)
+		return
+	}
+	if q.kind == chat.AskStuck {
+		s.unstuck(q, a)
+		return
+	}
 	r := uiResponse{Type: "extension_ui_response", ID: q.id}
 	switch {
 	case a.Cancelled:
@@ -167,7 +192,7 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		}
 		a = chat.Answer{Confirmed: &yes, Always: always, Value: reason}
 		if yes {
-			s.count(q.call)
+			s.ran(q.call)
 		}
 		v := verdict{Allow: true}
 		if !yes {
@@ -180,6 +205,25 @@ func (s *Session) reply(q *question, a chat.Answer) {
 	}
 	s.respond(r)
 	s.close(q, a)
+}
+
+// unstuck closes the question of a step that repeats: a yes goes on to its
+// permission, and else it does not run and the model is told why.
+func (s *Session) unstuck(q *question, a chat.Answer) {
+	switch {
+	case !a.Cancelled && a.Confirmed != nil && *a.Confirmed:
+		yes := true
+		s.stuck.forget(q.call)
+		s.close(q, chat.Answer{Confirmed: &yes})
+		s.consult(q.request, q.call, true)
+	case !a.Cancelled && a.Value != "":
+		s.stuck.forget(q.call)
+		s.decide(q.request, verdict{Reason: s.opts.Words.Say("pi.stuck.told", "times", q.times, "answer", a.Value)})
+		s.close(q, chat.Answer{Value: a.Value})
+	default: // still counted: the next try is asked about too
+		s.decide(q.request, verdict{Reason: s.opts.Words.Say("pi.stuck.cancelled", "times", q.times)})
+		s.close(q, chat.Answer{Cancelled: true})
+	}
 }
 
 // respond writes a response to the process, if there is one.

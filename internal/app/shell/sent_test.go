@@ -19,7 +19,7 @@ func TestSentAtOnce(t *testing.T) {
 	w.type_("hola\r")
 	w.gets("hola") // the engine has not answered
 	w.sees(block, "Trabajando…")
-	if got := w.frame(); strings.Contains(got, "va ahora") {
+	if got := w.frame(); strings.Contains(got, "Van ahora") {
 		t.Fatalf("it is queued:\n%s", got)
 	}
 

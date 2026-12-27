@@ -140,9 +140,8 @@ func chatView(c chat.Chat) View {
 func startView() View {
 	return View{Project: "tienda", Branch: "fix/envio", Now: pinnedNow, ModelName: "Grande",
 		Chat: chat.Chat{Model: "casa/grande", Effort: "medium"},
-		Recent: []Recent{{"Total del carrito", ago(time.Hour)}, {"Login con Google y con todo lo que hace falta para entrar", ago(24 * time.Hour)},
-			{"Subir a Go 1.27", ago(72 * time.Hour)}, {"Sin fecha", time.Time{}}},
-		Marked: 1}
+		Recents: Recents{Marked: 1, List: []Recent{{"Total del carrito", ago(time.Hour)}, {"Login con Google y con todo lo que hace falta para entrar", ago(24 * time.Hour)},
+			{"Subir a Go 1.27", ago(72 * time.Hour)}, {"Sin fecha", time.Time{}}}}}
 }
 
 func commandList() *List {

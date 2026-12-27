@@ -246,7 +246,8 @@ func (p *Painter) besides(s screenPlan, b mainRows) []row {
 		if plate >= 0 {
 			plate += b.at
 		}
-		beside = leashed(beside, s.sections, s.screen, plate, b.at, s.height, v.Chat.Turn.Running, waiting(v),
+		sections := fitTasks(v, s.sections, b.at, plate, s.screen.panel-panelAround, p.NoColor)
+		beside = leashed(beside, sections, s.screen, plate, b.at, s.height, v.Chat.Turn.Running, waiting(v),
 			s.start, p.NoColor) // at the start the dog is in the main place
 	}
 	// the position bar goes in the margin of the column, if there is one

@@ -139,7 +139,7 @@ func TestShellMemory(t *testing.T) {
 			if len(got) != 1 || got[0] == "" || strings.Contains(got[0], saved[0]) {
 				t.Errorf("Pi was given %q", got)
 			}
-			if tools := piCalls(t)[0].Tools; tools != "" {
+			if tools := piCalls(t)[0].Tools; strings.Contains(tools, "nxy_learn") {
 				t.Errorf("Pi was given the tools %q", tools)
 			}
 			after, err := os.ReadFile(path)

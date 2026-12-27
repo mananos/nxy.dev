@@ -43,11 +43,11 @@ jobs:
         run: choco install ripgrep fd -y --no-progress
       # No model nor account: the tests use the RPC commands bash and get_messages, and a
       # provider of testdata that calls nothing.
-      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images and trusts the folder or not
+      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images, trusts the folder or not, asks with options and takes a message out of its queue
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages|TestPiAsk|TestPiQueue' -count=1 -v
       - name: the shell holds a conversation with the real Pi
         timeout-minutes: 10
         env:
@@ -63,9 +63,9 @@ jobs:
         run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
       # A simulated terminal on both systems (ConPTY on Windows), with the fake Pi:
       # go test ./... runs them too; here they are seen by their name.
-      - name: the screen of the shell, writing, reading, pasting and images in it, and the shell without a terminal
+      - name: the screen of the shell, writing, reading, pasting and images in it, what the model asks, and the shell without a terminal
         timeout-minutes: 10
-        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellWindow|TestShellFluid|TestShellRead|TestShellPlain|TestPaste|TestShellImages' -count=1 -v
+        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellWindow|TestShellFluid|TestShellRead|TestShellPlain|TestPaste|TestShellImages|TestShellAsks' -count=1 -v
       # The real clipboard: the picture of a file is put in it and read back as
       # Ctrl+V reads it. On Linux X11 is that of Xvfb and Wayland that of a sway
       # without a screen.

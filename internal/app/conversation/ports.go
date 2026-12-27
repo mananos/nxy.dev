@@ -15,6 +15,10 @@ type Engine interface {
 	SendLater(text string, images ...chat.Image) error
 	// Stop ends the running turn and returns what was waiting in the queue.
 	Stop() chat.Pending
+	// Withdraw takes out of the queue the last message with that text, of those
+	// given with SendLater if later, without stopping anything; false if it was
+	// used already.
+	Withdraw(text string, later bool) (bool, error)
 	// Answer replies to an open question.
 	Answer(id string, a chat.Answer) error
 	// Models lists the models the engine has configured.

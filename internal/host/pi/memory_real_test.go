@@ -89,7 +89,7 @@ func TestPiMemory(t *testing.T) {
 	for _, tool := range got.Tools {
 		names = append(names, tool[0])
 	}
-	if !strings.Contains(got.Section, "REGLA-ZAFIRO") || !slices.Equal(names, []any{"nxy_learn", "nxy_recall", "nxy_rule"}) {
+	if !strings.Contains(got.Section, "REGLA-ZAFIRO") || !slices.Equal(names, []any{"nxy_ask", "nxy_learn", "nxy_recall", "nxy_rule", "nxy_tasks"}) {
 		t.Fatalf("the model was given %q", given)
 	}
 

@@ -320,3 +320,28 @@ func TestBriefKept(t *testing.T) {
 		}
 	})
 }
+
+// TestTasks: the list is saved with the chat and comes back with it.
+func TestTasks(t *testing.T) {
+	list := []chat.Task{{Text: "a", State: chat.TaskDone}, {Text: "b", State: chat.TaskActive}}
+	store, n := &fakeStore{log: &fakeLog{}}, &launcher{}
+	l, err := Start(n.config(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.engine.emit(engine, turn, hello, chat.Event{Type: chat.Tasks, Tasks: list}, ended)
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again := &launcher{}
+	l, err = Resume(again.config(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := l.Snapshot(); !reflect.DeepEqual(got.Tasks, list) {
+		t.Errorf("tasks = %+v", got.Tasks)
+	}
+}

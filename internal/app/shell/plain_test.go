@@ -134,6 +134,24 @@ func TestPlain(t *testing.T) {
 		says(t, errs, "cat .env")
 	})
 
+	t.Run("one that deletes is blocked, says why and is not offered --no-ask", func(t *testing.T) {
+		o := &oneShot{events: turn(
+			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "rm -rf x", Harm: chat.HarmDelete}},
+			text("a", "no"),
+		)}
+		_, errs, err := run(t, o, "borrá")
+		if err != nil || strings.Contains(errs, "Con --no-ask corre") {
+			t.Fatalf("%q, %v", errs, err)
+		}
+		says(t, errs, "rm -rf x", "Este comando borra archivos", "tampoco con --no-ask")
+		if len(o.answers) != 1 {
+			t.Fatalf("%+v", o.answers)
+		}
+		if a := o.answers[0].answer; a.Confirmed == nil || *a.Confirmed || a.Always {
+			t.Fatalf("%+v", a)
+		}
+	})
+
 	t.Run("a question is cancelled and told", func(t *testing.T) {
 		o := &oneShot{events: turn(
 			chat.Event{Type: chat.Question, ID: "q", Question: &chat.Ask{Kind: chat.AskSelect, Title: "¿qué color?", Options: []string{"rojo"}}},

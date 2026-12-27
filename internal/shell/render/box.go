@@ -233,6 +233,9 @@ func boxKeys(v View) (keys, hint string) {
 	if v.home {
 		keys = homeKeys(v)
 	}
+	if v.Editing != NotEditing {
+		keys = v.Words.Say("shell.box.keys_edit")
+	}
 	if v.List != nil {
 		keys = v.Words.Say("shell.list.keys")
 	}
@@ -258,6 +261,9 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 		input, at = append(images, input...), at+len(images)
 		if said := doing(v); len(said) > 0 && room > len(input) {
 			top := wrap(line{spans: said, cut: true}, v.Width, noColor)[0]
+			if task := boxTask(v, v.Width, said[1:]); task != nil {
+				top = wrap(line{spans: append(task, said[1:]...), cut: true}, v.Width, noColor)[0]
+			}
 			return append([]row{top}, input...), at + 1, col
 		}
 		return input, at, col
@@ -273,9 +279,17 @@ func writeBox(v View, room, over int, noColor bool) (out []row, cursorRow, curso
 	}
 	// what it does is on the line, and for how long at its end
 	said, took := doing(v), []canvas.Cell(nil)
-	if len(said) > 1 {
-		took = canvas.Cells(strings.TrimSpace(said[1].text), theme(noColor)[dim])
-		said = said[:1]
+	if len(said) > 0 {
+		rest := said[1:]
+		if len(rest) > 0 {
+			took = canvas.Cells(strings.TrimSpace(rest[0].text), theme(noColor)[dim])
+		}
+		// beside the name, the corners and the end of the line
+		if task := boxTask(v, v.Width-Width(v.Words.Say("shell.box.nxy"))-11, rest); task != nil {
+			said = task
+		} else {
+			said = said[:1]
+		}
 	}
 	if said == nil {
 		said = idle(v)

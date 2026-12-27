@@ -35,7 +35,9 @@ type step struct {
 	answer     chat.Answer
 	cancelled  bool
 	denied     bool
-	waiting    bool // for the permission
+	waiting    bool      // for the answer to a question
+	held       bool      // it repeated, and was not let run
+	letRun     time.Time // when it was let go on though it repeated
 }
 
 func stepOf(c chat.Chat, i int) step {
@@ -49,12 +51,18 @@ func stepOf(c chat.Chat, i int) step {
 		s.cancelled = s.cancelled || s.permission.Cancelled || s.answer.Cancelled
 		s.waiting = s.permission.Open
 	}
+	if k := stuckOf(c, i); k >= 0 {
+		q := c.Items[k]
+		yes := q.Answer != nil && q.Answer.Confirmed != nil && *q.Answer.Confirmed
+		s.waiting = s.waiting || q.Open
+		s.held, s.letRun = !q.Open && !yes, q.Ended
+	}
 	s.denied = !s.answer.Cancelled && s.answer.Confirmed != nil && !*s.answer.Confirmed
 	return s
 }
 
 // ran reports whether it was let run and was not cut.
-func (s step) ran() bool { return !s.denied && !s.cancelled && !s.Blocked }
+func (s step) ran() bool { return !s.denied && !s.held && !s.cancelled && !s.Blocked }
 
 func (s step) running() bool { return s.Open && !s.waiting && s.ran() }
 
@@ -77,10 +85,14 @@ func (s step) card() bool {
 
 // began is when it started to run: not while the permission was waited for.
 func (s step) began() time.Time {
-	if s.permission != nil && s.permission.Ended.After(s.Began) {
+	from := s.Began
+	if s.letRun.After(from) {
+		from = s.letRun
+	}
+	if s.permission != nil && s.permission.Ended.After(from) {
 		return s.permission.Ended
 	}
-	return s.Began
+	return from
 }
 
 // took is how long it ran, if it is known.
@@ -286,6 +298,8 @@ func stepStatus(w *words.Words, t step) span {
 	switch {
 	case t.denied:
 		return span{" × " + w.Say("shell.tool.denied"), attention}
+	case t.held: // the notice under it says why
+		return span{" × " + w.Say("shell.tool.unrun"), attention}
 	case t.cancelled:
 		return span{" " + w.Say("shell.tool.cancelled"), dim}
 	case t.Blocked: // it did not run, so it did not fail
@@ -330,7 +344,7 @@ func stepPrinted(t step) (printed []string, first bool) {
 	switch {
 	case t.denied:
 		printed = lines(t.answer.Value)
-	case t.answer.Cancelled:
+	case t.held || t.answer.Cancelled:
 	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionEdit || t.Action == chat.ActionNote:
 		switch {
 		case t.Failed || t.Blocked && !t.cancelled:

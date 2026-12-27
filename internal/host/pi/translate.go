@@ -102,7 +102,15 @@ type translator struct {
 	stopReason, failure string
 	// sent are the messages with images that wait to be delivered.
 	sent []*sentMessage
+	// answering says that a response of the model is under way, and tools how
+	// many calls are.
+	answering bool
+	tools     int
 }
+
+// busy says that Pi is in the middle of a response or of a tool: it is not
+// delivering a message of its queue.
+func (t *translator) busy() bool { return t.answering || t.tools > 0 }
 
 // expect keeps a message with images until Pi delivers it.
 func (t *translator) expect(text string, images []chat.Image) *sentMessage {
@@ -174,8 +182,10 @@ func (t *translator) translate(line []byte) []chat.Event {
 	}
 	switch r.Type {
 	case "agent_start":
+		t.answering, t.tools = false, 0
 		return one(chat.Event{Type: chat.TurnStarted})
 	case "agent_settled":
+		t.answering, t.tools = false, 0
 		return one(t.settled(r.Aborted))
 	case "message_start":
 		return t.started(r.Message)
@@ -184,10 +194,21 @@ func (t *translator) translate(line []byte) []chat.Event {
 	case "message_end":
 		return t.ended(r.Message)
 	case "tool_execution_start":
+		t.tools++
+		if workTool(r.ToolName) { // no step: what it does is seen by itself
+			return nil
+		}
 		return one(chat.Event{Type: chat.ToolStarted, ID: r.ToolCallID, Tool: r.ToolName, Input: r.Args, Action: actionOf(r.ToolName)})
 	case "tool_execution_update":
+		if workTool(r.ToolName) {
+			return nil
+		}
 		return one(chat.Event{Type: chat.ToolOutput, ID: r.ToolCallID, Text: r.PartialResult.text()})
 	case "tool_execution_end":
+		t.tools = max(t.tools-1, 0)
+		if workTool(r.ToolName) {
+			return nil
+		}
 		e := chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError}
 		if r.ToolName == "edit" && !r.IsError {
 			e.Lines, e.Changes = r.Result.edited()
@@ -341,6 +362,7 @@ func (t *translator) started(m *piMessage) []chat.Event {
 	case m == nil:
 	case m.Role == "assistant":
 		t.messages++
+		t.answering = true
 	case m.Role == "user":
 		return one(t.person(m.Content))
 	}
@@ -379,6 +401,7 @@ func (t *translator) ended(m *piMessage) []chat.Event {
 	}
 	var out []chat.Event
 	if m.Role == "assistant" {
+		t.answering = false
 		t.stopReason, t.failure = m.StopReason, m.ErrorMessage
 		for i, b := range blocks(m.Content) {
 			switch {

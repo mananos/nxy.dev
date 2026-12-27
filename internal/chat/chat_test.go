@@ -368,3 +368,29 @@ func TestApplyAt(t *testing.T) {
 		}
 	})
 }
+
+func TestTasks(t *testing.T) {
+	half := []Task{{Text: "a", State: TaskDone}, {Text: "b", State: TaskActive}}
+	all := []Task{{Text: "a", State: TaskDone}, {Text: "b", State: TaskDone}}
+	var c Chat
+	c.Apply(started())
+	c.Apply(Event{Type: Tasks, Tasks: half})
+	c.Apply(Event{Type: TurnEnded, Result: Done})
+	c.Apply(started())
+	if !reflect.DeepEqual(c.Tasks, half) {
+		t.Fatalf("an unfinished list is lost: %+v", c.Tasks)
+	}
+	c.Apply(Event{Type: Tasks, Tasks: all})
+	c.Apply(started()) // the same turn goes on
+	if !reflect.DeepEqual(c.Tasks, all) {
+		t.Fatalf("gone within its turn: %+v", c.Tasks)
+	}
+	c.Apply(Event{Type: TurnEnded, Result: Done})
+	if !reflect.DeepEqual(c.Tasks, all) {
+		t.Fatalf("gone at the end: %+v", c.Tasks)
+	}
+	c.Apply(started())
+	if c.Tasks != nil {
+		t.Errorf("a list all done stays: %+v", c.Tasks)
+	}
+}
