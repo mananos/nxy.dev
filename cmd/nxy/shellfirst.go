@@ -32,8 +32,9 @@ const firstNode = "22.19.0"
 const nodeSize, piSize = 50, 150
 
 // shellNeeds is what nxy would install of what was found. Its Pi is installed
-// with the npm of its Node, which is fetched for that too.
-type shellNeeds struct{ node, pi bool }
+// with the npm of its Node, which is fetched for that too. web is the search of
+// the web, installed along with Pi, and optional.
+type shellNeeds struct{ node, pi, web bool }
 
 func (n shellNeeds) any() bool { return n.node || n.pi }
 
@@ -48,8 +49,14 @@ func needsOf(found pi.Found, k kit.Kit) shellNeeds {
 		if _, err := os.Stat(k.NodeExe()); err != nil {
 			n.node = true
 		}
+		n.web = lacksWeb()
 	}
 	return n
+}
+
+func lacksWeb() bool {
+	installed, _, _ := pi.WebState()
+	return !installed
 }
 
 // readyPi finds Node and Pi. What is missing is offered to be installed to a
@@ -136,6 +143,12 @@ func offerInstall(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Ki
 	if need.pi {
 		item("Pi", pi.TestedVersion, piSize, kit.Registry)
 	}
+	if need.web {
+		a := pi.Web
+		ask.detail = append(ask.detail,
+			said.Say("shell.first.item", "program", a.Name, "version", a.Version, "size", a.Size, "from", kit.Registry, "folder", k.Folder(a.Program, a.Version)),
+			said.Say("shell.web.plan"))
+	}
 	yes, err := chooseYes(stdin, stdout, said, ask)
 	if err != nil {
 		return err
@@ -167,7 +180,8 @@ func firstQuestion(shown []string) yesNo {
 	}
 }
 
-// installNeeds installs Node first and then Pi.
+// installNeeds installs Node first, then Pi and last the search of the web,
+// whose failure is told and nothing else.
 func installNeeds(ctx context.Context, stdout io.Writer, said *words.Words, k kit.Kit, need shellNeeds) error {
 	if need.node {
 		fmt.Fprintln(stdout, said.Say("shell.first.downloading", "version", kit.NodeVersion))
@@ -180,6 +194,15 @@ func installNeeds(ctx context.Context, stdout io.Writer, said *words.Words, k ki
 		p := kit.Package{Program: "pi", Name: pi.Package, Version: pi.TestedVersion, Entry: pi.Entry, Starts: true}
 		if _, err := k.Install(ctx, p); err != nil {
 			return err
+		}
+	}
+	if need.web {
+		fmt.Fprintln(stdout, said.Say("shell.web.installing", "version", pi.Web.Version))
+		if _, err := k.Install(ctx, addonPackage(pi.Web)); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			fmt.Fprintln(stdout, said.Say("shell.web.failed", "why", err))
 		}
 	}
 	fmt.Fprintln(stdout, said.Say("shell.first.done"))
@@ -237,8 +260,9 @@ func olderPi(said *words.Words, have string, own bool) string {
 	return said.Say("shell.first.older", "have", have, "tested", pi.TestedVersion, "package", pi.Package)
 }
 
-// checkShell is nxy shell --check: it shows Node, Pi, the bridge if it is used and
-// the provider, and offers what is missing. errSaid if something still is.
+// checkShell is nxy shell --check: it shows Node, Pi, the bridge if it is used,
+// the search of the web and the provider, and offers what is missing. errSaid if
+// something still is, but for the search, which is optional.
 func checkShell(stdin io.Reader, stdout io.Writer, said *words.Words, asks bool) error {
 	found, missing := pi.Missing()
 	k, err := shellTools()
@@ -252,18 +276,21 @@ func checkShell(stdin io.Reader, stdout io.Writer, said *words.Words, asks bool)
 		fmt.Fprintln(stdout, olderPi(said, found.Pi.Version, found.Pi.Own))
 		// the copy of nxy is updated here
 		if found.Pi.Own && asks {
-			need = shellNeeds{pi: true, node: need.node}
+			need = shellNeeds{pi: true, node: need.node, web: lacksWeb()}
 			if _, err := os.Stat(k.NodeExe()); err != nil {
 				need.node = true
 			}
 		}
 	}
+	triedWeb := false
 	switch {
 	case need.any() && asks:
 		// a no to an update leaves a Pi that serves
-		if err := offerInstall(stdin, stdout, said, k, found, need); err != nil && (missing != nil || !errors.Is(err, errSaid)) {
+		err := offerInstall(stdin, stdout, said, k, found, need)
+		if err != nil && (missing != nil || !errors.Is(err, errSaid)) {
 			return err
 		}
+		triedWeb = need.web && err == nil
 	case missing != nil && need.any():
 		return errors.Join(missing, words.NewFault("shell.first.no_terminal"))
 	}
@@ -275,7 +302,76 @@ func checkShell(stdin io.Reader, stdout io.Writer, said *words.Words, asks bool)
 	if err := checkBridge(stdin, stdout, said, k, asks); err != nil {
 		return err
 	}
+	if err := checkWeb(stdin, stdout, said, k, install, asks && !triedWeb); err != nil {
+		return err
+	}
 	return checkProvider(stdout, said, install)
+}
+
+// checkWeb shows whether the search of the web is there and loads in install, and
+// offers to install it if it is not, does not or is older than the pinned one.
+// Neither a no nor a failure to install it is an error: the shell works without
+// it.
+func checkWeb(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, install pi.Install, asks bool) error {
+	installed, broken, older := pi.WebState()
+	var state string
+	switch {
+	case older != "":
+		state = said.Say("shell.check.web_old", "have", older, "version", pi.Web.Version)
+	case installed:
+		dir, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		why := pi.WebFailure(pi.Options{Dir: dir, Install: &install, Words: said})
+		if why == "" {
+			fmt.Fprintln(stdout, said.Say("shell.check.web"))
+			return nil
+		}
+		state, broken = said.Say("shell.check.web_unloadable", "why", why), true
+	case broken:
+		state = said.Say("shell.check.web_broken")
+	default:
+		state = said.Say("shell.check.web_missing")
+	}
+	fmt.Fprintln(stdout, state)
+	if !asks {
+		return nil
+	}
+	yes, err := offerAddon(stdin, stdout, said, k, pi.Web, state, said.Say("shell.web.plan"))
+	if err != nil {
+		return err
+	}
+	if !yes {
+		fmt.Fprintln(stdout, said.Say("shell.web.declined", "command", addonByHand(said, pi.Web)))
+		return nil
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+	fmt.Fprintln(stdout, said.Say("shell.web.installing", "version", pi.Web.Version))
+	p := addonPackage(pi.Web)
+	p.Again = broken
+	_, err = k.Install(ctx, p)
+	switch {
+	case ctx.Err() != nil:
+		return words.NewFault("shell.first.cancelled")
+	case err != nil:
+		fmt.Fprintln(stdout, said.Say("shell.web.failed", "why", err))
+		return nil
+	}
+	fmt.Fprintln(stdout, said.Say("shell.first.done"))
+	return nil
+}
+
+// offerAddon asks to install a, under what was found of it.
+func offerAddon(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, a pi.Addon, state, notice string) (bool, error) {
+	ask := firstQuestion([]string{state})
+	ask.detail = []string{said.Say("shell.first.plan")}
+	for _, i := range addonItems(k, a) {
+		ask.detail = append(ask.detail, said.Say("shell.first.item", "program", i.Name, "version", i.Version, "size", i.Size, "from", i.From, "folder", i.Folder))
+	}
+	ask.detail = append(ask.detail, notice)
+	return chooseYes(stdin, stdout, said, ask)
 }
 
 // checkProvider opens Pi, without a saved chat, to ask it for its models.
@@ -377,13 +473,7 @@ func checkBridge(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit
 		return words.NewFault("shell.first.no_terminal")
 	}
 	a, _ := pi.AddonOf(pi.Bridge)
-	ask := firstQuestion([]string{said.Say(state)})
-	ask.detail = []string{said.Say("shell.first.plan")}
-	for _, i := range addonItems(k, a) {
-		ask.detail = append(ask.detail, said.Say("shell.first.item", "program", i.Name, "version", i.Version, "size", i.Size, "from", i.From, "folder", i.Folder))
-	}
-	ask.detail = append(ask.detail, said.Say(a.Notice))
-	yes, err := chooseYes(stdin, stdout, said, ask)
+	yes, err := offerAddon(stdin, stdout, said, k, a, said.Say(state), said.Say(a.Notice))
 	if err != nil {
 		return err
 	}

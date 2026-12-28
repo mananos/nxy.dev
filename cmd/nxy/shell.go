@@ -195,11 +195,17 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		return err
 	}
 	untrusted := trustNotice(said, trust)
-	if plain != nil && untrusted != "" {
-		fmt.Fprintln(stderr, untrusted)
+	web := shellWeb(dir)
+	noWeb := webNotice(said, web)
+	if plain != nil {
+		for _, note := range []string{untrusted, noWeb} {
+			if note != "" {
+				fmt.Fprintln(stderr, note)
+			}
+		}
 	}
 	held := &shellSessions{
-		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, told: &pi.Told{}, words: said, install: &install,
+		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, noWeb: !web, told: &pi.Told{}, words: said, install: &install,
 		memory: shellMemory(dir), trust: trust.flag,
 	}
 	root, ok := platform.GitRoot(dir)
@@ -271,8 +277,10 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if plain != nil {
 		return plain.talk(held, lack, config.Resumed, said)
 	}
-	if untrusted != "" {
-		config.Warning = strings.TrimPrefix(config.Warning+"\n"+untrusted, "\n")
+	for _, note := range []string{untrusted, noWeb} {
+		if note != "" {
+			config.Warning = strings.TrimPrefix(config.Warning+"\n"+note, "\n")
+		}
 	}
 	if note := memoryNotice(said, lack.memory); note != "" {
 		config.Warning = strings.TrimPrefix(config.Warning+"\n"+note, "\n")
@@ -328,6 +336,26 @@ func shellSound(dir string) bool {
 	return section["sound"] != false
 }
 
+// shellWeb reports whether shell.web of the config, of the user or of the repo
+// of dir, lets the model search and read the web.
+func shellWeb(dir string) bool {
+	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
+	return section["web"] != false
+}
+
+// webNotice is what is told on opening when the search of the web is on and is
+// not there; empty otherwise.
+func webNotice(said *words.Words, on bool) string {
+	installed, broken, _ := pi.WebState()
+	switch {
+	case !on || installed:
+		return ""
+	case broken:
+		return said.Say("shell.web.broken")
+	}
+	return said.Say("shell.web.missing")
+}
+
 // shellColors is how much color the terminal of system is given, by what the
 // environment says of it.
 func shellColors(getenv func(string) string, system string) canvas.Level {
@@ -346,6 +374,7 @@ type shellSessions struct {
 	store   *sessions.Store
 	dir     string
 	noAsk   bool
+	noWeb   bool     // shell.web is off
 	trust   *bool    // what every Pi is told of the folder
 	told    *pi.Told // said once while the shell is open
 	words   *words.Words
@@ -365,7 +394,7 @@ func (s *shellSessions) config(id, model, effort string, lack *lacking) conversa
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, s.trust, s.install, s.told, s.words, s.memory, lack),
+		Launch: launchPi(s.noAsk, s.noWeb, s.trust, s.install, s.told, s.words, s.memory, lack),
 		Model:  model,
 		Effort: effort,
 		Brief: func() string {
@@ -464,9 +493,9 @@ func (s *shellSessions) end() (string, error) {
 // with some provider. A model that cannot be used leaves it open, without taking
 // messages, and so does the lack of a provider, to sign in to one: both are said
 // in lack.
-func launchPi(noAsk bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
+func launchPi(noAsk, noWeb bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, Trust: trust, Told: told, Words: said, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, NoWeb: noWeb, Searchers: webAnswers(), Trust: trust, Told: told, Words: said, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

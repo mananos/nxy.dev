@@ -32,8 +32,11 @@ func newShellWorld(t *testing.T) *shellWorld {
 	t.Helper()
 	w := &shellWorld{t: t, home: t.TempDir(), lock: installFakePi(t)}
 	t.Setenv("NXY_HOME", w.home)
-	// nor the bridge the Pi of the machine may have
-	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	// nor the bridge the Pi of the machine may have; it has the search of the
+	// web, so that no screen carries the warning that it is missing
+	agent := t.TempDir()
+	mustWrite(t, filepath.Join(agent, "settings.json"), `{"packages":["npm:pi-web-access"]}`)
+	t.Setenv("PI_CODING_AGENT_DIR", agent)
 	t.Chdir(t.TempDir())
 	trustHere(t, w.home)
 	return w

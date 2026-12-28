@@ -107,6 +107,8 @@ En Linux y macOS:
 curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh | sh
 ```
 
+La shell busca en la web y lee páginas y PDF con cualquier proveedor, sin clave, y pide un sí antes de la primera búsqueda ([cómo](docs/shell.md#buscar-en-la-web)).
+
 La primera vez que la abrís, si falta Node o Pi te ofrece instalar su propia copia, sin tocar la tuya. Qué instala, la beta y cómo sacarla: [La shell instalada](docs/shell.md).
 
 **El plugin**, en Claude Code:

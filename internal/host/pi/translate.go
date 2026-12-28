@@ -209,13 +209,14 @@ func (t *translator) translate(line []byte) []chat.Event {
 		if workTool(r.ToolName) {
 			return nil
 		}
-		e := chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.text(), Failed: r.IsError}
+		e := chat.Event{Type: chat.ToolEnded, ID: r.ToolCallID, Text: r.Result.shown(t.words), Failed: r.IsError}
 		if r.ToolName == "edit" && !r.IsError {
 			e.Lines, e.Changes = r.Result.edited()
 		}
 		if !r.IsError {
 			e.Count = r.Result.count(r.ToolName)
 		}
+		e.Web = r.Result.web(r.ToolName, r.IsError)
 		return one(e)
 	case "queue_update":
 		return one(chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: r.Steering, FollowUp: r.FollowUp}})
@@ -249,6 +250,10 @@ func actionOf(tool string) chat.Action {
 		return chat.ActionEdit
 	case "bash":
 		return chat.ActionRun
+	case "web_search", "source_check":
+		return chat.ActionWebSearch
+	case "fetch_content", "get_search_content":
+		return chat.ActionWebRead
 	}
 	return ""
 }
@@ -500,6 +505,21 @@ func textOf(content json.RawMessage) string {
 		out.WriteString(b.Text) // only text blocks have it
 	}
 	return out.String()
+}
+
+// shown is what is kept of a result to be shown: what nxy says before what the
+// web brought is only for the model.
+func (r *result) shown(w *words.Words) string {
+	if r != nil {
+		if b := blocks(r.Content); len(b) > 0 && b[0].Text == w.Say("pi.web.data") {
+			var out strings.Builder
+			for _, one := range b[1:] {
+				out.WriteString(one.Text)
+			}
+			return out.String()
+		}
+	}
+	return r.text()
 }
 
 func (r *result) text() string {

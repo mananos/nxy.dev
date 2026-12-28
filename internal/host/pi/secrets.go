@@ -18,7 +18,7 @@ import (
 // and whatever is in them, and these files.
 var (
 	secretFolders = []string{".ssh", ".aws", ".azure", ".kube"}
-	secretFiles   = []string{".env", "auth.json", ".credentials.json"}
+	secretFiles   = []string{".env", "auth.json", ".credentials.json", "web-search.json"}
 	// an .env.* that ends so is a template, with no keys in it
 	templates = []string{".example", ".sample", ".template", ".dist"}
 )

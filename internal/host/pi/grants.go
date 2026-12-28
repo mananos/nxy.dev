@@ -3,6 +3,7 @@ package pi
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 )
@@ -16,6 +17,7 @@ type grants struct {
 	files    map[string]bool // edited out of it, by their real path
 	commands map[string]bool
 	calls    map[string]bool // any other tool with its input
+	sites    map[string]bool // whose pages are read, by their exact name
 }
 
 // reach is what a yes for the whole Session to one call covers.
@@ -23,6 +25,7 @@ type reach struct {
 	covers chat.Covers
 	key    string // of the file, the command or the call
 	file   string // the real path of the file an edit changes
+	sites  []string
 }
 
 // reach tells what a yes to that call would cover, as the files are now.
@@ -79,6 +82,8 @@ func (g *grants) covered(r reach) bool {
 		return g.commands[r.key]
 	case chat.CoversCall:
 		return g.calls[r.key]
+	case chat.CoversSite:
+		return !slices.ContainsFunc(r.sites, func(site string) bool { return !g.sites[site] })
 	}
 	return false
 }
@@ -96,6 +101,10 @@ func (g *grants) add(r reach) {
 		g.commands = with(g.commands, r.key)
 	case chat.CoversCall:
 		g.calls = with(g.calls, r.key)
+	case chat.CoversSite:
+		for _, site := range r.sites {
+			g.sites = with(g.sites, site)
+		}
 	}
 }
 

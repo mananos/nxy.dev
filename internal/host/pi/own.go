@@ -239,6 +239,11 @@ func AddonState(provider string) (installed, broken bool) {
 	if !ok {
 		return false, false
 	}
+	return stateOf(a)
+}
+
+// stateOf is AddonState of any package.
+func stateOf(a Addon) (installed, broken bool) {
 	if _, theirs := personAddon(a, nil); theirs {
 		return true, false
 	}

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/goldentest"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // The screens of the shell as they are, kept in testdata/golden/render: what is
@@ -67,6 +69,7 @@ func seenOn(s *screen, step, raw string) pinned {
 type shot struct {
 	view    View
 	prepare func(p *Painter, v View)
+	words   *words.Words // nil for Spanish
 }
 
 func chatted(events ...chat.Event) chat.Chat {
@@ -206,6 +209,50 @@ func askedShot(c chat.Chat, ask AskView) shot {
 	v := chatView(c)
 	v.Ask, v.Text = &ask, "un borrador que no se ve"
 	return shot{view: v}
+}
+
+// webShot is the question of the first search, the one of box 1.
+func webShot(w *words.Words) shot {
+	const query = "go context WithCancelCause"
+	c := permissionFor("web_search", `{"query":"`+query+`"}`, chat.Ask{Message: query, Covers: chat.CoversCall,
+		Search: &chat.Search{Query: query, Searcher: "Exa", Site: "exa.ai", Reuses: true}})
+	s := askedShot(c, AskView{Selected: 1})
+	s.words = w
+	return s
+}
+
+// webEvents are a search of the web and the pages read, those of box 2.
+func webEvents() []chat.Event {
+	page := func(id, url string, part, parts int) []chat.Event {
+		return []chat.Event{called(id, "fetch_content", chat.ActionWebRead, `{"url":"`+url+`"}`),
+			ended(id, chat.Event{Web: &chat.Web{Pages: []chat.Page{{URL: url}}, Part: part, Parts: parts}})}
+	}
+	out := []chat.Event{
+		called("w1", "web_search", chat.ActionWebSearch, `{"query":"go context WithCancelCause"}`),
+		ended("w1", chat.Event{Web: &chat.Web{Searcher: "Exa", Found: ptr(5), Pages: []chat.Page{
+			{URL: "https://pkg.go.dev/context", Title: "context package - Go Packages"},
+			{URL: "https://go.dev/blog/context", Title: "Go Concurrency Patterns: Context"},
+		}}}),
+	}
+	out = append(out, page("p1", "https://pkg.go.dev/context", 1, 4)...)
+	return append(out, page("p2", "https://go.dev/blog/context", 0, 0)...)
+}
+
+// webFailedEvents are tools of the web that could not, those of box 3.
+func webFailedEvents() []chat.Event {
+	const search = `{"query":"router openwrt vlan"}`
+	return []chat.Event{
+		called("w1", "fetch_content", chat.ActionWebRead, `{"url":"http://192.168.0.1"}`),
+		ended("w1", chat.Event{Failed: true, Blocked: true, Web: &chat.Web{Pages: []chat.Page{{URL: "http://192.168.0.1"}}, Reason: chat.WebLocal}}),
+		called("w2", "web_search", chat.ActionWebSearch, search),
+		ended("w2", chat.Event{Web: &chat.Web{Reason: chat.WebOffline}}),
+		called("w3", "web_search", chat.ActionWebSearch, search),
+		ended("w3", chat.Event{Web: &chat.Web{Searcher: "Exa", Reason: chat.WebLimit}}),
+	}
+}
+
+func webSteps(w *words.Words, events []chat.Event) shot {
+	return shot{view: chatView(chatted(append([]chat.Event{turnStarted}, events...)...)), words: w}
 }
 
 func manyOptions() chat.Ask {
@@ -377,7 +424,13 @@ var shots = map[string]func() shot{
 		c := permissionFor("bash", `{"command":"rm x"}`, chat.Ask{Message: "rm x", Covers: chat.CoversCommand})
 		return askedShot(c, AskView{Selected: 4, Writing: true, Text: "porque ese archivo lo genera otra herramienta", Cursor: 7})
 	},
-	"ask-select": func() shot { return askedShot(question(manyOptions()), AskView{Selected: 29, Number: 2, Total: 2}) },
+	"ask-web":             func() shot { return webShot(nil) },
+	"ask-web-en":          func() shot { return webShot(words.New("en")) },
+	"steps-web":           func() shot { return webSteps(nil, webEvents()) },
+	"steps-web-en":        func() shot { return webSteps(words.New("en"), webEvents()) },
+	"steps-web-failed":    func() shot { return webSteps(nil, webFailedEvents()) },
+	"steps-web-failed-en": func() shot { return webSteps(words.New("en"), webFailedEvents()) },
+	"ask-select":          func() shot { return askedShot(question(manyOptions()), AskView{Selected: 29, Number: 2, Total: 2}) },
 	"ask-own": func() shot {
 		c := question(chat.Ask{Kind: chat.AskSelect, Title: "¿Cuál?", Options: []string{"alfa", "beta"}})
 		return askedShot(c, AskView{Selected: 3, Writing: true})
@@ -509,7 +562,8 @@ func drawShot(t *testing.T, build func() shot, width, height int, color string) 
 	p := painterOf(color)
 	sh := build()
 	v := sh.view
-	v.Words, v.Width, v.Height = es, width, height
+	p.Words = cmp.Or(sh.words, es)
+	v.Words, v.Width, v.Height = p.Words, width, height
 	if m, ok := v.Pane.(*Memory); ok {
 		m.NoColor = p.NoColor
 	}

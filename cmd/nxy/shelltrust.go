@@ -199,18 +199,11 @@ func trustAnswers(path string) map[string]trustAnswer {
 
 // saveTrust keeps the answer about dir, without losing what other shells save.
 func saveTrust(path, dir string, answer trustAnswer) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	lock, err := platform.TryLock(path + ".lock")
-	for end := time.Now().Add(2 * time.Second); errors.Is(err, platform.ErrLocked) && time.Now().Before(end); {
-		time.Sleep(20 * time.Millisecond)
-		lock, err = platform.TryLock(path + ".lock")
-	}
+	unlock, err := lockToSave(path)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = lock.Unlock() }()
+	defer unlock()
 	answers := trustAnswers(path)
 	answers[platform.FolderKey(dir)] = answer
 	data, err := json.MarshalIndent(answers, "", "  ")
@@ -218,4 +211,21 @@ func saveTrust(path, dir string, answer trustAnswer) error {
 		return err
 	}
 	return platform.WriteAtomic(path, append(data, '\n'))
+}
+
+// lockToSave makes the folder of path and takes its lock, waiting a little for
+// another shell that saves it.
+func lockToSave(path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	lock, err := platform.TryLock(path + ".lock")
+	for end := time.Now().Add(2 * time.Second); errors.Is(err, platform.ErrLocked) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+		lock, err = platform.TryLock(path + ".lock")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = lock.Unlock() }, nil
 }

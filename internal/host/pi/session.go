@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -53,6 +54,9 @@ type Options struct {
 	Session string   // session file to go on with; empty starts one
 	Env     []string // added to the inherited environment
 	NoAsk   bool     // every tool runs without asking for permission
+	NoWeb   bool     // without the tools that search and read the web
+	// Searchers keeps the yes to each searcher of the web; nil keeps none.
+	Searchers Searchers
 	// Brief is what the chat knows from the start: the extension puts it in the
 	// prompt, the same in every Pi of the Session.
 	Brief string
@@ -133,9 +137,16 @@ type Session struct {
 	// withdrawing is nil unless a Withdraw is under way
 	withdrawing *withdrawal
 	reported    string // session file of the last Session event
-	calls       map[string]*call
-	grants      grants          // what was allowed for the whole Session
-	blocked     map[string]bool // calls nxy blocked and that did not end yet
+	webTold     bool   // that the search of the web did not load was said
+	// webWhy is why it did not load, also read by WebFailure
+	webWhy     atomic.Pointer[string]
+	exaLimited bool // Exa took no more searches without a key
+	calls      map[string]*call
+	web        webSeen
+	grants     grants // what was allowed for the whole Session
+	// blocked are the calls nxy blocked and that did not end yet, with what is
+	// told of those of the web
+	blocked map[string]*chat.Web
 	// written are the lines of the writes let run and that did not end yet
 	written  map[string]edit
 	stuck    stuck  // the steps of the turn that repeat
@@ -475,7 +486,11 @@ func (s *Session) launch() error {
 	if err != nil {
 		return noPermissions(words.NewFault("pi.extension.unwritten").Because(err))
 	}
+	// the extension was written in the folder of nxy: <home>/pi/<sum>/nxy.ts
+	s.home = filepath.Dir(filepath.Dir(filepath.Dir(extension)))
 	argv := append(slices.Clone(s.opts.argv), "--mode", "rpc", "--extension", extension)
+	webArgs, webEnv := s.webLaunch()
+	argv = append(argv, webArgs...)
 	for _, file := range ownExtensions(s.opts.Env) {
 		argv = append(argv, "--extension", file)
 	}
@@ -487,14 +502,13 @@ func (s *Session) launch() error {
 	} else if trust != nil {
 		argv = append(argv, "--no-approve")
 	}
-	// the extension was written in the folder of nxy: <home>/pi/<sum>/nxy.ts
-	s.home = filepath.Dir(filepath.Dir(filepath.Dir(extension)))
 	// on Windows a bare name is looked for in the folder of the child before
 	// PATH: without this a rg.exe or fd.exe of the project would run unasked
 	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home),
 		wordsVar+"="+extensionWords(s.opts.Words), noCurrentDir,
 		// a variable cannot hold a NUL: Pi would not start
 		briefVar+"="+strings.ReplaceAll(s.opts.Brief, "\x00", ""), toolsVar+"="+s.toolsValue())
+	env = append(env, webEnv...)
 	tree, err := platform.StartTree(platform.TreeSpec{Dir: s.opts.Dir, Argv: argv, Env: env})
 	if err != nil {
 		return words.NewFault("pi.launch").Because(err)
@@ -539,6 +553,7 @@ func (s *Session) write(c command) string {
 }
 
 func (s *Session) send(req sendRequest) {
+	s.web.told(req.text)   // what the person wrote is read without asking
 	if s.stopping != nil { // the process may be killed: it goes after the stop
 		s.stopping.held = append(s.stopping.held, req)
 		return
@@ -660,8 +675,8 @@ func (s *Session) receive(in incoming, closing bool) {
 					continue // of a step: get_state says where it ends
 				}
 				ended = ended || e.Type == chat.TurnEnded || e.Type == chat.Compacted
-				if e.Type == chat.ToolEnded && s.blocked[e.ID] {
-					e.Blocked = true
+				if web, blocked := s.blocked[e.ID]; blocked && e.Type == chat.ToolEnded {
+					e.Blocked, e.Web = true, web
 					delete(s.blocked, e.ID) // Pi repeats the ids of calls
 				}
 				if e.Type == chat.ToolEnded {
@@ -669,6 +684,10 @@ func (s *Session) receive(in incoming, closing bool) {
 						e.Lines, e.Changes = n.lines, n.changes
 					}
 					delete(s.written, e.ID)
+					if e.Web != nil && e.Web.Reason == chat.WebLimit && e.Web.Searcher == searcherLabel("exa") {
+						s.exaLimited = true
+					}
+					s.web.ended(e.ID, e.Text, e.Failed)
 					s.stuck.end(e.ID, e.Failed, e.Text)
 					// what fails while stopping was cut short: it stays open, and
 					// the end of the turn cancels it
