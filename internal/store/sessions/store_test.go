@@ -293,15 +293,26 @@ func TestStore(t *testing.T) {
 	t.Run("lock being released", func(t *testing.T) {
 		s, dir := New(t.TempDir(), words.New("es")), folder(t, "p")
 		l := create(t, s, "abc", dir)
-		go func() {
-			time.Sleep(30 * time.Millisecond)
-			l.Close()
-		}()
-		again, _, err := s.Open(dir, "abc")
-		if err != nil {
-			t.Fatalf("Open = %v", err)
+		for {
+			start, free := time.Now(), make(chan time.Duration, 1)
+			go func() {
+				time.Sleep(30 * time.Millisecond)
+				l.Close()
+				free <- time.Since(start)
+			}()
+			again, _, err := s.Open(dir, "abc")
+			late := <-free > lockWait/2 // a busy machine, not Open
+			if err == nil {
+				again.Close()
+				return
+			}
+			if !late {
+				t.Fatalf("Open = %v", err)
+			}
+			if l, _, err = s.Open(dir, "abc"); err != nil {
+				t.Fatal(err)
+			}
 		}
-		again.Close()
 	})
 
 	t.Run("half a write is undone", func(t *testing.T) {

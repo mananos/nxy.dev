@@ -139,7 +139,12 @@ if ($true) {
     }
     finally {
       [Net.ServicePointManager]::SecurityProtocol = $protocol
-      if ($tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+      # Windows may hold a program for a moment after it ends: it insists for a few
+      # seconds, and what still stays is a temporary
+      for ($tries = 0; $tmp -and [IO.Directory]::Exists($tmp) -and $tries -lt 40; $tries++) {
+        if ($tries) { Start-Sleep -Milliseconds 250 }
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+      }
     }
   } @args
 }
