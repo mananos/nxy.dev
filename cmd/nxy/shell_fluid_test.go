@@ -30,12 +30,12 @@ func TestShellFluid(t *testing.T) {
 	// the list of commands gets smaller with each letter, and Esc closes it
 	w.send("/")
 	w.showing("Comandos", "/model", "/sessions", "Tab completar")
-	w.send("mod")
+	w.send("mdl") // "mod" is also the start of /mode
 	w.showing("/model", "1 de ")
 	w.send("\x1b")
 	hidden("the list closed", "Tab completar")
 	w.send("\x03") // erases what was written, and does not leave
-	hidden("the box erased", "/mod")
+	hidden("the box erased", "/mdl")
 
 	// @ names a file of the project, never one with secrets
 	w.send("mira @")

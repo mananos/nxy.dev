@@ -40,6 +40,7 @@ var own = map[string]ownCommand{
 	"copy":     {run: (*shell).copyReply, about: "shell.command.copy"},
 	"model":    {run: (*shell).models, about: "shell.command.model"},
 	"effort":   {run: (*shell).efforts, about: "shell.command.effort"},
+	"mode":     {run: (*shell).modes, about: "shell.command.mode"},
 	"login":    {run: (*shell).login, about: "shell.command.login"},
 	"help":     {run: (*shell).help, about: "shell.command.help"},
 	"sessions": {run: (*shell).sessions, about: "shell.command.sessions"},

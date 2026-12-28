@@ -260,6 +260,14 @@ func (l *Live) SetEffort(level string) error {
 	return l.engine.SetEffort(level)
 }
 
+// SetMode changes how much is asked about, also in the middle of a turn.
+func (l *Live) SetMode(m chat.Mode) error {
+	if err := l.err(); err != nil {
+		return err
+	}
+	return l.engine.SetMode(m)
+}
+
 // Commands names the commands the engine takes in a message.
 func (l *Live) Commands() ([]chat.CommandInfo, error) {
 	if err := l.err(); err != nil {

@@ -9,6 +9,11 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
+// unwrapped is a screen with the text of the box in one line.
+func unwrapped(screen string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(screen, "│", " ")), " ")
+}
+
 // The question of a search says what is searched, where it goes and with what,
 // and comes on the yes for good.
 func TestAskWeb(t *testing.T) {
@@ -26,17 +31,17 @@ func TestAskWeb(t *testing.T) {
 	}
 	exa := chat.Search{Query: query, Searcher: "Exa", Site: "exa.ai", Reuses: true}
 	for lang, said := range map[string][]string{
-		"es": {"Te pide permiso", "Buscar en la web", query, "Va a Exa (exa.ai), sin cuenta ni clave.",
-			"Exa recibe lo que se busca y lo puede usar", "mejorar su servicio.",
+		"es": {"Te pide permiso", "Buscar en la web", query, "Va a Exa (exa.ai), sin cuenta ni clave, que lo puede usar para mejorar su servicio.",
+			"Si falla, puede ir a otro buscador: el paso dice a cuál fue.",
 			"› Sí, y no preguntar más", "Sí, esta vez", "No", "Esc frenar"},
-		"en": {"Permission needed", "Search the web", query, "It goes to Exa (exa.ai), with no account or key.",
-			"Exa receives what is searched and may use it", "to improve its service.",
+		"en": {"Permission needed", "Search the web", query, "It goes to Exa (exa.ai), with no account or key, which may use it to improve its service.",
+			"If it fails, it may go to another searcher: the step says which.",
 			"› Yes, and don't ask again", "Yes, this time", "No"},
 	} {
 		w := words.New(lang)
 		said[0] = w.Say("shell.box.permission")
 		got, roles, marked := draw(w, exa, chat.CoversCall)
-		mustContain(t, got, said...)
+		mustContain(t, unwrapped(got), said...)
 		if !slices.Equal(roles, []Role{RoleAlways, RoleYes, RoleNo}) || marked != 1 {
 			t.Errorf("%s: roles %v, marked %d", lang, roles, marked)
 		}
@@ -57,7 +62,7 @@ func TestAskWeb(t *testing.T) {
 		{chat.Search{Query: query, Searcher: "degoog"}, "Va a degoog, sin cuenta ni clave."},
 	} {
 		got, _, _ := draw(es, c.search, chat.CoversCall)
-		mustContain(t, got, c.says)
+		mustContain(t, unwrapped(got), c.says, "Si falla, puede ir a otro buscador")
 		if strings.Contains(got, "mejorar su servicio") {
 			t.Errorf("said of one that is not Exa:\n%s", got)
 		}
@@ -88,8 +93,8 @@ func TestAskWeb(t *testing.T) {
 func TestAskRead(t *testing.T) {
 	const address = "https://estadisticas.example.com/ver?cliente=tienda&dato=c2VjcmV0bw"
 	for lang, said := range map[string][]string{
-		"es": {"Leer una página", "Esta dirección no salió de una búsqueda ni de un mensaje tuyo.", "Usa la sesión que tenés abierta en el navegador."},
-		"en": {"Read a page", "This address did not come from a search or from a message of yours.", "It uses the session you have open in the browser."},
+		"es": {"Leer una página", "Esta dirección puede llevar datos tuyos: la armó el modelo", "Usa la sesión que tenés abierta en el navegador."},
+		"en": {"Read a page", "This address may carry data of yours: the model put it together", "It uses the session you have open in the browser."},
 	} {
 		w := words.New(lang)
 		draw := func(input string, covers chat.Covers) string {

@@ -53,9 +53,13 @@ type Options struct {
 	Effort  string   // thinking level; empty leaves Pi's
 	Session string   // session file to go on with; empty starts one
 	Env     []string // added to the inherited environment
-	NoAsk   bool     // every tool runs without asking for permission
-	NoWeb   bool     // without the tools that search and read the web
-	// Searchers keeps the yes to each searcher of the web; nil keeps none.
+	// Mode is how much is asked about; empty is chat.ModeManual.
+	Mode  chat.Mode
+	NoWeb bool // without the tools that search and read the web
+	// Unattended is without a terminal: nobody could answer the page of review
+	// of a search, so it is never opened.
+	Unattended bool
+	// Searchers keeps the yes to search the web; nil keeps none.
 	Searchers Searchers
 	// Brief is what the chat knows from the start: the extension puts it in the
 	// prompt, the same in every Pi of the Session.
@@ -98,6 +102,7 @@ type Session struct {
 	expired   chan string
 	answers   chan answerRequest
 	lapsed    chan *question
+	modes     chan chat.Mode
 	// memorized brings the operations of the memory, done aside; remembering
 	// counts those under way
 	memorized   chan remembered
@@ -139,11 +144,10 @@ type Session struct {
 	reported    string // session file of the last Session event
 	webTold     bool   // that the search of the web did not load was said
 	// webWhy is why it did not load, also read by WebFailure
-	webWhy     atomic.Pointer[string]
-	exaLimited bool // Exa took no more searches without a key
-	calls      map[string]*call
-	web        webSeen
-	grants     grants // what was allowed for the whole Session
+	webWhy atomic.Pointer[string]
+	calls  map[string]*call
+	web    webSeen
+	grants grants // what was allowed for the whole Session
 	// blocked are the calls nxy blocked and that did not end yet, with what is
 	// told of those of the web
 	blocked map[string]*chat.Web
@@ -295,7 +299,7 @@ func Open(o Options) (*Session, error) {
 	}
 	s := &Session{
 		memorized: make(chan remembered),
-		grants:    grants{all: o.NoAsk, dir: o.Dir},
+		grants:    grants{mode: o.Mode, dir: o.Dir},
 		sends:     make(chan sendRequest),
 		stops:     make(chan chan chat.Pending),
 		takes:     make(chan withdrawRequest),
@@ -304,6 +308,7 @@ func Open(o Options) (*Session, error) {
 		expired:   make(chan string),
 		answers:   make(chan answerRequest),
 		lapsed:    make(chan *question),
+		modes:     make(chan chat.Mode),
 		calling:   make(chan callRequest),
 		readies:   make(chan chan error),
 		calls:     map[string]*call{},
@@ -374,6 +379,20 @@ func (s *Session) give(req sendRequest) error {
 	return <-req.reply // the loop answers every request it took
 }
 
+// SetMode changes how much is asked about, from the next tool on, also in the
+// middle of a turn and in a Pi that is launched again. A question already open
+// stays.
+func (s *Session) SetMode(m chat.Mode) error {
+	select {
+	case s.modes <- m: // the loop applies it before it takes anything else
+		return nil
+	case <-s.quit:
+		return ErrClosed
+	case <-s.done:
+		return ErrClosed
+	}
+}
+
 // Close asks Pi to leave, kills it if it does not, and waits for it and for the
 // controls of the providers. It can be repeated.
 func (s *Session) Close() error {
@@ -441,6 +460,8 @@ func (s *Session) loop() {
 			s.answer(req)
 		case q := <-s.lapsed:
 			s.lapse(q)
+		case m := <-s.modes:
+			s.grants.mode = m
 		case done := <-s.memorized:
 			if done.from == s.proc { // one that is gone waits for nothing
 				s.tell(done.id, done.reply)
@@ -684,9 +705,6 @@ func (s *Session) receive(in incoming, closing bool) {
 						e.Lines, e.Changes = n.lines, n.changes
 					}
 					delete(s.written, e.ID)
-					if e.Web != nil && e.Web.Reason == chat.WebLimit && e.Web.Searcher == searcherLabel("exa") {
-						s.exaLimited = true
-					}
 					s.web.ended(e.ID, e.Text, e.Failed)
 					s.stuck.end(e.ID, e.Failed, e.Text)
 					// what fails while stopping was cut short: it stays open, and

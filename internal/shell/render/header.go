@@ -5,8 +5,29 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
+
+// ModeName is what a mode is called.
+func ModeName(w *words.Words, m chat.Mode) string {
+	switch m {
+	case chat.ModeDynamic:
+		return w.Say("shell.mode.dynamic")
+	case chat.ModeYolo:
+		return w.Say("shell.mode.yolo")
+	}
+	return w.Say("shell.mode.manual")
+}
+
+// modeSaid is what the screen says of the mode of v, empty in Manual.
+func modeSaid(v View) string {
+	if v.Mode != chat.ModeDynamic && v.Mode != chat.ModeYolo {
+		return ""
+	}
+	return v.Words.Say("shell.footer.mode", "mode", ModeName(v.Words, v.Mode))
+}
 
 // headed reports whether the screen has the header: where the person is. At the
 // start the line of the box says it.
@@ -50,8 +71,8 @@ func headerModel(v View, noColor bool) (parts answering) {
 }
 
 // headerRows are the header, which stays over the conversation: the mark, the
-// project, the branch, who answers and, if the version is one of trial or tools
-// run without asking, what says so. Without room for both warnings, the version
+// project, the branch, who answers and, if the version is one of trial or the
+// mode is not Manual, what says so. Without room for both warnings, the version
 // goes on the row under.
 func headerRows(v View, noColor bool) []row {
 	rows, _ := header(v, noColor)
@@ -64,8 +85,12 @@ func headerRows(v View, noColor bool) []row {
 func header(v View, noColor bool) (rows []row, answers bool) {
 	look := looks(noColor)
 	var warnings, under row
-	if v.NoAsk {
-		warnings = canvas.Truncate(canvas.Cells(v.Words.Say("shell.footer.no_ask"), look(canvas.Warning, 0, true)), v.Width)
+	if mode := modeSaid(v); mode != "" {
+		color := canvas.Text
+		if v.Mode == chat.ModeYolo {
+			color = canvas.Warning
+		}
+		warnings = canvas.Truncate(canvas.Cells(mode, look(color, 0, true)), v.Width)
 	}
 	if v.Trial != "" {
 		trial := row(canvas.Cells(v.Words.Say("shell.trial", "version", oneLine(v.Trial)), look(canvas.Gold, 0, true)))

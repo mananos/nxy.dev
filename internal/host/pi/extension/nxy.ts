@@ -240,11 +240,11 @@ export default function (pi: ExtensionAPI) {
 		return role ? { role, config, broken } : undefined;
 	};
 
-	// The searchers a call of a search of the web would go to, in the order of
-	// pi-web-access: only their names and whether a key or an account is used,
-	// never which. Undefined if the call is no search; no name if it cannot be
-	// told.
-	const searcherOf = (event: any, ctx: any): { providers: string[]; key?: boolean; account?: boolean; others?: string[] } | undefined => {
+	// The searchers a call of a search of the web would go to first, in the order
+	// of pi-web-access, without what the model asked for: only their names and
+	// whether a key or an account is used, never which. Undefined if the call is
+	// no search; no name if it cannot be told.
+	const searcherOf = (event: any, ctx: any): { providers: string[]; key?: boolean; account?: boolean } | undefined => {
 		const web = webTool(event);
 		if (web?.role !== "search") return undefined;
 		const { config, broken } = web;
@@ -253,9 +253,7 @@ export default function (pi: ExtensionAPI) {
 			const model = ctx.model;
 			const codex =
 				model?.provider === "openai-codex" || (model?.provider === "openai" && ctx.modelRegistry?.isUsingOAuth?.(model) === true);
-			let providers = named(event.input?.provider);
-			const chosen = named(config.searchProvider ?? config.provider);
-			if (providers.length === 0) providers = chosen;
+			let providers = named(config.searchProvider ?? config.provider);
 			if (providers.length === 0) {
 				const configured = "searchProvider" in config || "provider" in config;
 				const routed = configured ? [] : named(config.searchRouting?.providers);
@@ -270,12 +268,8 @@ export default function (pi: ExtensionAPI) {
 				return Boolean(process.env[`${prefix.toUpperCase()}_API_KEY`] || (field && config[field]));
 			};
 			const key = providers.some(keyed);
-			// those nxy may propose when the Exa nobody chose takes no more
-			const free = !key && chosen.length === 0 && providers.join() === "exa";
-			const services = ["brave", "tavily", "kagi", "perplexity", "linkup", "you", "firecrawl", "jina", "parallel", "tinyfish", "valyu"];
-			const others = free ? services.filter(keyed) : [];
 			const account = codex && providers.includes("openai") && !keyed("openai");
-			return { providers, key, account, ...(others.length > 0 ? { others } : {}) };
+			return { providers, key, account };
 		} catch {
 			return { providers: [] };
 		}
@@ -297,26 +291,33 @@ export default function (pi: ExtensionAPI) {
 		// The title is reserved: nxy takes it as a request of permission.
 		const request = JSON.stringify({ id: event.toolCallId, tool: event.toolName, input: event.input, cwd: ctx.cwd, search, web });
 		const answer = await ctx.ui.input("nxy:permiso", request, { signal: ctx.signal });
-		let verdict: { allow?: boolean; reason?: string; search?: string } | undefined;
+		let verdict: { allow?: boolean; reason?: string } | undefined;
 		try {
 			verdict = JSON.parse(answer ?? "");
 		} catch {
 			verdict = undefined; // cancelled: it is a no
 		}
 		if (verdict?.allow === true) {
-			const input = event.input as { provider?: string; workflow?: string };
-			// the searcher the person said yes to, so that it does not go to another
-			if (verdict.search) input.provider = verdict.search;
-			if (verdict.search || web === "search") {
-				// its page of review changes a searcher that is not there for another, and
-				// a summary in its place hides the pages and why it failed
-				let workflow = input.workflow;
-				try {
-					workflow ??= webConfig().workflow;
-				} catch {
-					// without a configuration there is none
+			if (web === "search" || event.toolName === "web_search" || event.toolName === "source_check") {
+				// Which searcher answers, the change to another and the page of review
+				// are of the configuration of the person, never of the model. A model
+				// of a searcher cannot be asked without naming the searcher.
+				const input = event.input as { provider?: string; model?: string; workflow?: string };
+				delete input.provider;
+				delete input.model;
+				delete input.workflow;
+				// Without a terminal nobody can answer the page of review: it is
+				// not opened, also if the person turned it on. A summary without
+				// a page stays.
+				if (process.env.NXY_WEB_REVIEW === "off") {
+					let configured = "";
+					try {
+						configured = String(webConfig().workflow ?? "").trim().toLowerCase();
+					} catch {
+						configured = ""; // a broken configuration: no page
+					}
+					if (configured !== "auto-summary") input.workflow = "none";
 				}
-				if (String(workflow).trim().toLowerCase() === "summary-review") input.workflow = "none";
 			}
 			return undefined;
 		}

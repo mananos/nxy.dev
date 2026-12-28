@@ -198,12 +198,26 @@ Más en [La shell instalada](shell.md#buscar-en-la-web).
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
-| `Buscar en la web` y `Va a <buscador>, <con tu cuenta, tu clave o sin ninguna>.` · `No se puede saber a qué buscador va.` | La primera búsqueda en ese buscador pide tu sí | **Sí, y no preguntar más** vale para ese buscador; si no se sabe cuál es, sólo podés permitirla esa vez |
+| `Buscar en la web` y `Va a <buscador>, <con tu cuenta, tu clave o sin ninguna>.` … `Si falla, puede ir a otro buscador: el paso dice a cuál fue.` · `No se puede saber a qué buscador va.` | La primera búsqueda pide tu sí; es uno solo para la web | **Sí, y no preguntar más** vale para cualquier buscador; si no se sabe a cuál va, sólo podés permitirla esa vez |
 | `No está la búsqueda en la web y la shell anda sin ella. …` · `La búsqueda en la web quedó incompleta …` | Al abrir: no está instalada o quedó a medias | `nxy shell --check`; o `nxy config set shell.web false` para no ver más el aviso |
-| `Bloqueada la búsqueda en la web (<qué>): …` | Sin una terminal y sin un sí guardado para ese buscador, o sin saber a cuál iba | Abrí `nxy shell` en una terminal; si dice a qué buscador iba, elegí **Sí, y no preguntar más** |
+| `Bloqueada la búsqueda en la web (<qué>): …` | Sin una terminal y sin el sí guardado | Abrí `nxy shell` en una terminal; si dice a qué buscador iba, elegí **Sí, y no preguntar más** |
 | `es de tu red: no se abre` | La dirección es de esta PC o de tu red local | Nada: siempre queda bloqueada |
 | `sin conexión` | No se llegó al buscador | Revisá la red; la charla sigue |
 | `<buscador> llegó a su límite` (o `… límite gratis`) · `el buscador llegó a su límite` | El buscador no toma más búsquedas por ahora | Probá más tarde, o sumá la clave de otro buscador |
+
+### `nxy shell`: los modos
+
+Más en [La configuración](configuracion.md).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `«<valor>» no es un modo: manual, dynamic o yolo.` | `--mode` o `/mode` con otra cosa | Usá uno de los tres |
+| `--no-ask ya no existe: …` | La opción se sacó | `nxy shell --mode yolo` |
+| `nxy bloqueó este comando: un git push forzado puede borrar commits del servidor. …` | El push forzado queda bloqueado en los tres modos, sin opción de permitirlo | Si lo querés, corrélo vos en tu terminal |
+| `Este comando cambia un servidor o producción` | El comando toca un servidor: en Manual y Dinámico se pregunta, en Yolo corre salvo que borre | Leé el comando antes de decir que sí |
+| `Bloqueado, sin una terminal no hay a quién pedirle permiso: …` | Sin una terminal, lo que pide permiso no corre | Abrí `nxy shell` en una terminal |
+| `Bloqueado, sin una terminal no hay a quién preguntarle: … Con --mode yolo corre.` · `Bloqueado: … Sin terminal no se confirma; con --mode yolo corre.` | Lo mismo, con algo que Yolo corre sin preguntar | `--mode yolo`, si querés que corra |
+| `Bloqueado: … sin una terminal no se puede confirmar, en ningún modo.` | Borra, pisa o descarta trabajo, publica, corre algo bajado o escribe fuera del proyecto | Abrí `nxy shell` en una terminal |
 
 ### `nxy shell`: la confianza en la carpeta
 

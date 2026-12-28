@@ -96,6 +96,8 @@ type Chat interface {
 	Efforts() ([]string, error)
 	// SetEffort changes the thinking level.
 	SetEffort(level string) error
+	// SetMode changes how much is asked about, also in the middle of a turn.
+	SetMode(m chat.Mode) error
 	// Commands lists the commands the engine takes in a message, without the /.
 	Commands() ([]chat.CommandInfo, error)
 	// Rename gives the conversation a title.
@@ -147,8 +149,9 @@ type Sessions interface {
 type Opened struct {
 	ID      string
 	Chat    Chat
-	Missing bool   // its model cannot be used: another one has to be chosen
-	Asked   string // that model; empty for the one of the conversation
+	Mode    chat.Mode // the one its engine was launched with; empty is chat.ModeManual
+	Missing bool      // its model cannot be used: another one has to be chosen
+	Asked   string    // that model; empty for the one of the conversation
 	// NoProvider: there is no provider ready, one has to be signed in to.
 	NoProvider bool
 	Warning    error // of closing the one left

@@ -233,7 +233,7 @@ func TestBridge(t *testing.T) {
 
 	t.Run("restart with messages", func(t *testing.T) {
 		newBridgeWorld(t)
-		c := open(t, Options{Model: "anthropic/sonnet", Effort: "low", NoAsk: true})
+		c := open(t, Options{Model: "anthropic/sonnet", Effort: "low", Mode: chat.ModeYolo})
 		c.send("hola")
 		c.until(ofType(chat.TurnEnded))
 		if err := c.s.Restart(); err != nil {

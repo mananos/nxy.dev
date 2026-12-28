@@ -112,7 +112,7 @@ func TestPlain(t *testing.T) {
 		if err != nil || out != "no pude\n" {
 			t.Fatalf("%q, %v", out, err)
 		}
-		says(t, errs, "bash", "rm -rf x", "--no-ask")
+		says(t, errs, "bash", "rm -rf x", "--mode yolo")
 		if len(o.answers) != 1 {
 			t.Fatalf("%+v", o.answers)
 		}
@@ -140,15 +140,46 @@ func TestPlain(t *testing.T) {
 			text("a", "no"),
 		)}
 		_, errs, err := run(t, o, "borrá")
-		if err != nil || strings.Contains(errs, "Con --no-ask corre") {
+		if err != nil || strings.Contains(errs, "--mode") {
 			t.Fatalf("%q, %v", errs, err)
 		}
-		says(t, errs, "rm -rf x", "Este comando borra archivos", "tampoco con --no-ask")
+		says(t, errs, "rm -rf x", "Este comando borra archivos", "en ningún modo")
 		if len(o.answers) != 1 {
 			t.Fatalf("%+v", o.answers)
 		}
 		if a := o.answers[0].answer; a.Confirmed == nil || *a.Confirmed || a.Always {
 			t.Fatalf("%+v", a)
+		}
+	})
+
+	t.Run("each block says why, and names --mode yolo only if it would run", func(t *testing.T) {
+		for _, c := range []struct {
+			ask  chat.Ask
+			why  string
+			yolo bool
+		}{
+			{chat.Ask{Risk: chat.RiskPublish, Covers: chat.CoversOnce}, "publica un paquete", false},
+			{chat.Ask{Risk: chat.RiskDownloaded, Covers: chat.CoversOnce}, "bajado de internet", false},
+			{chat.Ask{Risk: chat.RiskOutside, Covers: chat.CoversCommand}, "fuera del proyecto", false},
+			{chat.Ask{Risk: chat.RiskServer, Covers: chat.CoversCommand}, "servidor o producción", true},
+			{chat.Ask{Risk: chat.RiskPush, Covers: chat.CoversCommand}, "git push", true},
+			{chat.Ask{Risk: chat.RiskRebase, Covers: chat.CoversCommand}, "git rebase", true},
+			{chat.Ask{Risk: chat.RiskRequest, Covers: chat.CoversCommand}, "pull request", true},
+			{chat.Ask{Risk: chat.RiskUnclear, Covers: chat.CoversCommand}, "No se puede entender", true},
+			{chat.Ask{Harm: chat.HarmUnknown, Covers: chat.CoversOnce}, "puede borrar archivos", true},
+			{chat.Ask{Harm: chat.HarmUnknown, Risk: chat.RiskOutside, Covers: chat.CoversOnce}, "puede borrar archivos", false},
+			{chat.Ask{Harm: chat.HarmDiscard, Covers: chat.CoversOnce}, "descarta trabajo", false},
+			{chat.Ask{Site: "example.com", Covers: chat.CoversOnce}, "no hay a quién", false},
+			{chat.Ask{Covers: chat.CoversCommand}, "no hay a quién", true},
+			{chat.Ask{Site: "example.com", Covers: chat.CoversSite}, "no hay a quién", false},
+		} {
+			c.ask.Kind, c.ask.Title, c.ask.Message = chat.AskPermission, "bash", "algo"
+			o := &oneShot{events: turn(chat.Event{Type: chat.Question, ID: "q", Question: &c.ask}, text("a", "no"))}
+			_, errs, err := run(t, o, "hacelo")
+			if err != nil || strings.Contains(errs, "--mode yolo") != c.yolo || strings.Contains(errs, "--no-ask") {
+				t.Errorf("%+v: %q, %v", c.ask, errs, err)
+			}
+			says(t, errs, "algo", c.why)
 		}
 	})
 

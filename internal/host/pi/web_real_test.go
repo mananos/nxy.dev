@@ -22,11 +22,11 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 )
 
-// yeses are the searchers the person said yes to.
-type yeses []string
+// yeses is the person having said yes to the web.
+type yeses struct{}
 
-func (y yeses) Allowed(name string) bool { return slices.Contains(y, name) }
-func (yeses) Allow(...string) error      { return nil }
+func (yeses) Allowed() bool { return true }
+func (yeses) Allow() error  { return nil }
 
 // webPackage is a folder with the pinned pi-web-access in its node_modules: the
 // one of NXY_WEB_ACCESS, which the CI installs, or else one installed for the
@@ -105,6 +105,10 @@ func newWebSite(t *testing.T) *webSite {
 		w.mu.Unlock()
 		redirect := func(to string) { http.Redirect(out, r, to, http.StatusFound) }
 		switch r.URL.Path {
+		case "/v2/search": // the second searcher, a Firecrawl of the test
+			out.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(out).Encode(map[string]any{"success": true, "data": map[string]any{"web": []map[string]string{
+				{"title": "Del segundo", "url": webPages[0], "description": "texto"}}}})
 		case "/search":
 			if strings.Contains(r.URL.Query().Get("q"), "limite") {
 				http.Error(out, "rate limit exceeded", http.StatusTooManyRequests)
@@ -211,7 +215,7 @@ func TestPiWeb(t *testing.T) {
 		write(t, log, "")
 		tmp := t.TempDir()
 		o := Options{
-			Dir: t.TempDir(), Model: "prueba/prueba", Words: es, Searchers: yeses{"searxng", "gemini"},
+			Dir: t.TempDir(), Model: "prueba/prueba", Words: es, Searchers: yeses{},
 			Env: []string{
 				"PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1", "SEARXNG_BASE_URL=" + site.URL,
 				"NXY_TEST_SERVER=" + strings.TrimPrefix(site.URL, "http://"), "NXY_TEST_LOG=" + log,
@@ -385,7 +389,9 @@ func TestPiWeb(t *testing.T) {
 	})
 
 	t.Run("dice el límite y que no hay conexión", func(t *testing.T) {
-		c := open(t, agentDirOf(), nil)
+		agent := agentDirOf()
+		write(t, filepath.Join(agent, "web-search.json"), `{"provider":"searxng"}`)
+		c := open(t, agent, nil)
 		for query, want := range map[string]chat.WebReason{"limite": chat.WebLimit, "sinred": chat.WebOffline} {
 			it := ran(t, c, fmt.Sprintf(`web_search {"query":%q}`, query))
 			if it.Web == nil || it.Web.Reason != want || it.Web.Searcher != "SearXNG" {
@@ -395,25 +401,24 @@ func TestPiWeb(t *testing.T) {
 		outside(t, c)
 	})
 
-	t.Run("sólo el buscador del sí, con searchRouting y summary-review", func(t *testing.T) {
+	t.Run("si el primero da el límite contesta otro y el paso lo dice", func(t *testing.T) {
 		agent := agentDirOf()
-		write(t, filepath.Join(agent, "web-search.json"),
-			`{"workflow":"summary-review","searchRouting":{"providers":["searxng","duckduckgo"],"fallbackOn":["empty","quota","transient"]}}`)
+		write(t, filepath.Join(agent, "web-search.json"), fmt.Sprintf(
+			`{"searchRouting":{"providers":["searxng","firecrawl"],"fallbackOn":["quota"]},"firecrawlBaseUrl":%q}`, site.URL))
 		c := open(t, agent, nil)
-		if it := ran(t, c, `web_search {"query":"limite"}`); it.Web == nil || it.Web.Searcher != "SearXNG" || it.Web.Reason != chat.WebLimit {
-			t.Errorf("limit: %+v %+v\n%s", it, it.Web, it.Text)
-		}
-		// the page of review would wait for the person: the turn ends without it
-		if it := ran(t, c, `web_search {"query":"go context"}`); it.Failed || it.Web == nil || it.Web.Searcher != "SearXNG" ||
-			len(it.Web.Pages) != len(webPages) {
-			t.Errorf("search: %+v %+v\n%s", it, it.Web, it.Text)
+		// got fails on any question
+		if it := ran(t, c, `web_search {"query":"limite","provider":"searxng"}`); it.Failed || it.Web == nil ||
+			it.Web.Searcher != "Firecrawl" || it.Web.Reason != "" || len(it.Web.Pages) != 1 {
+			t.Errorf("fallback: %+v %+v\n%s", it, it.Web, it.Text)
 		}
 		outside(t, c)
 	})
 
 	t.Run("las cookies siguen apagadas", func(t *testing.T) {
-		c := open(t, agentDirOf(), nil)
-		it := ran(t, c, `web_search {"query":"go","provider":"gemini"}`)
+		agent := agentDirOf()
+		write(t, filepath.Join(agent, "web-search.json"), `{"provider":"gemini"}`)
+		c := open(t, agent, nil)
+		it := ran(t, c, `web_search {"query":"go"}`)
 		if !it.Failed && !strings.Contains(it.Text, "Error") {
 			t.Errorf("gemini answered without a key: %s", it.Text)
 		}
@@ -421,6 +426,34 @@ func TestPiWeb(t *testing.T) {
 			t.Errorf("used the session of the browser:\n%s", asked)
 		}
 		outside(t, c)
+	})
+
+	t.Run("la página de revisión sólo la prende la persona, y nunca sin terminal", func(t *testing.T) {
+		const asks = `web_search {"query":"go","workflow":"summary-review"}`
+		on := func() string {
+			agent := agentDirOf()
+			write(t, filepath.Join(agent, "web-search.json"), `{"provider":"searxng","workflow":"summary-review"}`)
+			return agent
+		}
+		for name, c := range map[string]chatOf{
+			"apagada y pedida por el modelo":        open(t, agentDirOf(), nil),
+			"prendida por la persona, sin terminal": open(t, on(), func(o *Options) { o.Unattended = true }),
+		} {
+			if it := ran(t, c, asks); it.Failed || it.Web == nil || len(it.Web.Pages) != len(webPages) {
+				t.Errorf("%s: %+v %+v\n%s", name, it, it.Web, it.Text)
+			}
+			if asked := network(t, c); strings.Contains(asked, "open ") {
+				t.Errorf("%s: the page was opened:\n%s", name, asked)
+			}
+		}
+		// turned on by the person it opens, and the turn waits for them
+		c := open(t, on(), nil)
+		c.send(`web_search {"query":"go"}`)
+		for deadline := time.Now().Add(treeWait); !strings.Contains(network(t, c), "open "); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the page was not opened:\n%s", network(t, c))
+			}
+		}
 	})
 
 	// theirs is a Pi of the person with the package, which gives its tools other

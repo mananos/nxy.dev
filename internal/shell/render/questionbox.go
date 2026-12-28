@@ -92,6 +92,8 @@ func (b *askBox) asking(v View, it chat.Item, noColor bool) {
 			asked = readLines(v.Words, *q, "", plain)
 		case q.Title == "bash":
 			asked = commandLines(v.Words, asked, *q)
+		case q.Risk != "":
+			asked = slices.Insert(asked, 1, riskLine(v.Words, *q))
 		}
 	}
 	if repeats { // inside its box the step is not indented
@@ -309,7 +311,7 @@ func (b *askBox) assemble(v View, rest, under []row, noColor bool) questionFrame
 
 // commandLines are those of the permission to run a command: the question, and
 // the command after its sign. One that harms says what it does, and the command
-// alone.
+// alone; one with a risk says which.
 func commandLines(w *words.Words, asked []line, q chat.Ask) []line {
 	out := slices.Clone(asked)
 	out[0] = text(w.Say("shell.permission.command"), bold)
@@ -327,6 +329,13 @@ func commandLines(w *words.Words, asked []line, q chat.Ask) []line {
 	}
 	if q.Harm != "" {
 		out[0] = text(HarmWords(w, q.Harm), harmful)
+	}
+	switch {
+	case q.Risk == "":
+	case q.Harm != "": // both are said
+		out = slices.Insert(out, 1, riskLine(w, q))
+	default:
+		out[0] = riskLine(w, q)
 	}
 	return out
 }

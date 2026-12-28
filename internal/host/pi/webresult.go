@@ -108,6 +108,9 @@ func searched(tool string, d webDetails, text string, failed bool) *chat.Web {
 	}
 	var labels []string
 	for _, name := range names {
+		if name == "all" { // several at once, that did not say which
+			continue
+		}
 		if label := searcherLabel(name); !slices.Contains(labels, label) {
 			labels = append(labels, label)
 		}
@@ -155,11 +158,14 @@ func searched(tool string, d webDetails, text string, failed bool) *chat.Web {
 	return web
 }
 
-// errorLines are those where web_search says why a query failed.
+// errorLines are those where web_search says why a query failed: the line of
+// the error and, when several searchers were tried, the list under it.
 func errorLines(text string) string {
 	var out []string
+	listed := false
 	for _, l := range strings.Split(text, "\n") {
-		if strings.HasPrefix(l, "Error: ") {
+		listed = strings.HasPrefix(l, "Error: ") || listed && strings.HasPrefix(l, "  - ")
+		if listed {
 			out = append(out, l)
 		}
 	}

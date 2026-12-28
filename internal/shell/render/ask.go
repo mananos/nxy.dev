@@ -68,14 +68,14 @@ func Choices(w *words.Words, q chat.Ask) []Choice {
 		var out []Choice
 		once := Choice{Text: w.Say("shell.ask.this_time"), Role: RoleYes}
 		no := []Choice{{Text: w.Say("shell.ask.deny"), Role: RoleNo}, {Text: w.Say("shell.ask.deny_why"), Role: RoleWhy}}
-		if q.Search != nil { // the yes is for the searcher, not for the chat
+		if q.Search != nil { // the yes is for the web, not for the chat
 			out = []Choice{once, {Text: w.Say("shell.ask.deny"), Role: RoleNo}}
 			if q.Covers != chat.CoversOnce {
 				out = slices.Insert(out, 0, Choice{Text: w.Say("shell.web.ask.yes"), Role: RoleAlways})
 			}
 			return out
 		}
-		if q.Harm != "" { // the nos first, and never for the chat
+		if q.Harm != "" || onceOnly(q.Risk) { // the nos first, and never for the chat
 			return append(no, once)
 		}
 		switch {
@@ -133,8 +133,8 @@ func SearchWhere(s chat.Search) string {
 	return s.Searcher + " (" + s.Site + ")"
 }
 
-// searchGoes says where a search goes, with what of the person, and what the
-// searcher may do with it.
+// searchGoes says where a search goes, with what of the person, what the
+// searcher may do with it, and that it may go to another.
 func searchGoes(w *words.Words, s chat.Search) string {
 	if s.Searcher == "" {
 		return w.Say("shell.web.ask.unknown")
@@ -148,14 +148,20 @@ func searchGoes(w *words.Words, s chat.Search) string {
 	case s.Key:
 		with = w.Say("shell.web.ask.with.key")
 	}
-	said := w.Say("shell.web.ask.goes", "where", SearchWhere(s), "with", with)
-	if strings.Contains(s.Searcher, ", ") {
-		said = w.Say("shell.web.ask.goes_all", "where", SearchWhere(s), "with", with)
+	where := SearchWhere(s)
+	var said string
+	switch {
+	case strings.Contains(s.Searcher, ", "):
+		said = w.Say("shell.web.ask.goes_all", "where", where, "with", with)
+		if s.Reuses {
+			said += " " + w.Say("shell.web.ask.reuses")
+		}
+	case s.Reuses:
+		said = w.Say("shell.web.ask.goes_reuses", "where", where, "with", with)
+	default:
+		said = w.Say("shell.web.ask.goes", "where", where, "with", with)
 	}
-	if s.Reuses {
-		said += " " + w.Say("shell.web.ask.reuses")
-	}
-	return said
+	return said + " " + w.Say("shell.web.ask.other")
 }
 
 // searchLines say what is searched and, apart, where it goes.
@@ -187,11 +193,12 @@ func readLines(w *words.Words, q chat.Ask, indent string, head style) []line {
 }
 
 // Marked is the option a question comes with, from 1: the no of what is
-// delicate, a yes or no, a file with keys and a command that harms, and else
-// the first. 0 for a question that is answered writing.
+// delicate, a yes or no, a file with keys and a command that harms, publishes
+// or runs what was downloaded, and else the first. 0 for a question that is
+// answered writing.
 func Marked(w *words.Words, q chat.Ask) int {
 	choices := Choices(w, q)
-	if q.Kind == chat.AskConfirm || q.Kind == chat.AskPermission && (q.Secret != "" || q.Harm != "") {
+	if q.Kind == chat.AskConfirm || q.Kind == chat.AskPermission && (q.Secret != "" || q.Harm != "" || onceOnly(q.Risk)) {
 		return 1 + slices.IndexFunc(choices, func(c Choice) bool { return c.Role == RoleNo })
 	}
 	return min(len(choices), 1)
@@ -208,6 +215,47 @@ var harmKeys = map[chat.Harm]string{
 // HarmWords says what a command destroys.
 func HarmWords(w *words.Words, h chat.Harm) string { return w.Say(harmKeys[h]) }
 
+// onceOnly reports whether a risk is only allowed once, as what harms is.
+func onceOnly(r chat.Risk) bool { return r == chat.RiskPublish || r == chat.RiskDownloaded }
+
+// riskKeys name what is said of each kind of risk.
+var riskKeys = map[chat.Risk]string{
+	chat.RiskPublish:    "shell.risk.publish",
+	chat.RiskDownloaded: "shell.risk.downloaded",
+	chat.RiskOutside:    "shell.risk.outside",
+	chat.RiskServer:     "shell.risk.server",
+	chat.RiskPush:       "shell.risk.push",
+	chat.RiskRebase:     "shell.risk.rebase",
+	chat.RiskRequest:    "shell.risk.pr",
+	chat.RiskUnclear:    "shell.risk.unclear",
+}
+
+// RiskWords says why a permission is asked about, of one that has a risk.
+func RiskWords(w *words.Words, q chat.Ask) string {
+	if q.Risk == chat.RiskOutside && q.File != "" {
+		return w.Say("shell.risk.outside_file", "file", shownFile(q.File))
+	}
+	return w.Say(riskKeys[q.Risk])
+}
+
+// riskLine is RiskWords as it is drawn.
+func riskLine(w *words.Words, q chat.Ask) line {
+	how := attention
+	if onceOnly(q.Risk) {
+		how = harmful
+	}
+	return text(RiskWords(w, q), how)
+}
+
+// shownFile is a path as it is said inside a text.
+func shownFile(path string) string {
+	file := visible(path)
+	if strings.ContainsAny(file, "\n\t") { // it would draw rows that look like options
+		file = strconv.Quote(path)
+	}
+	return file
+}
+
 // forTheChat is the yes for the whole chat, saying what it allows without
 // asking again.
 func forTheChat(w *words.Words, q chat.Ask) string {
@@ -215,11 +263,7 @@ func forTheChat(w *words.Words, q chat.Ask) string {
 	case chat.CoversProject:
 		return w.Say("shell.ask.chat.project")
 	case chat.CoversFile:
-		file := visible(q.File)
-		if strings.ContainsAny(file, "\n\t") { // it would draw rows that look like options
-			file = strconv.Quote(q.File)
-		}
-		return w.Say("shell.ask.chat.file", "file", file)
+		return w.Say("shell.ask.chat.file", "file", shownFile(q.File))
 	case chat.CoversCommand:
 		return w.Say("shell.ask.chat.command")
 	case chat.CoversCall:

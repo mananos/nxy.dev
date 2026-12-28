@@ -12,10 +12,11 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
-// Searchers keeps the searchers of the web the person said yes to for good.
+// Searchers keeps the one yes of the person to search the web. Which searcher
+// answers, and the change to another, is of the configuration of the extension.
 type Searchers interface {
-	Allowed(name string) bool
-	Allow(names ...string) error
+	Allowed() bool
+	Allow() error
 }
 
 // errNoSearchers is a Session with nowhere to keep a yes.
@@ -43,9 +44,6 @@ type searcherFound struct {
 	Providers []string `json:"providers"`
 	Key       bool     `json:"key"`
 	Account   bool     `json:"account"`
-	// Others are searchers with a key that would do instead of the Exa nobody
-	// chose.
-	Others []string `json:"others"`
 }
 
 // names are the searchers found; none if it cannot be told which they are.
@@ -59,16 +57,6 @@ func (f *searcherFound) names() []string {
 		}
 	}
 	return f.Providers
-}
-
-// instead is what a search goes to after Exa took no more: another searcher the
-// person has a key for, which needs its own yes. Anything else is left as it is.
-func (s *Session) instead(f *searcherFound) (*searcherFound, bool) {
-	if !s.exaLimited || f == nil || f.Key || !slices.Equal(f.Providers, []string{"exa"}) || len(f.Others) == 0 ||
-		!searcherName.MatchString(f.Others[0]) {
-		return f, false
-	}
-	return &searcherFound{Providers: f.Others[:1], Key: true}, true
 }
 
 // searches reports whether the call is a search of the web.
@@ -114,27 +102,21 @@ func searcherLabel(name string) string {
 	return name
 }
 
-// searchConsent lets a search run if every searcher it goes to has a yes, and
-// else asks, also without asking for the rest. What is let run is fixed to those
-// searchers, so that the extension does not go to another by itself.
+// searchConsent lets a search run if the person said yes to the web, and else
+// asks, also without asking for the rest. Where it goes is said, and not fixed.
 func (s *Session) searchConsent(request string, p permissionRequest) {
-	var proposed bool
-	p.Search, proposed = s.instead(p.Search)
-	names := p.Search.names()
 	known := s.opts.Searchers
-	allowed := len(names) > 0 && known != nil &&
-		!slices.ContainsFunc(names, func(name string) bool { return !known.Allowed(name) })
-	if allowed && s.stopping == nil {
+	if known != nil && known.Allowed() && s.stopping == nil {
 		s.ran(p)
-		s.decide(request, verdict{Allow: true, Search: strings.Join(names, ",")})
+		s.decide(request, verdict{Allow: true})
 		return
 	}
 	said := searchSaid(p)
 	covers := chat.CoversCall // a yes for good
-	if len(names) == 0 {
-		covers = chat.CoversOnce
+	if len(p.Search.names()) == 0 {
+		covers = chat.CoversOnce // there is no saying where it goes
 	}
-	q := &question{id: request, kind: chat.AskPermission, reach: reach{covers: covers}, call: p, searching: true, proposed: proposed}
+	q := &question{id: request, kind: chat.AskPermission, reach: reach{covers: covers}, call: p, searching: true}
 	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: cmp.Or(said.Query, string(p.Input)), Covers: covers, Search: &said})
 }
 
@@ -151,17 +133,12 @@ func (s *Session) searchAnswered(q *question, a chat.Answer) {
 	yes := a.Confirmed != nil && *a.Confirmed
 	always := yes && a.Always && q.reach.covers != chat.CoversOnce
 	v := denied(s.opts.Words, a.Value)
-	// a no to the other one tries Exa again, which may take searches by now
-	if q.proposed && !yes {
-		s.exaLimited = false
-	}
 	reason := a.Value
 	if yes {
 		reason = ""
-		names := q.call.Search.names()
-		v = verdict{Allow: true, Search: strings.Join(names, ",")}
+		v = verdict{Allow: true}
 		if always {
-			if err := s.keepSearchers(names); err != nil {
+			if err := s.keepSearchers(); err != nil {
 				s.emit(chat.Event{Type: chat.Notice, Level: "warning", Text: s.opts.Words.Say("pi.web.unsaved", "why", s.opts.Words.Error(err))})
 			}
 		}
@@ -172,9 +149,9 @@ func (s *Session) searchAnswered(q *question, a chat.Answer) {
 	s.close(q, chat.Answer{Confirmed: &yes, Always: always, Value: reason})
 }
 
-func (s *Session) keepSearchers(names []string) error {
+func (s *Session) keepSearchers() error {
 	if s.opts.Searchers == nil {
 		return errNoSearchers
 	}
-	return s.opts.Searchers.Allow(names...)
+	return s.opts.Searchers.Allow()
 }

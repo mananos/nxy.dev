@@ -216,10 +216,12 @@ func TestGrants(t *testing.T) {
 		}
 	})
 
-	t.Run("without asking", func(t *testing.T) {
-		g := grants{all: true}
-		if !g.may("edit", pathInput("/fuera")) {
-			t.Error("asked")
+	t.Run("in Dynamic an edit of the folder runs, and one outside asks", func(t *testing.T) {
+		dir, out := folders(t)
+		g := grants{dir: dir, mode: chat.ModeDynamic}
+		if !g.may("edit", pathInput("a.go")) {
+			t.Error("the edit inside is asked about")
 		}
+		asks(t, &g, filepath.Join(out, "a.go"))
 	})
 }

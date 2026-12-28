@@ -198,3 +198,86 @@ console.log(JSON.stringify(out));
 		t.Errorf("bad: %+v", got)
 	}
 }
+
+// TestWebReview checks who turns on the page of review of the search: only the
+// person, in their configuration, never the model, and never without a terminal,
+// where nobody can answer it.
+func TestWebReview(t *testing.T) {
+	webCopy(t)
+	for unattended, want := range map[bool]string{false: "NXY_WEB_REVIEW=", true: "NXY_WEB_REVIEW=off"} {
+		s := &Session{opts: Options{Unattended: unattended}, home: t.TempDir()}
+		if _, env := s.webLaunch(); !slices.Contains(env, want) {
+			t.Errorf("unattended %v: %v", unattended, env)
+		}
+	}
+
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	mustFile(t, filepath.Join(dir, "nxy.ts"), string(extensionSource))
+	mustFile(t, filepath.Join(dir, "package.json"), `{"type":"module"}`)
+	sdk := filepath.Join(dir, "node_modules", "@earendil-works", "pi-coding-agent")
+	mustFile(t, filepath.Join(sdk, "package.json"), `{"type":"module","main":"index.js"}`)
+	mustFile(t, filepath.Join(sdk, "index.js"), "export const getAgentDir = () => \"\";\n")
+	mustFile(t, filepath.Join(dir, "drive.mjs"), `import { writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+const extension = (await import("./nxy.ts")).default;
+const handlers = {};
+const path = "/x/node_modules/pi-web-access/dist/index.js";
+const pi = {
+	on: (name, handler) => { (handlers[name] ??= []).push(handler); },
+	registerTool: () => {},
+	registerCommand: () => {},
+	getAllTools: () => ["web_search"].map((name) => ({ name, sourceInfo: { source: "npm", path } })),
+};
+extension(pi);
+const file = join(process.env.PI_CODING_AGENT_DIR, "web-search.json");
+const out = [];
+for (const one of JSON.parse(process.argv[2])) {
+	if (one.config === undefined) rmSync(file, { force: true });
+	else writeFileSync(file, typeof one.config === "string" ? one.config : JSON.stringify(one.config));
+	const event = { toolCallId: "c", toolName: "web_search", input: { ...one.input } };
+	const ctx = { cwd: ".", ui: { input: async () => JSON.stringify({ allow: true }) } };
+	await handlers.tool_call[0](event, ctx);
+	out.push(event.input.workflow ?? "");
+}
+console.log(JSON.stringify(out));
+`)
+	drive := func(review string, ones []map[string]any) (got []string) {
+		arg, _ := json.Marshal(ones)
+		cmd := exec.Command(node, "drive.mjs", string(arg))
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "PI_CODING_AGENT_DIR="+t.TempDir(), "NXY_WORDS={}", "NXY_WEB=",
+			"NXY_WEB_REVIEW="+review, "NXY_PROVIDERS=", "NXY_TOOLS=")
+		var errs bytes.Buffer
+		cmd.Stderr = &errs
+		out, err := cmd.Output()
+		if err != nil {
+			if strings.Contains(errs.String(), "ERR_UNKNOWN_FILE_EXTENSION") {
+				t.Skip("this node does not run TypeScript")
+			}
+			t.Fatalf("%v: %s", err, errs.String())
+		}
+		if err := json.Unmarshal(out, &got); err != nil || len(got) != len(ones) {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return got
+	}
+	asks := map[string]any{"workflow": "summary-review"}
+	ones := []map[string]any{
+		{"input": asks}, // off from the factory
+		{"input": asks, "config": map[string]any{"workflow": "summary-review"}},
+		{"config": map[string]any{"workflow": "Auto-Summary"}},
+		{"input": asks, "config": "{"},
+	}
+	// with a terminal what the person configured is what counts: nothing is said
+	if got := drive("", ones); !slices.Equal(got, []string{"", "", "", ""}) {
+		t.Errorf("with a terminal: %q", got)
+	}
+	// without it no page is opened, and a summary without a page stays
+	if got := drive("off", ones); !slices.Equal(got, []string{"none", "none", "", "none"}) {
+		t.Errorf("without a terminal: %q", got)
+	}
+}

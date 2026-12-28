@@ -70,7 +70,7 @@ func windowRows(v View, width, tall int, framed, noColor bool) (out []row, curso
 		around, inner = 2, max(width-2, 0)
 	}
 	indent := 1
-	if m.Kind == MenuModel && !m.Info {
+	if m.airy() {
 		indent = 2
 	}
 

@@ -357,12 +357,12 @@ func TestShellPlain(t *testing.T) {
 	t.Run("what asks for permission is blocked", func(t *testing.T) {
 		w := newShellWorld(t)
 		code, out, errs := w.plain("corre:uno\n")
-		check(t, code, out, errs, 0, "fin1:no:"+denied+"no hay una terminal para pedir permiso\n", "Bloqueado", "uno", "--no-ask")
+		check(t, code, out, errs, 0, "fin1:no:"+denied+"no hay una terminal para pedir permiso\n", "Bloqueado", "uno", "--mode yolo")
 	})
 
-	t.Run("--no-ask lets it run", func(t *testing.T) {
+	t.Run("--mode yolo lets it run", func(t *testing.T) {
 		w := newShellWorld(t)
-		code, out, errs := w.plain("corre:uno\n", "--no-ask")
+		code, out, errs := w.plain("corre:uno\n", "--mode", "yolo")
 		check(t, code, out, errs, 0, "fin1:si\n")
 		if strings.Contains(errs, "Bloqueado") {
 			t.Errorf("%q", errs)
@@ -505,9 +505,9 @@ func TestShell(t *testing.T) {
 
 	t.Run("an empty conversation is not kept", func(t *testing.T) {
 		w := newShellWorld(t)
-		w.open("--no-ask")
-		if !strings.Contains(w.s.Output(), "permisos") { // on the same line, before the model
-			t.Fatalf("it does not say that it will not ask: %q", w.s.Output())
+		w.open("--mode", "yolo")
+		if !strings.Contains(w.s.Output(), "modo Yolo") {
+			t.Fatalf("it does not say the mode: %q", w.s.Output())
 		}
 		w.quit()
 		if n := w.saved(); n != 0 {

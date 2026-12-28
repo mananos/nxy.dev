@@ -29,6 +29,8 @@ type Engine interface {
 	Efforts() ([]string, error)
 	// SetEffort changes the thinking level.
 	SetEffort(level string) error
+	// SetMode changes how much is asked about, also in the middle of a turn.
+	SetMode(m chat.Mode) error
 	// Commands names the commands the engine takes in a message.
 	Commands() ([]chat.CommandInfo, error)
 	// Providers lists the providers that can be signed in to; with the id of one

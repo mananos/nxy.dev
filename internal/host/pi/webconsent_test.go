@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -17,17 +16,17 @@ import (
 )
 
 type fakeSearchers struct {
-	yes   []string
+	yes   bool
 	fails error
 }
 
-func (f *fakeSearchers) Allowed(name string) bool { return slices.Contains(f.yes, name) }
+func (f *fakeSearchers) Allowed() bool { return f.yes }
 
-func (f *fakeSearchers) Allow(names ...string) error {
+func (f *fakeSearchers) Allow() error {
 	if f.fails != nil {
 		return f.fails
 	}
-	f.yes = append(f.yes, names...)
+	f.yes = true
 	return nil
 }
 
@@ -62,20 +61,22 @@ func (c *client) reply(a chat.Answer) {
 	c.turn()
 }
 
-func TestWebConsent(t *testing.T) {
+// One yes, the first time, is for the web: it says where the search goes, and
+// after it nothing is asked about searchers. Which one answers is of the
+// extension, and the step says it.
+func TestWebOneYes(t *testing.T) {
 	yes, no := true, false
 	const (
 		exa   = `{"providers":["exa"]}`
 		brave = `{"providers":["brave"],"key":true}`
 		two   = `{"providers":["exa","brave"],"key":true}`
 		query = `{"query":"go context"}`
-		onExa = `{"allow":true,"search":"exa"}`
 	)
 
-	t.Run("the first search of each searcher asks, also without asking", func(t *testing.T) {
+	t.Run("the first search asks, also without asking, and then no more", func(t *testing.T) {
 		for _, noAsk := range []bool{false, true} {
 			known := &fakeSearchers{}
-			c := open(t, Options{Searchers: known, NoAsk: noAsk})
+			c := open(t, Options{Searchers: known, Mode: unasked(noAsk)})
 			got := c.asked(exa, "web_search", query)
 			want := chat.Ask{Kind: chat.AskPermission, Tool: "llamada-1", Title: "web_search", Message: "go context", Covers: chat.CoversCall,
 				Search: &chat.Search{Query: "go context", Searcher: "Exa", Site: "exa.ai", Reuses: true}}
@@ -83,47 +84,30 @@ func TestWebConsent(t *testing.T) {
 				t.Errorf("question = %+v %+v", got, got.Search)
 			}
 			c.reply(chat.Answer{Confirmed: &yes})
-			// only that time: it asks again, and a yes for good is kept
+			// only that time: it asks again; a no keeps nothing
 			c.asked(exa, "web_search", query)
-			if len(known.yes) != 0 {
-				t.Errorf("kept %q", known.yes)
-			}
-			c.reply(chat.Answer{Confirmed: &yes, Always: true})
-			c.unasked(exa, "web_search", `{"query":"otra"}`)
-			c.unasked(exa, "source_check", `{"claim":"algo"}`)
-			// another one asks again, and a no keeps nothing
-			other := c.asked(brave, "web_search", query)
-			if s := other.Search; s == nil || s.Searcher != "Brave" || !s.Key || s.Reuses {
-				t.Errorf("other = %+v", s)
-			}
 			c.reply(chat.Answer{Confirmed: &no, Always: true})
-			if !slices.Equal(known.yes, []string{"exa"}) {
-				t.Errorf("kept %q", known.yes)
+			if known.yes {
+				t.Error("a no was kept")
 			}
-			want2 := []string{onExa, onExa, onExa, onExa, refused}
+			c.asked(exa, "web_search", query)
+			c.reply(chat.Answer{Confirmed: &yes, Always: true})
+			// another searcher, several, one that cannot be told and the other tool
+			c.unasked(brave, "web_search", query)
+			c.unasked(two, "web_search", query)
+			c.unasked(`{}`, "web_search", query)
+			c.unasked(exa, "source_check", `{"claim":"algo"}`)
+			// nothing fixes the searcher
+			want2 := []string{allowed, refused, allowed, allowed, allowed, allowed, allowed}
 			if got := c.verdicts(); !reflect.DeepEqual(got, want2) {
 				t.Errorf("verdicts = %q", got)
 			}
 		}
 	})
 
-	t.Run("several at once are all named and kept", func(t *testing.T) {
-		known := &fakeSearchers{yes: []string{"exa"}}
-		c := open(t, Options{Searchers: known})
-		got := c.asked(two, "web_search", `{"queries":["a","b"]}`)
-		if s := got.Search; s == nil || s.Searcher != "Exa, Brave" || s.Site != "exa.ai, brave.com" || s.Query != "a\nb" {
-			t.Errorf("question = %+v", s)
-		}
-		c.reply(chat.Answer{Confirmed: &yes, Always: true})
-		c.unasked(two, "web_search", query)
-		if got := c.verdicts(); got[len(got)-1] != `{"allow":true,"search":"exa,brave"}` {
-			t.Errorf("verdicts = %q", got)
-		}
-	})
-
-	t.Run("one that cannot be told is asked about every time and not fixed", func(t *testing.T) {
-		known := &fakeSearchers{yes: []string{"exa"}}
-		c := open(t, Options{Searchers: known, NoAsk: true})
+	t.Run("one that cannot be told has no yes for good", func(t *testing.T) {
+		known := &fakeSearchers{}
+		c := open(t, Options{Searchers: known, Mode: chat.ModeYolo})
 		for _, found := range []string{`{}`, `{"providers":["all"]}`, `{"providers":["exa","no es un nombre"]}`} {
 			got := c.asked(strings.ReplaceAll(found, " ", "\u00a0"), "web_search", query)
 			if got.Covers != chat.CoversOnce || got.Search == nil || got.Search.Searcher != "" {
@@ -131,15 +115,35 @@ func TestWebConsent(t *testing.T) {
 			}
 			c.reply(chat.Answer{Confirmed: &yes, Always: true})
 		}
-		// nor without what the extension tells of the searcher
-		c.ask("web_search", query)
-		c.until(ofType(chat.Question))
-		c.reply(chat.Answer{Confirmed: &yes, Always: true})
-		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed, allowed, allowed}) {
-			t.Errorf("verdicts = %q", got)
+		if known.yes {
+			t.Error("kept a yes without knowing where")
 		}
-		if !slices.Equal(known.yes, []string{"exa"}) {
-			t.Errorf("kept %q", known.yes)
+	})
+
+	t.Run("the step says who answered, and why none did", func(t *testing.T) {
+		of := func(tool string, details map[string]any, text string) *chat.Web {
+			d, _ := json.Marshal(details)
+			c, _ := json.Marshal(text)
+			return (&result{Content: c, Details: d}).web(tool, false)
+		}
+		failed := map[string]any{"queryCount": 1, "successfulQueries": 0, "queryProviders": []any{map[string]any{"providers": []string{}}}}
+		for text, want := range map[string]chat.WebReason{
+			"**Provider:** unknown\n\nError: Auto provider search failed:\n  - Exa: Exa MCP error: HTTP 429\n  - Brave: Brave API error 500":          chat.WebLimit,
+			"**Provider:** unknown\n\nError: Configured search routing exhausted:\n  - searxng [quota]: SearXNG said no\n  - duckduckgo: unavailable": chat.WebLimit,
+			"**Provider:** unknown\n\nError: Auto provider search failed:\n  - Exa: fetch failed":                                                     chat.WebOffline,
+		} {
+			if got := of("web_search", failed, text); got == nil || got.Reason != want {
+				t.Errorf("%q: %+v", text, got)
+			}
+		}
+		// what a page or a later part says is not why it failed
+		if got := of("web_search", failed, "Error: se rompió\n\nalgo\n  - 429"); got != nil {
+			t.Errorf("read past the error: %+v", got)
+		}
+		got := of("web_search", map[string]any{"queryCount": 1, "successfulQueries": 1,
+			"queryProviders": []any{map[string]any{"providers": []string{"brave"}}}}, "**Provider:** brave")
+		if got == nil || got.Searcher != "Brave" || got.Reason != "" {
+			t.Errorf("answered by another: %+v", got)
 		}
 	})
 
@@ -147,7 +151,7 @@ func TestWebConsent(t *testing.T) {
 		c := open(t, Options{Searchers: &fakeSearchers{fails: errors.New("disco lleno")}})
 		c.asked(exa, "web_search", query)
 		c.reply(chat.Answer{Confirmed: &yes, Always: true})
-		if got := c.verdicts(); !reflect.DeepEqual(got, []string{onExa}) {
+		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed}) {
 			t.Errorf("verdicts = %q", got)
 		}
 		if !slices.ContainsFunc(c.told(), func(s string) bool { return strings.Contains(s, "disco lleno") }) {
@@ -157,7 +161,7 @@ func TestWebConsent(t *testing.T) {
 
 	t.Run("the file with the keys of the search is not read", func(t *testing.T) {
 		for _, noAsk := range []bool{false, true} {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			c.free("read", `{"path":"web-search.json"}`)
 			if got := c.verdicts(); len(got) != 1 || !strings.HasPrefix(got[0], `{"allow":false`) {
 				t.Errorf("verdicts = %q", got)
@@ -165,40 +169,7 @@ func TestWebConsent(t *testing.T) {
 		}
 	})
 
-	t.Run("after the limit of Exa another with a key is proposed", func(t *testing.T) {
-		const other = `{"providers":["exa"],"others":["brave"]}`
-		// limited ends the last search as the extension tells of the limit
-		limited := func(c *client) {
-			t.Helper()
-			end, _ := json.Marshal(map[string]any{"type": "tool_execution_end", "toolName": "web_search",
-				"toolCallId": "llamada-" + strconv.Itoa(len(c.verdicts())), "isError": true,
-				"result": map[string]any{"content": "Error: rate limit",
-					"details": map[string]any{"queryCount": 1, "successfulQueries": 0, "queryProviders": []any{map[string]any{"providers": []string{"exa"}}}}}})
-			records, _ := json.Marshal([]string{string(end)})
-			c.send("registros " + hidden(string(records)))
-			c.turn()
-		}
-		c := open(t, Options{Searchers: &fakeSearchers{yes: []string{"exa"}}})
-		c.unasked(other, "web_search", query)
-		limited(c)
-		// without another key it stays
-		c.unasked(exa, "web_search", query)
-		got := c.asked(other, "web_search", query)
-		if s := got.Search; s == nil || s.Searcher != "Brave" || !s.Key {
-			t.Errorf("question = %+v", s)
-		}
-		c.reply(chat.Answer{Confirmed: &no})
-		c.unasked(other, "web_search", query)
-		limited(c)
-		c.asked(other, "web_search", query)
-		c.reply(chat.Answer{Confirmed: &yes, Always: true})
-		c.unasked(other, "web_search", query)
-		if got := c.verdicts(); got[len(got)-1] != `{"allow":true,"search":"brave"}` || got[len(got)-3] != onExa && got[len(got)-4] != onExa {
-			t.Errorf("verdicts = %q", got)
-		}
-	})
-
-	t.Run("the extension tells the searcher and fixes it", testWebSearcher)
+	t.Run("the extension tells the searcher and leaves the choice to the person", testWebSearcher)
 }
 
 // testWebSearcher runs nxy.ts with node, with a configuration of the search of
@@ -237,7 +208,7 @@ for (const one of JSON.parse(process.argv[2])) {
 		cwd: ".",
 		model: one.model,
 		modelRegistry: { isUsingOAuth: () => false },
-		ui: { input: async (_title, text) => { request = text; return JSON.stringify({ allow: true, search: one.fix }); } },
+		ui: { input: async (_title, text) => { request = text; return JSON.stringify({ allow: true }); } },
 	};
 	await handlers.tool_call[0](event, ctx);
 	out.push({ search: JSON.parse(request).search ?? null, request, input: event.input });
@@ -247,26 +218,27 @@ console.log(JSON.stringify(out));
 	type searched struct {
 		Providers    []string
 		Key, Account bool
-		Others       []string
+		Others       []string // never told
 	}
+	asks := map[string]any{"provider": "tavily", "model": "uno", "workflow": "summary-review"}
 	cases := []struct {
 		name string
 		one  map[string]any
 		want *searched
 	}{
-		{"without anything it is Exa", map[string]any{"fix": "exa"}, &searched{Providers: []string{"exa"}}},
+		{"without anything it is Exa", map[string]any{}, &searched{Providers: []string{"exa"}}},
 		{"the configured one", map[string]any{"config": map[string]any{"provider": "Brave", "braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"brave"}, Key: true}},
-		{"the one of the call", map[string]any{"input": map[string]any{"provider": "tavily, exa"}, "config": map[string]any{"provider": "brave"}}, &searched{Providers: []string{"tavily", "exa"}}},
+		{"several configured", map[string]any{"config": map[string]any{"provider": []string{"tavily", "exa"}}}, &searched{Providers: []string{"tavily", "exa"}}},
+		{"the first of the routing", map[string]any{"config": map[string]any{"searchRouting": map[string]any{"providers": []string{"brave", "exa"}}}}, &searched{Providers: []string{"brave"}}},
 		{"SearXNG configured", map[string]any{"config": map[string]any{"searxngBaseUrl": "http://x"}}, &searched{Providers: []string{"searxng"}}},
 		{"a model of Codex", map[string]any{"model": map[string]any{"provider": "openai-codex"}}, &searched{Providers: []string{"openai"}, Account: true}},
-		{"all cannot be told", map[string]any{"input": map[string]any{"provider": "all"}}, &searched{}},
+		{"all configured cannot be told", map[string]any{"config": map[string]any{"provider": "all"}}, &searched{}},
 		{"nor a broken config", map[string]any{"config": "{"}, &searched{}},
 		{"a renamed tool", map[string]any{"tool": "buscar", "config": map[string]any{"toolNames": map[string]any{"webSearch": "buscar"}}}, &searched{Providers: []string{"exa"}}},
 		{"another tool", map[string]any{"tool": "bash"}, nil},
-		{"a key for another than the Exa nobody chose", map[string]any{"config": map[string]any{"braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"exa"}, Others: []string{"brave"}}},
-		{"not if Exa was chosen", map[string]any{"config": map[string]any{"provider": "exa", "braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"exa"}}},
-		{"nor the page of review of one that is not fixed", map[string]any{"input": map[string]any{"provider": "all"}, "config": map[string]any{"workflow": "summary-review"}}, &searched{}},
-		{"the curator would swap the searcher", map[string]any{"fix": "exa", "config": map[string]any{"workflow": "summary-review"}}, &searched{Providers: []string{"exa"}}},
+		{"a key for another is not proposed", map[string]any{"config": map[string]any{"braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"exa"}}},
+		{"what the model asks for does not count", map[string]any{"input": asks, "config": map[string]any{"provider": "brave"}}, &searched{Providers: []string{"brave"}}},
+		{"nor on source_check", map[string]any{"tool": "source_check", "input": asks}, &searched{Providers: []string{"exa"}}},
 	}
 	var ones []map[string]any
 	for _, c := range cases {
@@ -307,15 +279,13 @@ console.log(JSON.stringify(out));
 		if strings.Contains(got[i].Request, "clave-secreta") {
 			t.Errorf("%s: a key in %s", c.name, got[i].Request)
 		}
-		fix, _ := c.one["fix"].(string)
-		if fix != "" && got[i].Input["provider"] != fix {
-			t.Errorf("%s: input %v", c.name, got[i].Input)
-		}
-	}
-	// whether or not the searcher is fixed, the page of review is not opened
-	for _, last := range got[len(got)-2:] {
-		if last.Input["workflow"] != "none" {
-			t.Errorf("workflow: %v", last.Input)
+		// the searcher, its model and the page of review are not of the model
+		if web := c.want != nil; web {
+			for _, key := range []string{"provider", "model", "workflow"} {
+				if v, has := got[i].Input[key]; has {
+					t.Errorf("%s: %s stays %v", c.name, key, v)
+				}
+			}
 		}
 	}
 }

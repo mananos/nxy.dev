@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/screentest"
@@ -167,11 +168,11 @@ Enter envía    /help comandos`
 	})
 
 	t.Run("the footer says only what is known", func(t *testing.T) {
-		draw := func(noAsk bool, model string, events ...chat.Event) string {
+		draw := func(mode chat.Mode, model string, events ...chat.Event) string {
 			c := chat.Chat{Model: model, Items: slices.Clone(underway)}
 			apply(&c, events...)
 			s := newScreen(t, 90, 100)
-			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 100, NoAsk: noAsk}))
+			s.write((&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 90, Height: 100, Mode: mode}))
 			// what is under the box, without its plate and its keys
 			_, under, found := strings.Cut(s.text(), "/help comandos")
 			if !found { // the keys of a turn going on
@@ -183,29 +184,29 @@ Enter envía    /help comandos`
 		done := chat.Event{Type: chat.TurnEnded, Result: chat.Done}
 		said := chat.Event{Type: chat.Text, ID: "1.0", Text: "hola"}
 
-		if got := draw(false, ""); got != ">" {
+		if got := draw("", ""); got != ">" {
 			t.Errorf("on opening: %q", got)
 		}
-		if got := draw(true, ""); got != ">\nno pide permisos" {
+		if got := draw(chat.ModeYolo, ""); got != ">\nmodo Yolo" {
 			t.Errorf("on opening without asking: %q", got)
 		}
-		if got := draw(false, "casa/chico"); got != ">\ncasa · chico" {
+		if got := draw("", "casa/chico"); got != ">\ncasa · chico" {
 			t.Errorf("only the model: %q", got)
 		}
 		// what did not come is left out, also once the answer is whole
 		for name, got := range map[string]string{
-			"while the first answer goes on": draw(false, "casa/chico", started, said),
-			"with a tool, in the first turn": draw(false, "casa/chico", started,
+			"while the first answer goes on": draw("", "casa/chico", started, said),
+			"with a tool, in the first turn": draw("", "casa/chico", started,
 				chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)}),
-			"after the answer": draw(false, "casa/chico", started, said, done),
-			"after a turn that failed": draw(false, "casa/chico", started, chat.Event{Type: chat.User, Text: "x"},
+			"after the answer": draw("", "casa/chico", started, said, done),
+			"after a turn that failed": draw("", "casa/chico", started, chat.Event{Type: chat.User, Text: "x"},
 				chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: "mal"}),
 		} {
 			if got != ">\ncasa · chico" {
 				t.Errorf("%s: %q", name, got)
 			}
 		}
-		if got := draw(false, "", started,
+		if got := draw("", "", started,
 			chat.Event{Type: chat.ToolStarted, ID: "t", Tool: "bash", Input: json.RawMessage(`{"command":"ls"}`)}, done); got != ">" {
 			t.Errorf("nothing known: %q", got)
 		}
@@ -302,10 +303,10 @@ Enter envía    /help comandos`
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{FollowUp: []string{"después esto"}}})
 		s := newScreen(t, 80, 100)
 		p := &Painter{Words: es}
-		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100, NoAsk: true, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
+		s.write(p.Paint(View{Words: es, Chat: c, Width: 80, Height: 100, Mode: chat.ModeYolo, Hint: "una pista", Text: "uno\ndos", Cursor: 1,
 			Ask: &AskView{ID: "q"}}))
 		mustContain(t, s.text(), "ojo", "Se resumió la charla", "Permiso para edit", "Reintento 2 de 3",
-			"falló el proveedor", "Esperan a que termine", "│ después esto", "una pista", "Sí, esta vez", "no pide permisos")
+			"falló el proveedor", "Esperan a que termine", "│ después esto", "una pista", "Sí, esta vez", "modo Yolo")
 		if strings.Contains(s.text(), "dos") || !s.CursorHidden() {
 			t.Errorf("the box of messages shows with a permission open:\n%s", s.text())
 		}
@@ -668,6 +669,66 @@ func TestAskHarm(t *testing.T) {
 	mustContain(t, s.text(), "Este comando borra archivos", "nombra un archivo con claves: .env")
 }
 
+// A permission asked for a risk says which one over the command. Publishing and
+// running what was downloaded come on the no and have no yes for the chat.
+func TestAskRisk(t *testing.T) {
+	said := map[string]map[chat.Risk]string{
+		"es": {
+			chat.RiskPublish: "Este comando publica un paquete", chat.RiskDownloaded: "Este comando corre algo bajado de internet",
+			chat.RiskOutside: "Este comando escribe fuera del proyecto", chat.RiskServer: "Este comando cambia un servidor o producción",
+			chat.RiskPush: "Este comando sube commits con git push", chat.RiskRebase: "Este comando reescribe commits con git rebase",
+			chat.RiskRequest: "Este comando abre o mergea un pull request", chat.RiskUnclear: "No se puede entender qué corre este comando",
+		},
+		"en": {
+			chat.RiskPublish: "This command publishes a package", chat.RiskDownloaded: "This command runs something downloaded from the internet",
+			chat.RiskOutside: "This command writes outside the project", chat.RiskServer: "This command changes a server or production",
+			chat.RiskPush: "This command sends commits with git push", chat.RiskRebase: "This command rewrites commits with git rebase",
+			chat.RiskRequest: "This command opens or merges a pull request", chat.RiskUnclear: "There is no telling what this command runs",
+		},
+	}
+	drawn := func(w *words.Words, ask chat.Ask) string {
+		var c chat.Chat
+		apply(&c, chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.Question, ID: "q", Question: &ask})
+		s := newScreen(t, 90, 30)
+		s.write((&Painter{Words: w}).Paint(View{Words: w, Chat: c, Width: 90, Height: 30, Ask: &AskView{ID: "q", Selected: 1}}))
+		return s.text()
+	}
+	for lang, risks := range said {
+		w := words.New(lang)
+		for risk, warning := range risks {
+			once := risk == chat.RiskPublish || risk == chat.RiskDownloaded
+			ask := chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "hacer algo", Covers: chat.CoversCommand, Risk: risk}
+			want, marked := []Role{RoleYes, RoleAlways, RoleNo, RoleWhy}, 1
+			if once {
+				ask.Covers, want = chat.CoversOnce, []Role{RoleNo, RoleWhy, RoleYes}
+			}
+			var roles []Role
+			for _, c := range Choices(w, ask) {
+				roles = append(roles, c.Role)
+			}
+			if !slices.Equal(roles, want) || Marked(w, ask) != marked {
+				t.Errorf("%s %s: roles %v, marked %d", lang, risk, roles, Marked(w, ask))
+			}
+			got := drawn(w, ask)
+			if at := strings.Index(got, warning); at < 0 || strings.Index(got, "hacer algo") < at {
+				t.Errorf("%s %s: %q is not over the command:\n%s", lang, risk, warning, got)
+			}
+			if once && strings.Contains(got, w.Say("shell.ask.chat.once")) {
+				t.Errorf("%s %s: the yes says there is no telling:\n%s", lang, risk, got)
+			}
+			if n := utf8.RuneCountInString(warning); n >= 93 {
+				t.Errorf("%s %s: %d letters", lang, risk, n)
+			}
+		}
+	}
+	// an edit out of the folder says so with its path
+	file := chat.Ask{Kind: chat.AskPermission, Title: "write", Message: `{"path":"/otro/a.go","content":"x"}`, Covers: chat.CoversFile, File: "/otro/a.go", Risk: chat.RiskOutside}
+	mustContain(t, drawn(es, file), "Escribe fuera del proyecto: /otro/a.go", "siempre este archivo")
+	// what destroys and publishes says both
+	both := chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "rm x; npm publish", Covers: chat.CoversOnce, Harm: chat.HarmDelete, Risk: chat.RiskPublish}
+	mustContain(t, drawn(es, both), "Este comando borra archivos", "Este comando publica un paquete")
+}
+
 // A list is titled as a question to the person, says beside each option what it
 // is, under it where it does not fit, and is answered on the row of its own.
 func TestAskWithOptions(t *testing.T) {
@@ -815,8 +876,8 @@ func TestPainter(t *testing.T) {
 
 	t.Run("NO_COLOR", func(t *testing.T) {
 		c := chat.Chat{Items: []chat.Item{{Kind: chat.KindText, Text: "# t\n`c`"}, {Kind: chat.KindNotice, Level: "error", Text: "mal"}}}
-		color := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 40, Height: 20, NoAsk: true})
-		plain := (&Painter{Words: es, NoColor: true}).Paint(View{Words: es, Chat: c, Width: 40, Height: 20, NoAsk: true})
+		color := (&Painter{Words: es}).Paint(View{Words: es, Chat: c, Width: 40, Height: 20, Mode: chat.ModeYolo})
+		plain := (&Painter{Words: es, NoColor: true}).Paint(View{Words: es, Chat: c, Width: 40, Height: 20, Mode: chat.ModeYolo})
 		if !strings.Contains(color, "\x1b[33m") {
 			t.Errorf("no yellow in %q", color)
 		}
@@ -919,10 +980,10 @@ func TestRenderLanguages(t *testing.T) {
 		from   int
 		es, en []string
 	}{
-		{name: "footer", view: View{NoAsk: true, Chat: chat.Chat{Model: "a/b", Effort: "low", Items: said,
+		{name: "footer", view: View{Mode: chat.ModeYolo, Chat: chat.Chat{Model: "a/b", Effort: "low", Items: said,
 			Context: &chat.ContextUse{Used: ptr(12000), Window: ptr(200000)}, Usage: chat.Spend{Cost: ptr(0.5)}}},
-			es: []string{"no pide permisos · a · b · esfuerzo low · contexto 12k/200k (6%) · gasto $0.50"},
-			en: []string{"not asking for permission · a · b · effort low · context 12k/200k (6%) · spent $0.50"}},
+			es: []string{"modo Yolo · a · b · esfuerzo low · contexto 12k/200k (6%) · gasto $0.50"},
+			en: []string{"Yolo mode · a · b · effort low · context 12k/200k (6%) · spent $0.50"}},
 		{name: "window only", view: footer(chat.Chat{Items: said, Context: &chat.ContextUse{Window: ptr(1000)},
 			Usage: chat.Spend{Cost: ptr(1.0), Partial: true}}),
 			es: []string{"contexto máx. 1k · gasto al menos $1.00"},

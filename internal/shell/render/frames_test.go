@@ -331,7 +331,7 @@ func cardEvents() []chat.Event {
 var shots = map[string]func() shot{
 	"home": func() shot {
 		v := startView()
-		v.Trial, v.NoAsk, v.Hint = "2.9.0-rc.1", true, "hay una versión nueva"
+		v.Trial, v.Mode, v.Hint = "2.9.0-rc.1", chat.ModeYolo, "hay una versión nueva"
 		return shot{view: v}
 	},
 	"home-bare": func() shot { return shot{view: View{Text: "uno\ndos", Cursor: 5, Now: pinnedNow}} },
@@ -377,7 +377,7 @@ var shots = map[string]func() shot{
 			chat.Event{Type: chat.Retry, Retry: &chat.Attempt{Number: 2, Max: 3, DelayMS: 4000, Trouble: chat.TroubleServer, Error: "overloaded"}},
 			chat.Event{Type: chat.Queue, Queue: &chat.Pending{Steering: []string{"mirá también el envío"}, FollowUp: []string{"después esto\ny aquello"}}},
 		))
-		v.NoAsk, v.Hint, v.Trial = true, "una pista\notra", "2.9.0-rc.1"
+		v.Mode, v.Hint, v.Trial = chat.ModeYolo, "una pista\notra", "2.9.0-rc.1"
 		return shot{view: v}
 	},
 	"chat-failed": func() shot {
@@ -402,6 +402,11 @@ var shots = map[string]func() shot{
 	"steps": func() shot {
 		return shot{view: chatView(chatted(append([]chat.Event{turnStarted}, stepEvents()...)...))}
 	},
+	"steps-forced": func() shot {
+		return shot{view: chatView(chatted(turnStarted,
+			called("b1", "bash", chat.ActionRun, `{"command":"git push --force origin main"}`),
+			ended("b1", chat.Event{Text: words.New("es").Say("pi.blocked.forced"), Failed: true, Blocked: true})))}
+	},
 	"steps-running": func() shot {
 		return shot{view: chatView(chatted(append([]chat.Event{turnStarted}, runningEvents()...)...))}
 	},
@@ -423,6 +428,16 @@ var shots = map[string]func() shot{
 	"ask-why": func() shot {
 		c := permissionFor("bash", `{"command":"rm x"}`, chat.Ask{Message: "rm x", Covers: chat.CoversCommand})
 		return askedShot(c, AskView{Selected: 4, Writing: true, Text: "porque ese archivo lo genera otra herramienta", Cursor: 7})
+	},
+	"ask-outside": func() shot {
+		const command = "cp dist/app.tar /opt/tienda/app.tar"
+		c := permissionFor("bash", `{"command":"`+command+`"}`, chat.Ask{Message: command, Covers: chat.CoversCommand, Risk: chat.RiskOutside})
+		return askedShot(c, AskView{Selected: 1})
+	},
+	"ask-server": func() shot {
+		const command = "terraform apply -auto-approve"
+		c := permissionFor("bash", `{"command":"`+command+`"}`, chat.Ask{Message: command, Covers: chat.CoversCommand, Risk: chat.RiskServer})
+		return askedShot(c, AskView{Selected: 1})
 	},
 	"ask-web":             func() shot { return webShot(nil) },
 	"ask-web-en":          func() shot { return webShot(words.New("en")) },

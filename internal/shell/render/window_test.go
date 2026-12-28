@@ -393,7 +393,7 @@ func TestHelpColumns(t *testing.T) {
 		for _, key := range []string{"Enter", "Ctrl+Q", "Ctrl+R", "Shift+Enter", "Ctrl+J", "Alt+Enter", `\`, "/", "@", "↑↓", "Tab",
 			"Esc", "Ctrl+C", "Ctrl+Z", "End", "Ctrl+V", "Ctrl+O", "Ctrl+T", "Ctrl+F", "Ctrl+S",
 			"/model", "/effort", "/login", "/sessions", "/memory", "/rename", "/compact", "/copy", "/update", "/exit", "/help",
-			"--model", "--effort", "--lang", "--no-ask", "--continue", "--resume"} {
+			"--model", "--effort", "--lang", "--mode", "--continue", "--resume"} {
 			if !strings.Contains(all, key) {
 				t.Errorf("%s: %q is not said:\n%s", lang, key, all)
 			}

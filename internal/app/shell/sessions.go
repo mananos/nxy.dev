@@ -104,6 +104,7 @@ func (s *shell) entered(c change) {
 	s.painter.Reset()
 	s.pace = pace{}
 	s.Chat, s.ID = o.Chat, o.ID
+	s.picked, s.Modes.Start = "", o.Mode
 	s.alerts.another()
 	s.list.another()
 	s.msgs.another()

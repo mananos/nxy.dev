@@ -304,6 +304,9 @@ type Ask struct {
 	// Harm is what the command of a permission destroys; such a one is only
 	// allowed once.
 	Harm Harm `json:"harm,omitempty"`
+	// Risk is why a command or an edit is asked about, apart from Harm and
+	// Secret.
+	Risk Risk `json:"risk,omitempty"`
 	// Times is how many times the step of an AskStuck ended the same way, and
 	// Failed says it was failing. Title and Message are then those of the step.
 	Times  int  `json:"times,omitempty"`
@@ -335,6 +338,21 @@ const (
 	HarmOverwrite Harm = "overwrite"
 	HarmDiscard   Harm = "discard" // work of git
 	HarmUnknown   Harm = "unknown" // what it runs cannot be told
+)
+
+// Risk is what a call may do that the person is asked about.
+type Risk string
+
+// The kinds of risk.
+const (
+	RiskPublish    Risk = "publish"    // a package is published
+	RiskDownloaded Risk = "downloaded" // runs what was downloaded from the internet
+	RiskOutside    Risk = "outside"    // writes out of the folder of the conversation
+	RiskServer     Risk = "server"     // changes a server or production
+	RiskPush       Risk = "push"       // git push
+	RiskRebase     Risk = "rebase"     // git rebase
+	RiskRequest    Risk = "pr"         // a pull request is opened or merged
+	RiskUnclear    Risk = "unclear"    // what it runs cannot be understood
 )
 
 // Covers is how far a yes for the whole conversation reaches.

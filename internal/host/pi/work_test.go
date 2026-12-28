@@ -47,7 +47,7 @@ func TestAskTool(t *testing.T) {
 	for name, o := range map[string]Options{
 		"without memory": {},
 		"with memory":    {Memory: &fakeMemory{}},
-		"with --no-ask":  {NoAsk: true},
+		"with --no-ask":  {Mode: chat.ModeYolo},
 	} {
 		t.Run("the chosen option reaches the model "+name, func(t *testing.T) {
 			c := open(t, o)
@@ -219,7 +219,7 @@ try {
 func TestTasks(t *testing.T) {
 	const list = `{"tasks":[{"text":"Sumar la cantidad","state":"done"},{"text":" Probar\nel envío ","state":"in_progress"},{"text":"El README","state":"pending"}]}`
 
-	for name, o := range map[string]Options{"without memory": {}, "with memory": {Memory: &fakeMemory{}}, "with --no-ask": {NoAsk: true}} {
+	for name, o := range map[string]Options{"without memory": {}, "with memory": {Memory: &fakeMemory{}}, "with --no-ask": {Mode: chat.ModeYolo}} {
 		t.Run("the list is kept and the model told "+name, func(t *testing.T) {
 			c := open(t, o)
 			c.send("memoria nxy_tasks " + list)

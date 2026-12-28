@@ -4,20 +4,22 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
-// webFile keeps the yes to each searcher of the web, in shell/web.json of the
-// folder of nxy. It is read every time: other shells write it too.
+// webFile keeps the yes to search the web, in shell/web.json of the folder of
+// nxy. It is read every time: other shells write it too.
 type webFile struct {
 	path string
 	err  error // why there is no folder of nxy
 }
 
 type webSaved struct {
-	Searchers []string `json:"searchers"`
+	// Searchers are those of the yes of before, one for each: they do not count
+	// and stay in the file.
+	Searchers []string `json:"searchers,omitempty"`
+	Allowed   bool     `json:"allowed"`
 }
 
 func webAnswers() webFile {
@@ -37,11 +39,11 @@ func (f webFile) read() webSaved {
 	return out
 }
 
-// Allowed says whether the person said yes to that searcher for good.
-func (f webFile) Allowed(name string) bool { return slices.Contains(f.read().Searchers, name) }
+// Allowed says whether the person said yes to the web for good.
+func (f webFile) Allowed() bool { return f.read().Allowed }
 
-// Allow keeps a yes to those searchers, without losing what other shells save.
-func (f webFile) Allow(names ...string) error {
+// Allow keeps the yes, without losing what other shells save.
+func (f webFile) Allow() error {
 	if f.err != nil {
 		return f.err
 	}
@@ -51,9 +53,7 @@ func (f webFile) Allow(names ...string) error {
 	}
 	defer unlock()
 	saved := f.read()
-	saved.Searchers = append(saved.Searchers, names...)
-	slices.Sort(saved.Searchers)
-	saved.Searchers = slices.Compact(saved.Searchers)
+	saved.Allowed = true
 	data, err := json.MarshalIndent(saved, "", "  ")
 	if err != nil {
 		return err

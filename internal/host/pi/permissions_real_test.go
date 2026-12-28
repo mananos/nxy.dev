@@ -26,11 +26,12 @@ func TestPiPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mode := chat.ModeManual // of the next one that is started
 	start := func(t *testing.T, extension []byte, flags ...string) (*client, string) {
 		t.Helper()
 		dir, agent := t.TempDir(), t.TempDir()
 		s, err := Open(Options{
-			Dir: dir, Model: "prueba/prueba", Words: es,
+			Dir: dir, Model: "prueba/prueba", Words: es, Mode: mode,
 			Env:       []string{"PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1"},
 			argv:      append(install.Argv(), append([]string{"--extension", provider}, flags...)...),
 			extension: extension,
@@ -90,6 +91,43 @@ func TestPiPermissions(t *testing.T) {
 		got := run(t, c, chat.Answer{Confirmed: &yes})
 		if b, err := os.ReadFile(filepath.Join(dir, "marca.txt")); err != nil || string(b) != "hecho" {
 			t.Errorf("the tool did not run: %q, %v; %q", b, err, got)
+		}
+	})
+
+	t.Run("en Yolo una edición corre y un push forzado queda bloqueado", func(t *testing.T) {
+		mode = chat.ModeYolo
+		defer func() { mode = chat.ModeManual }()
+		c, dir := start(t, nil)
+		// said runs one call, which asks nothing, and returns the whole chat
+		said := func(call string) string {
+			t.Helper()
+			c.send(call)
+			timeout := time.After(treeWait)
+			for {
+				select {
+				case e, ok := <-c.s.Events():
+					if !ok {
+						t.Fatalf("events closed: %+v", c.events)
+					}
+					c.events = append(c.events, e)
+					c.chat.Apply(e)
+					switch e.Type {
+					case chat.Question:
+						t.Fatalf("%s asked: %+v", call, e.Question)
+					case chat.TurnEnded:
+						return strings.Join(texts(c.chat), "\n")
+					}
+				case <-timeout:
+					t.Fatalf("the turn did not end: %+v", c.events)
+				}
+			}
+		}
+		said(`write {"path":"marca.txt","content":"hecho"}`)
+		if b, err := os.ReadFile(filepath.Join(dir, "marca.txt")); err != nil || string(b) != "hecho" {
+			t.Errorf("the tool did not run: %q, %v", b, err)
+		}
+		if out := said(`bash {"command":"git push --force"}`); !strings.Contains(out, "terminal") {
+			t.Errorf("forced push: %q", out)
 		}
 	})
 

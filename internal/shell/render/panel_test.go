@@ -241,14 +241,14 @@ func TestHeader(t *testing.T) {
 
 	// it says that permissions are not asked for, once, also when it is narrow
 	for _, width := range []int{150, 80, 30} {
-		s, _ = drawn(t, View{Project: "un-proyecto-de-nombre-largo", Branch: "una/rama-larga", NoAsk: true, Width: width, Height: 30, Chat: chat.Chat{Items: underway}})
-		if n := strings.Count(s.text(), "no pide permisos"); n != 1 || !strings.Contains(s.Row(1), "no pide permisos") {
+		s, _ = drawn(t, View{Project: "un-proyecto-de-nombre-largo", Branch: "una/rama-larga", Mode: chat.ModeYolo, Width: width, Height: 30, Chat: chat.Chat{Items: underway}})
+		if n := strings.Count(s.text(), "modo Yolo"); n != 1 || !strings.Contains(s.Row(1), "modo Yolo") {
 			t.Errorf("%d: said %d times:\n%s", width, n, s.text())
 		}
 	}
 	// with no room for the header, the line under the box says it
-	s, _ = drawn(t, View{Project: "tienda", NoAsk: true, Width: 40, Height: 8})
-	mustContain(t, s.text(), "no pide permisos")
+	s, _ = drawn(t, View{Project: "tienda", Mode: chat.ModeYolo, Width: 40, Height: 8})
+	mustContain(t, s.text(), "modo Yolo")
 	if strings.Contains(s.text(), "tienda") {
 		t.Errorf("a header on 8 rows:\n%s", s.text())
 	}
@@ -283,7 +283,7 @@ func TestHeader(t *testing.T) {
 		}
 	}
 	// a header with no place for who answers leaves the spend under the box
-	s, _ = drawn(t, View{Project: "tienda", NoAsk: true, Trial: "3.1.0-beta.1", Chat: limited, Width: 30, Height: 24})
+	s, _ = drawn(t, View{Project: "tienda", Mode: chat.ModeYolo, Trial: "3.1.0-beta.1", Chat: limited, Width: 23, Height: 24})
 	if got := s.text(); strings.Contains(got, "grande") || strings.Count(got, "gasto $0.50") != 1 {
 		t.Errorf("the spend is lost:\n%s", got)
 	}
@@ -359,25 +359,25 @@ func TestHeaderMark(t *testing.T) {
 	}
 
 	// the warnings are not taken out
-	noAsk := es.Say("shell.footer.no_ask")
+	yolo := es.Say("shell.footer.mode", "mode", "Yolo")
 	trial := es.Say("shell.trial", "version", "3.1.0-beta.1")
-	v := view(Width(noAsk) + 8)
-	v.NoAsk = true
-	if got, want := said(headerRows(v, false)[0]), between("tienda", noAsk, v.Width); got != want {
+	v := view(Width(yolo) + 8)
+	v.Mode = chat.ModeYolo
+	if got, want := said(headerRows(v, false)[0]), between("tienda", yolo, v.Width); got != want {
 		t.Errorf("no ask: %q, want %q", got, want)
 	}
 	for _, paneled := range []bool{false, true} {
-		v = view(Width(trial) + Width(noAsk) + 3 + 8)
-		v.NoAsk, v.Trial, v.paneled = true, "3.1.0-beta.1", paneled
-		notices := trial + "   " + noAsk
+		v = view(Width(trial) + Width(yolo) + 3 + 8)
+		v.Mode, v.Trial, v.paneled = chat.ModeYolo, "3.1.0-beta.1", paneled
+		notices := trial + "   " + yolo
 		if got, want := said(headerRows(v, false)[0]), between("tienda", notices, v.Width); got != want {
 			t.Errorf("both warnings, paneled %v: %q, want %q", paneled, got, want)
 		}
 	}
 	v = view(20)
-	v.NoAsk, v.Trial = true, "3.1.0-beta.1"
+	v.Mode, v.Trial = chat.ModeYolo, "3.1.0-beta.1"
 	rows := headerRows(v, false)
-	if !strings.Contains(said(rows[0]), noAsk) || !strings.HasPrefix(trial, strings.TrimSuffix(said(rows[1]), "…")) {
+	if !strings.Contains(said(rows[0]), yolo) || !strings.HasPrefix(trial, strings.TrimSuffix(said(rows[1]), "…")) {
 		t.Errorf("narrow: %q and %q", said(rows[0]), said(rows[1]))
 	}
 
@@ -484,14 +484,14 @@ func TestTrial(t *testing.T) {
 	}
 	for _, size := range [][2]int{{150, 44}, {80, 30}, {30, 30}, {40, 8}, {24, 5}} {
 		for _, project := range []string{"", "un-proyecto-de-nombre-largo"} {
-			for _, noAsk := range []bool{false, true} {
+			for _, mode := range []chat.Mode{"", chat.ModeYolo} {
 				for _, noColor := range []bool{false, true} {
-					v := View{Words: es, Trial: trial, Project: project, Branch: "una/rama-larga", NoAsk: noAsk,
+					v := View{Words: es, Trial: trial, Project: project, Branch: "una/rama-larga", Mode: mode,
 						Chat: talked(36000), Width: size[0], Height: size[1]}
 					s := newScreen(t, v.Width, v.Height)
 					s.write((&Painter{Words: es, NoColor: noColor}).Paint(v))
-					if got := s.text(); strings.Count(got, said) != 1 || noAsk && !strings.Contains(got, "no pide permisos") {
-						t.Errorf("%v project=%q noAsk=%v noColor=%v:\n%s", size, project, noAsk, noColor, got)
+					if got := s.text(); strings.Count(got, said) != 1 || mode != "" && !strings.Contains(got, "modo Yolo") {
+						t.Errorf("%v project=%q mode=%v noColor=%v:\n%s", size, project, mode, noColor, got)
 					}
 				}
 			}

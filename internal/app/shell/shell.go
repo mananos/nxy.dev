@@ -47,7 +47,7 @@ type Config struct {
 	Project string
 	Branch  func() string
 	Files   Files // of the project, that an @ offers; nil if none are
-	NoAsk   bool  // tools run without asking
+	Modes   Modes // how much is asked
 	NoColor bool  // the terminal is given no color
 	// NoAnimation: nothing moves on the screen; nor does it with NoColor.
 	NoAnimation bool
@@ -106,6 +106,15 @@ type Config struct {
 	// Install is the line that installs the shell, shown by /update when there
 	// is no Updates.
 	Install string
+}
+
+// Modes is what the shell is given of the modes.
+type Modes struct {
+	// Start is the one the engine of the first conversation is launched with, and
+	// Opened.Mode that of the ones switched to; empty is chat.ModeManual.
+	Start chat.Mode
+	// Keep saves the one new chats start with; nil if there is no way to.
+	Keep func(chat.Mode) error
 }
 
 // shell is the state of Run: the conversation, the box, what it is drawn with
@@ -438,7 +447,7 @@ func (s *shell) view() render.View {
 		ModelName: s.names.of(s.chat.Model),
 		Find:      s.find.view(),
 		Words:     s.Words, Chat: c, Text: typed, Cursor: cursor,
-		Width: s.cols, Height: s.rows, NoAsk: s.NoAsk, Trial: s.Trial, Hint: hint, Ask: s.askView(), Menu: s.menuView(), List: s.listView(), Pane: s.paneView(),
+		Width: s.cols, Height: s.rows, Mode: s.mode(), Trial: s.Trial, Hint: hint, Ask: s.askView(), Menu: s.menuView(), List: s.listView(), Pane: s.paneView(),
 		Now: now, Title: s.heading, Project: s.Project, Branch: s.branch.name, Animate: s.animates(),
 		NoRetry: s.noRetry(), SummingSince: since,
 	}

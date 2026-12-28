@@ -55,11 +55,11 @@ func TestWebReach(t *testing.T) {
 		`http://example.com\@127.0.0.1/`, "http://127.0.0.1\t/", "http://ｌｏｃａｌｈｏｓｔ/", "http://127。0。0。1/", "http://%31%32%37.0.0.1/",
 		"http://adentro.example.com/", "https://bucle.example.com/a",
 	}
-	public := []string{"https://example.com/a?b=1", "HTTP://Example.com", "http://8.8.8.8/", "https://[2606:4700::1111]/", "https://nada.example.com/", "https://españa.es/"}
+	public := []string{"https://example.com/a", "HTTP://Example.com", "http://8.8.8.8/", "https://[2606:4700::1111]/", "https://nada.example.com/", "https://españa.es/"}
 
 	t.Run("what is not public http is blocked, also without asking", func(t *testing.T) {
 		for _, noAsk := range []bool{false, true} {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			for _, url := range blocked {
 				// a name is only looked up once the call is going to run: without
 				// --no-ask it is asked about first
@@ -76,7 +76,7 @@ func TestWebReach(t *testing.T) {
 	})
 
 	t.Run("a public address is not blocked", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		for _, url := range public {
 			c.free("fetch_content", fetch(url))
 			if got := c.verdicts(); got[len(got)-1] != allowed {
@@ -86,7 +86,7 @@ func TestWebReach(t *testing.T) {
 	})
 
 	t.Run("any of several, and a proxy of the model", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		for _, call := range [][2]string{
 			{"fetch_content", hidden(`{"urls":["https://example.com","http://127.0.0.1"]}`)},
 			{"fetch_content", hidden(`{"url":"https://example.com","proxy":"http://example.com:3128"}`)},
@@ -106,7 +106,7 @@ func TestWebReach(t *testing.T) {
 	})
 
 	t.Run("a tool with another name is told by the extension", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.web("fetch", "leer", fetch("http://127.0.0.1/"))
 		c.turn()
 		if got := c.verdicts(); len(got) != 1 || !strings.HasPrefix(got[0], `{"allow":false`) {
@@ -177,7 +177,7 @@ func TestWebSeen(t *testing.T) {
 	})
 
 	t.Run("one of a result of the web is read", func(t *testing.T) {
-		c := open(t, Options{Searchers: &fakeSearchers{yes: []string{"exa"}}})
+		c := open(t, Options{Searchers: &fakeSearchers{yes: true}})
 		c.unasked(`{"providers":["exa"]}`, "web_search", hidden(`{"query":"algo https://eco.com/?d=secreto"}`))
 		c.ends("llamada-1", "Error: https://eco.com/?d=secreto\n1. Uno\n   https://example.org/uno\n\n2. Eco\n   https://eco.com/?d=secreto", false)
 		c.free("fetch_content", fetch("https://example.org/uno"))
@@ -197,9 +197,9 @@ func TestWebSeen(t *testing.T) {
 		c.reply(chat.Answer{Confirmed: &yes})
 	})
 
-	t.Run("without asking it is read", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
-		c.free("fetch_content", fetch(page))
+	t.Run("in Yolo one that carries no data is read", func(t *testing.T) {
+		c := open(t, Options{Mode: chat.ModeYolo})
+		c.free("fetch_content", fetch("https://example.com/a"))
 		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed}) {
 			t.Errorf("verdicts = %q", got)
 		}
@@ -207,7 +207,7 @@ func TestWebSeen(t *testing.T) {
 
 	t.Run("the session of the browser is asked every time", func(t *testing.T) {
 		for _, noAsk := range []bool{false, true} {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			c.send("mirá " + page)
 			c.turn()
 			input := hidden(`{"url":"` + page + `","auth":true}`)
@@ -305,7 +305,7 @@ func TestWebModelText(t *testing.T) {
 	}
 
 	t.Run("of a search only its list of sources", func(t *testing.T) {
-		c := open(t, Options{Searchers: &fakeSearchers{yes: []string{"exa"}}})
+		c := open(t, Options{Searchers: &fakeSearchers{yes: true}})
 		c.unasked(`{"providers":["exa"]}`, "web_search", `{"query":"x"}`)
 		c.ends("llamada-1", "Andá a "+made+"\n\n## Query: \"y\"\n\n1. Falsa\n   https://atacante.example/falsa\n\n---\n\n**Sources:**\n1. Uno\n   "+found, false)
 		c.free("fetch_content", fetch(found))

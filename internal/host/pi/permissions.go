@@ -130,7 +130,8 @@ type permissionRequest struct {
 	Dir   string          `json:"cwd"` // the folder Pi works in
 	// Output is what grep found, to be checked before the model sees it.
 	Output string `json:"output"`
-	// Search is of a call that searches the web: the searchers it would go to.
+	// Search is of a call that searches the web: the searchers it would go to
+	// first.
 	Search *searcherFound `json:"search"`
 	// Web is what a tool of the web does; empty for any other.
 	Web string `json:"web"`
@@ -141,8 +142,6 @@ type verdict struct {
 	Allow bool `json:"allow"`
 	// Reason is the whole of what the model gets of a no.
 	Reason string `json:"reason,omitempty"`
-	// Search fixes the searchers of a search that is let run.
-	Search string `json:"search,omitempty"`
 }
 
 // permission blocks the files with keys, answers what is free or the person
@@ -170,6 +169,10 @@ func (s *Session) permission(r uiRequest) {
 			why = blockedWhy(s.opts.Words, s.folder(p.Dir), p.Tool, p.Input)
 		case ofTheWeb(p):
 			why, web = webBlocked(s.opts.Words, p)
+		}
+		// no mode nor yes lets a forced push run
+		if command, ok := commandOf(p.Tool, p.Input); ok && why == "" && filter.Risks(command, s.folder(p.Dir), onDisk).Forced {
+			why = s.opts.Words.Say("pi.blocked.forced")
 		}
 		if why != "" {
 			s.decide(r.ID, s.block(p.ID, why, web))
@@ -233,17 +236,29 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 	covers := reach{covers: chat.CoversOnce}
 	secret := ""
 	var harm chat.Harm
+	var risk chat.Risk
+	onlyOnce := false
 	if read {
 		dir := s.folder(p.Dir)
 		if !reads(p.Tool) && !editing(p.Tool) {
 			secret = secretArgument(dir, p.Input)
 		}
 		if command, ok := commandOf(p.Tool, p.Input); ok {
-			harm = chat.Harm(filter.Harm(command, dir, onDisk))
+			found := filter.Risks(command, dir, onDisk)
+			harm = chat.Harm(found.Harm)
+			// in Yolo what cannot be told is not taken as harm
+			if s.grants.mode == chat.ModeYolo && harm == chat.HarmUnknown {
+				harm = ""
+			}
+			outside := found.Global || found.Unplaced || s.grants.outside(found.Writes)
+			risk, onlyOnce = riskOf(s.grants.mode, found, outside)
 		}
 		// a command that names keys or destroys something is asked about every time
-		if secret == "" && harm == "" {
+		if secret == "" && harm == "" && !onlyOnce {
 			covers = s.grants.reach(p.Tool, p.Input)
+		}
+		if covers.covers == chat.CoversFile {
+			risk = chat.RiskOutside
 		}
 	}
 	// not during a stop: the question is cancelled and the tool does not run
@@ -251,7 +266,12 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 		s.respond(uiResponse{Type: "extension_ui_response", ID: request, Cancelled: true})
 		return
 	}
-	if read && s.stopping == nil && secret == "" && harm == "" && (reads(p.Tool) || s.grants.allows(covers)) {
+	// with a risk the mode lets nothing run: only a yes already given does
+	allows := s.grants.allows
+	if risk != "" {
+		allows = s.grants.covered
+	}
+	if read && s.stopping == nil && secret == "" && harm == "" && (reads(p.Tool) || allows(covers)) {
 		s.ran(p)
 		s.decide(request, verdict{Allow: true})
 		return
@@ -261,7 +281,33 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 	if command, ok := commandOf(p.Tool, p.Input); ok {
 		message = command
 	}
-	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret, Harm: harm})
+	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret, Harm: harm, Risk: risk})
+}
+
+// riskOf is why a command is asked about in that mode, "" if no risk makes it,
+// and whether the yes to it is only for that once.
+func riskOf(mode chat.Mode, found filter.Risk, outside bool) (chat.Risk, bool) {
+	switch {
+	case found.Publishes:
+		return chat.RiskPublish, true
+	case found.Downloaded:
+		return chat.RiskDownloaded, true
+	case outside:
+		return chat.RiskOutside, false
+	case mode == chat.ModeYolo:
+		return "", false
+	case found.Server:
+		return chat.RiskServer, false
+	case found.Requests:
+		return chat.RiskRequest, false
+	case found.Rebases:
+		return chat.RiskRebase, false
+	case found.Pushes:
+		return chat.RiskPush, false
+	case found.Unclear:
+		return chat.RiskUnclear, false
+	}
+	return "", false
 }
 
 // ran keeps what is followed of a call that is let run.

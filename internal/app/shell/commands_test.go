@@ -436,7 +436,7 @@ func TestShellCommands(t *testing.T) {
 				t.Errorf("%q is not in the help:\n%s", text, shown)
 			}
 		}
-		names := []string{"compact", "copy", "effort", "exit", "help", "login", "memory", "model", "rename", "sessions", "update"}
+		names := []string{"compact", "copy", "effort", "exit", "help", "login", "memory", "mode", "model", "rename", "sessions", "update"}
 		if got := slices.Sorted(maps.Keys(own)); !slices.Equal(got, names) {
 			t.Fatalf("own = %q", got)
 		}

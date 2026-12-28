@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/shell/input"
 	"github.com/mananos/nxy.dev/v2/internal/shell/match"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
@@ -47,6 +48,10 @@ type option struct {
 	// levels, nil if not known
 	model  bool
 	effort *efforts
+	// of one that is not a model: it can be kept for the new chats, and what is
+	// done, apart, once set did, which saves it with keep
+	keepable bool
+	after    func(keep bool) change
 }
 
 // efforts are the levels of a model in /model.
@@ -132,7 +137,7 @@ func (m *menu) loaded(p *picker, options []option, err error) bool {
 
 // key gives a key to the list. It reports taken false if there is none. An
 // option chosen closes it; keep asks to save it for the new chats too, which
-// takes keeps, that there is a way to.
+// takes a way to: keeps, that of the models, or what the option says.
 func (m *menu) key(k input.Key, keeps bool) (chosen *option, keep, taken bool) {
 	p := m.open
 	if p == nil {
@@ -150,7 +155,7 @@ func (m *menu) key(k input.Key, keeps bool) (chosen *option, keep, taken bool) {
 			chosen = &shown[p.selected]
 		}
 	case input.CtrlS:
-		if keeps && on && shown[p.selected].model {
+		if on && (keeps && shown[p.selected].model || shown[p.selected].keepable) {
 			chosen, keep = &shown[p.selected], true
 		}
 	case input.Left:
@@ -198,6 +203,13 @@ func (m *menu) view(said *words.Words, keeps bool) *render.Menu {
 		v.Help = said.Say("shell.menu.help_model")
 		if !keeps {
 			v.Help = said.Say("shell.menu.help_model_once")
+		}
+	}
+	if p.kind == render.MenuMode {
+		v.Note = said.Say("shell.menu.in_use")
+		v.Help = said.Say("shell.menu.help_mode_once")
+		if slices.ContainsFunc(p.options, func(o option) bool { return o.keepable }) {
+			v.Help = said.Say("shell.menu.help_mode")
 		}
 	}
 	for _, o := range p.shown() {
@@ -253,11 +265,12 @@ func (o option) menuEntry() render.MenuEntry {
 	return entry
 }
 
-// requests are those about the model, which run one after the other, so that the
-// levels and the changes are those of the model chosen last.
+// requests are those about the model and the mode, which run one after the
+// other, so that the levels and the changes are those chosen last.
 type requests struct {
 	requested chan struct{} // closed once the last one ends
-	changing  int           // changes of model or level not made yet
+	changing  int           // changes of model, level or mode not made yet
+	picked    chat.Mode     // the mode chosen in this conversation; empty if none
 }
 
 // queue puts a request behind the others: before is closed once the one before it

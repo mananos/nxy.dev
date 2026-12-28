@@ -2,7 +2,9 @@
 // are answered here and what is asked of public.test goes to the server of the
 // test, so the checks of pi-web-access run as they are on an internet that is
 // not one. Every name looked up and every address asked for is written in
-// NXY_TEST_LOG, and a query with "sinred" finds no connection.
+// NXY_TEST_LOG, and a query with "sinred" finds no connection. No browser is
+// opened: the address of a page of this machine is only written as "open".
+import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import dns from "node:dns";
 import { syncBuiltinESMExports } from "node:module";
@@ -21,6 +23,14 @@ export default function () {
 		const address = names[host];
 		if (!address) throw failed("ENOTFOUND", host);
 		return options?.all ? [{ address, family: 4 }] : { address, family: 4 };
+	};
+	const spawn = childProcess.spawn as any;
+	(childProcess as any).spawn = (command: string, args?: any, options?: any) => {
+		const line = [command, ...(Array.isArray(args) ? args : [])].join(" ");
+		const url = line.match(/https?:\/\/(localhost|127\.0\.0\.1):\d+/);
+		if (!url) return spawn(command, args, options);
+		log(`open ${url[0]}`);
+		return spawn(process.execPath, ["-e", ""], options);
 	};
 	syncBuiltinESMExports();
 
