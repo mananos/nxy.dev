@@ -83,6 +83,14 @@ func TestShellFresh(t *testing.T) {
 		}
 	}
 
+	// the search of the web came with Pi, with its license
+	web := filepath.Join(tools, pi.Web.Program, pi.Web.Version, "node_modules", pi.Web.Name)
+	for _, file := range []string{pi.Web.Entry, "LICENSE"} {
+		if _, err := os.Stat(filepath.Join(web, filepath.FromSlash(file))); err != nil {
+			t.Error(err)
+		}
+	}
+
 	// the list to sign in, of the real Pi, with Claude to be installed
 	w.start()
 	w.waits("No hay ningún proveedor listo")

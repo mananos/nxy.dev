@@ -50,6 +50,27 @@ func TestPins(t *testing.T) {
 			}
 		}
 	}
+	// the search of the web, as its package and as its row
+	web := []*regexp.Regexp{regexp.MustCompile(regexp.QuoteMeta(pi.Web.Name) + `@(\d+\.\d+\.\d+)`), regexp.MustCompile(`\| pi-web-access \| (\d+\.\d+\.\d+) \|`)}
+	for _, p := range append(paths, "NOTICE") {
+		src := readRepoFile(t, filepath.FromSlash(p))
+		for _, re := range web {
+			for _, v := range named(src, re) {
+				if v != pi.Web.Version {
+					t.Errorf("%s names %s %s, the pinned one is %s", p, pi.Web.Name, v, pi.Web.Version)
+				}
+			}
+		}
+	}
+	contains(t, "docs/shell.md", "| pi-web-access | "+pi.Web.Version+" |", "npm:pi-web-access@"+pi.Web.Version)
+	contains(t, "NOTICE", pi.Web.Name)
+	// CI installs the pinned one, and runs the test with the real Pi
+	for _, v := range named(ci, web[0]) {
+		if v != pi.Web.Version {
+			t.Errorf("ci.yml installs %s %s, the pinned one is %s", pi.Web.Name, v, pi.Web.Version)
+		}
+	}
+	contains(t, ".github/workflows/ci.yml", pi.Web.Name+"@"+pi.Web.Version, "NXY_WEB_ACCESS", "|TestPiWeb|")
 	contains(t, "docs/como-funciona.md", "instala Pi "+pi.TestedVersion, "TestedVersion")
 	contains(t, "docs/shell.md", "| Pi | "+pi.TestedVersion+" |")
 

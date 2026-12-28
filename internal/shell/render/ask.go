@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -67,13 +68,20 @@ func Choices(w *words.Words, q chat.Ask) []Choice {
 		var out []Choice
 		once := Choice{Text: w.Say("shell.ask.this_time"), Role: RoleYes}
 		no := []Choice{{Text: w.Say("shell.ask.deny"), Role: RoleNo}, {Text: w.Say("shell.ask.deny_why"), Role: RoleWhy}}
+		if q.Search != nil { // the yes is for the searcher, not for the chat
+			out = []Choice{once, {Text: w.Say("shell.ask.deny"), Role: RoleNo}}
+			if q.Covers != chat.CoversOnce {
+				out = slices.Insert(out, 0, Choice{Text: w.Say("shell.web.ask.yes"), Role: RoleAlways})
+			}
+			return out
+		}
 		if q.Harm != "" { // the nos first, and never for the chat
 			return append(no, once)
 		}
 		switch {
 		case q.Covers != chat.CoversOnce:
 			out = []Choice{once, {Text: forTheChat(w, q), Role: RoleAlways}}
-		case q.Secret != "":
+		case q.Secret != "", q.Site != "": // or the one of the browser
 			out = []Choice{once}
 		default: // the yes says why there is none for the chat
 			out = []Choice{{Text: forTheChat(w, q), Role: RoleYes}}
@@ -116,6 +124,68 @@ func stuckLines(w *words.Words, q chat.Ask, indent string) []line {
 	return out
 }
 
+// SearchWhere names the searchers a search goes to and where they are, empty if
+// it is not known.
+func SearchWhere(s chat.Search) string {
+	if s.Searcher == "" || s.Site == "" {
+		return s.Searcher
+	}
+	return s.Searcher + " (" + s.Site + ")"
+}
+
+// searchGoes says where a search goes, with what of the person, and what the
+// searcher may do with it.
+func searchGoes(w *words.Words, s chat.Search) string {
+	if s.Searcher == "" {
+		return w.Say("shell.web.ask.unknown")
+	}
+	with := w.Say("shell.web.ask.with.none")
+	switch {
+	case s.Account && s.Key:
+		with = w.Say("shell.web.ask.with.both")
+	case s.Account:
+		with = w.Say("shell.web.ask.with.account")
+	case s.Key:
+		with = w.Say("shell.web.ask.with.key")
+	}
+	said := w.Say("shell.web.ask.goes", "where", SearchWhere(s), "with", with)
+	if strings.Contains(s.Searcher, ", ") {
+		said = w.Say("shell.web.ask.goes_all", "where", SearchWhere(s), "with", with)
+	}
+	if s.Reuses {
+		said += " " + w.Say("shell.web.ask.reuses")
+	}
+	return said
+}
+
+// searchLines say what is searched and, apart, where it goes.
+func searchLines(w *words.Words, q chat.Ask, indent string, head style) []line {
+	out := []line{text(w.Say("shell.web.ask.title"), head)}
+	for _, l := range lines(visible(cmp.Or(q.Search.Query, q.Message))) {
+		out = append(out, line{spans: []span{{indent + l, bold}}, hang: len(indent)})
+	}
+	said := line{spans: []span{{indent + searchGoes(w, *q.Search), dim}}, hang: len(indent)}
+	return append(out, text("", plain), said)
+}
+
+// readLines say which page is read and, apart, why it asks. What else the call
+// says is shown too.
+func readLines(w *words.Words, q chat.Ask, indent string, head style) []line {
+	out := []line{text(w.Say("shell.web.ask.read"), head)}
+	for _, l := range lines(visible(wanted(q))) {
+		how := plain
+		if name, address, ok := strings.Cut(l, ": "); ok && name == "url" {
+			l, how = address, bold
+		}
+		out = append(out, line{spans: []span{{indent + l, how}}, hang: len(indent)})
+	}
+	why := w.Say("shell.web.ask.read.unseen")
+	if q.Covers == chat.CoversOnce {
+		why = w.Say("shell.web.ask.read.session")
+	}
+	return append(out, text("", plain), line{spans: []span{{indent + why, dim}}, hang: len(indent)})
+}
+
 // Marked is the option a question comes with, from 1: the no of what is
 // delicate, a yes or no, a file with keys and a command that harms, and else
 // the first. 0 for a question that is answered writing.
@@ -154,6 +224,8 @@ func forTheChat(w *words.Words, q chat.Ask) string {
 		return w.Say("shell.ask.chat.command")
 	case chat.CoversCall:
 		return w.Say("shell.ask.chat.call")
+	case chat.CoversSite:
+		return w.Say("shell.ask.chat.site", "site", oneLine(visible(q.Site)))
 	}
 	return w.Say("shell.ask.chat.once")
 }
@@ -354,6 +426,12 @@ func questionLines(w *words.Words, it chat.Item) []line {
 	if q.Kind == chat.AskStuck {
 		return answerLine(w, it, stuckLines(w, *q, "  "))
 	}
+	if q.Kind == chat.AskPermission && q.Search != nil {
+		return answerLine(w, it, searchLines(w, *q, "  ", attention))
+	}
+	if q.Kind == chat.AskPermission && q.Site != "" {
+		return answerLine(w, it, readLines(w, *q, "  ", attention))
+	}
 	title := oneLine(q.Title)
 	message := q.Message
 	if q.Kind == chat.AskPermission {
@@ -394,6 +472,8 @@ func answered(w *words.Words, it chat.Item) string {
 		return oneLine(a.Value)
 	case *a.Confirmed && it.Question != nil && it.Question.Kind == chat.AskStuck:
 		return w.Say("shell.stuck.went_on")
+	case *a.Confirmed && a.Always && it.Question != nil && it.Question.Search != nil:
+		return w.Say("shell.answer.always_search")
 	case *a.Confirmed && a.Always:
 		return w.Say("shell.answer.always")
 	case *a.Confirmed:

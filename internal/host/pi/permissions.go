@@ -46,6 +46,8 @@ func extensionWords(w *words.Words) string {
 		"unasked": w.Say("pi.ask.unanswered"),
 		// of nxy_tasks
 		"unlisted": w.Say("pi.tasks.unanswered"),
+		// said before what a tool of the web brought
+		"webData": w.Say("pi.web.data"),
 	})
 	return string(b)
 }
@@ -65,13 +67,16 @@ var ErrNoPermissions = words.NewFault("pi.no_permissions")
 // writeExtension leaves the extension in the folder of nxy and returns its path.
 // The folder is named after the content, so two versions of nxy do not share a
 // file.
-func writeExtension(source []byte) (string, error) {
+func writeExtension(source []byte) (string, error) { return writeScript("nxy.ts", source) }
+
+// writeScript is writeExtension for the file name of another extension of nxy.
+func writeScript(name string, source []byte) (string, error) {
 	home, err := platform.UserDir()
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256(source)
-	path, err := filepath.Abs(filepath.Join(home, "pi", fmt.Sprintf("%x", sum[:6]), "nxy.ts"))
+	path, err := filepath.Abs(filepath.Join(home, "pi", fmt.Sprintf("%x", sum[:6]), name))
 	if err != nil {
 		return "", err
 	}
@@ -125,6 +130,10 @@ type permissionRequest struct {
 	Dir   string          `json:"cwd"` // the folder Pi works in
 	// Output is what grep found, to be checked before the model sees it.
 	Output string `json:"output"`
+	// Search is of a call that searches the web: the searchers it would go to.
+	Search *searcherFound `json:"search"`
+	// Web is what a tool of the web does; empty for any other.
+	Web string `json:"web"`
 }
 
 // verdict is what the extension gets back.
@@ -132,6 +141,8 @@ type verdict struct {
 	Allow bool `json:"allow"`
 	// Reason is the whole of what the model gets of a no.
 	Reason string `json:"reason,omitempty"`
+	// Search fixes the searchers of a search that is let run.
+	Search string `json:"search,omitempty"`
 }
 
 // permission blocks the files with keys, answers what is free or the person
@@ -140,6 +151,9 @@ func (s *Session) permission(r uiRequest) {
 	var p permissionRequest
 	// one that cannot be read is asked about, and is never already allowed
 	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
+	if read {
+		s.web.call(p)
+	}
 	// the tools of nxy open no file and run nothing: a rule and nxy_ask ask by
 	// themselves
 	if read && s.stopping == nil && (workTool(p.Tool) || s.opts.Memory != nil && memoryTool(p.Tool)) {
@@ -149,15 +163,17 @@ func (s *Session) permission(r uiRequest) {
 	if read {
 		s.stuck.drop(p.ID)
 		// before any yes, and without asking too
-		if reads(p.Tool) || editing(p.Tool) {
-			if why := blockedWhy(s.opts.Words, s.folder(p.Dir), p.Tool, p.Input); why != "" {
-				if s.blocked == nil {
-					s.blocked = map[string]bool{}
-				}
-				s.blocked[p.ID] = true
-				s.decide(r.ID, verdict{Reason: why})
-				return
-			}
+		why := ""
+		var web *chat.Web
+		switch {
+		case reads(p.Tool) || editing(p.Tool):
+			why = blockedWhy(s.opts.Words, s.folder(p.Dir), p.Tool, p.Input)
+		case ofTheWeb(p):
+			why, web = webBlocked(s.opts.Words, p)
+		}
+		if why != "" {
+			s.decide(r.ID, s.block(p.ID, why, web))
+			return
 		}
 		// before the permission, and without asking too
 		if again, ok := s.stuck.repeating(p); ok && s.stopping == nil {
@@ -166,6 +182,24 @@ func (s *Session) permission(r uiRequest) {
 		}
 	}
 	s.consult(r.ID, p, read)
+}
+
+// block is the no of nxy itself to a call, kept to be told when it ends.
+func (s *Session) block(call, why string, web *chat.Web) verdict {
+	if s.blocked == nil {
+		s.blocked = map[string]*chat.Web{}
+	}
+	s.blocked[call] = web
+	return verdict{Reason: why}
+}
+
+// letRun is the yes to a call, unless a name it reads leads here.
+func (s *Session) letRun(p permissionRequest) verdict {
+	if why, web := namedLocal(s.opts.Words, p); why != "" {
+		return s.block(p.ID, why, web)
+	}
+	s.ran(p)
+	return verdict{Allow: true}
 }
 
 // askStuck asks how to go on with a step that gets nowhere.
@@ -181,6 +215,21 @@ func (s *Session) askStuck(request string, p permissionRequest, r repeated) {
 
 // consult lets a call run if it is free or was allowed, and else asks the person.
 func (s *Session) consult(request string, p permissionRequest, read bool) {
+	// a search has its own yes, which also without asking is needed
+	if read && searches(p) {
+		s.searchConsent(request, p)
+		return
+	}
+	if read && fetches(p) {
+		s.fetchConsent(request, p)
+		return
+	}
+	// what was already brought, and turning the tools on, reach nothing
+	if read && s.stopping == nil && (p.Web == webStored || p.Web == webEnable) {
+		s.ran(p)
+		s.decide(request, verdict{Allow: true})
+		return
+	}
 	covers := reach{covers: chat.CoversOnce}
 	secret := ""
 	var harm chat.Harm
@@ -269,7 +318,7 @@ func (s *Session) searched(r uiRequest) {
 }
 
 func encodeVerdict(v verdict) *string {
-	b, _ := json.Marshal(v) // a boolean and a string: it cannot fail
+	b, _ := json.Marshal(v) // a boolean and strings: it cannot fail
 	out := string(b)
 	return &out
 }

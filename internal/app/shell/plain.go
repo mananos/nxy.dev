@@ -170,6 +170,14 @@ func (p *plainRun) refuse(id string, q *chat.Ask) {
 		p.tell(p.Words.Say("shell.stuck.blocked", "what", q.Message, "why", render.StuckWords(p.Words, *q)))
 	case q.Kind != chat.AskPermission:
 		p.tell(p.Words.Say("shell.plain.unanswered", "question", strings.TrimSpace(q.Title+" "+q.Message)))
+	case q.Search != nil: // nor does --no-ask say yes to a searcher
+		no := false
+		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
+		said := p.Words.Say("shell.plain.blocked_search_unknown", "what", q.Message)
+		if where := render.SearchWhere(*q.Search); where != "" {
+			said = p.Words.Say("shell.plain.blocked_search", "what", q.Message, "where", where)
+		}
+		p.tell(said)
 	case q.Secret != "": // --no-ask asks about these too
 		no := false
 		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}

@@ -45,7 +45,8 @@ func init() {
 		Field{ID: "shell.lang", Path: []string{"shell", "lang"}, Options: []any{"es", "en"}},
 		Field{ID: "shell.updates", Path: []string{"shell", "updates"}, Options: []any{true, false}},
 		Field{ID: "shell.animation", Path: []string{"shell", "animation"}, Options: []any{true, false}},
-		Field{ID: "shell.sound", Path: []string{"shell", "sound"}, Options: []any{true, false}})
+		Field{ID: "shell.sound", Path: []string{"shell", "sound"}, Options: []any{true, false}},
+		Field{ID: "shell.web", Path: []string{"shell", "web"}, Options: []any{true, false}})
 }
 
 func toAny(s []string) []any {

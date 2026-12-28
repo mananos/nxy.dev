@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/setup"
@@ -267,6 +268,36 @@ func installedState(t *testing.T, user, channel, current, previous string) {
 	}
 }
 
+// holdProgram opens the program that is downloaded to tmp, which on Windows keeps
+// it from being removed, until a moment after the file done is there. It says
+// whether it got to do so before stop.
+func holdProgram(tmp, done string, stop <-chan struct{}) bool {
+	waits := func(ready func() bool) bool {
+		for !ready() {
+			select {
+			case <-stop:
+				return false
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		return true
+	}
+	if !waits(func() bool { _, err := os.Stat(done); return err == nil }) {
+		return false
+	}
+	programs, _ := filepath.Glob(filepath.Join(tmp, "nxy*", "nxy*"))
+	for _, p := range programs {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		time.Sleep(1500 * time.Millisecond)
+		_ = f.Close()
+		return true
+	}
+	return false
+}
+
 func TestShellInstall(t *testing.T) {
 	d := installLines(t)
 	isolate(t)
@@ -316,6 +347,25 @@ func TestShellInstall(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(in.user, "bin")); err == nil {
 				t.Error("made the folder of the plugin")
 			}
+		}
+	})
+
+	// Windows, or its antivirus, may hold the program for a moment after it ends
+	t.Run("a program still held", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("an open file can be removed")
+		}
+		h := fakeInstallHost(t, published...)
+		for _, c := range scripts {
+			in := newInstall(t)
+			held, stop := make(chan bool, 1), make(chan struct{})
+			go func() { held <- holdProgram(in.tmp, filepath.Join(in.user, "shell", "state"), stop) }()
+			ok(t, in.paste(t, h, c, c.line(d, h, false, "--no-path")))
+			close(stop)
+			if !<-held {
+				t.Errorf("%s: the program was not held after it ended", c.name)
+			}
+			installedState(t, in.user, "stable", "3.0.0", "")
 		}
 	})
 

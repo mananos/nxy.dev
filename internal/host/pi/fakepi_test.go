@@ -181,11 +181,17 @@ const shrunkNote = "\n\n[Image: original 4000x100, displayed at 2000x50. Multipl
 
 // fakeEntry is one line of the log of the fake.
 type fakeEntry struct {
-	Argv          []string    `json:"argv,omitempty"`
-	Providers     string      `json:"providers,omitempty"` // NXY_PROVIDERS
-	Words         string      `json:"words,omitempty"`     // NXY_WORDS
-	Brief         string      `json:"brief,omitempty"`     // NXY_BRIEF
-	Tools         string      `json:"tools,omitempty"`     // NXY_TOOLS
+	Argv      []string `json:"argv,omitempty"`
+	Providers string   `json:"providers,omitempty"` // NXY_PROVIDERS
+	Words     string   `json:"words,omitempty"`     // NXY_WORDS
+	Brief     string   `json:"brief,omitempty"`     // NXY_BRIEF
+	Tools     string   `json:"tools,omitempty"`     // NXY_TOOLS
+	// what the search of the web is given
+	WebEntry      string      `json:"webEntry,omitempty"`  // NXY_WEB_ENTRY
+	WebCache      string      `json:"webCache,omitempty"`  // PI_WEB_ACCESS_CACHE_ROOT
+	WebOff        string      `json:"webOff,omitempty"`    // NXY_WEB
+	Cookies       string      `json:"cookies,omitempty"`   // PI_ALLOW_BROWSER_COOKIES
+	Retrieval     string      `json:"retrieval,omitempty"` // PI_WEB_ACCESS_RETRIEVAL_ONLY
 	Type          string      `json:"type,omitempty"`
 	Images        []fakeImage `json:"images,omitempty"`
 	Message       string      `json:"message,omitempty"`
@@ -257,7 +263,9 @@ var fakeModels = []struct {
 }
 
 func fakePi() {
-	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS"), Words: os.Getenv("NXY_WORDS"), Brief: os.Getenv("NXY_BRIEF"), Tools: os.Getenv("NXY_TOOLS")})
+	fakeLog(fakeEntry{Argv: os.Args[1:], Providers: os.Getenv("NXY_PROVIDERS"), Words: os.Getenv("NXY_WORDS"), Brief: os.Getenv("NXY_BRIEF"), Tools: os.Getenv("NXY_TOOLS"),
+		WebEntry: os.Getenv("NXY_WEB_ENTRY"), WebCache: os.Getenv("PI_WEB_ACCESS_CACHE_ROOT"), WebOff: os.Getenv("NXY_WEB"),
+		Cookies: os.Getenv("PI_ALLOW_BROWSER_COOKIES"), Retrieval: os.Getenv("PI_WEB_ACCESS_RETRIEVAL_ONLY")})
 	if os.Getenv(fakeProbeVar) != "" { // as Pi probes for a program it needs
 		_ = exec.Command("cmd", "/c", "rg", "--version").Run()
 		fakeLog(fakeEntry{Type: probed})
@@ -336,6 +344,9 @@ func fakePi() {
 	}
 	// threshold says, as the extension does, when Pi would sum up with the
 	// chosen model, in the modes that start with "umbral".
+	if os.Getenv(fakeModeVar) == "web rota" { // as the wrapper of the web says it
+		say(`{"type":"extension_ui_request","id":"w1","method":"setStatus","statusKey":"nxy:web","statusText":"Cannot find module 'x'"}`)
+	}
 	threshold := func() {
 		mode := os.Getenv(fakeModeVar)
 		if !strings.HasPrefix(mode, "umbral") || chosen >= len(models) {
@@ -578,15 +589,24 @@ func fakePi() {
 			disposition(c.ID, "started")
 			say(start, string(request))
 			unanswered, stopping = 1, "obediente"
-		case strings.HasPrefix(text, "permiso "), strings.HasPrefix(text, "corre "):
+		case strings.HasPrefix(text, "permiso "), strings.HasPrefix(text, "corre "), strings.HasPrefix(text, "buscador "), strings.HasPrefix(text, "web "):
 			asks++
 			verb, rest, _ := strings.Cut(text, " ")
+			var role string // what the extension tells of a tool of the web
+			if verb == "web" {
+				role, rest, _ = strings.Cut(rest, " ")
+			}
+			var search json.RawMessage // what the extension tells of a searcher
+			if verb == "buscador" {
+				found, after, _ := strings.Cut(rest, " ")
+				search, rest = json.RawMessage(found), after
+			}
 			tool, input, _ := strings.Cut(rest, " ")
 			if verb == "corre" {
 				runningCall = "llamada-" + strconv.Itoa(asks)
 			}
 			placeholder, _ := json.Marshal(map[string]any{
-				"id": "llamada-" + strconv.Itoa(asks), "tool": tool, "input": json.RawMessage(input),
+				"id": "llamada-" + strconv.Itoa(asks), "tool": tool, "input": json.RawMessage(input), "search": search, "web": role,
 			})
 			request, _ := json.Marshal(map[string]any{
 				"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",

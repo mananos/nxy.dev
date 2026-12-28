@@ -46,6 +46,9 @@ Al abrir, `nxy shell` busca Node (22.19 o más nuevo) y Pi (1.10.0 o más nuevo)
 | --- | --- | --- | --- | --- |
 | Node | 24.24.0 | <https://nodejs.org/dist>, con la suma comprobada | `~/.nxy/shell/tools/node/24.24.0` | 50 MB |
 | Pi | 1.11.0 | <https://registry.npmjs.org>, con el npm de ese Node y sin correr scripts de instalación | `~/.nxy/shell/tools/pi/1.11.0` | 150 MB |
+| pi-web-access | 0.49.0 | <https://registry.npmjs.org>, igual que Pi; trae su licencia (MIT) | `~/.nxy/shell/tools/web-access/0.49.0` | 70 MB |
+
+pi-web-access es la búsqueda en la web: se instala junto con Pi, con el mismo sí, y es opcional. Si su instalación falla, lo dice, lo demás queda instalado y la shell abre sin ella. Si ya tenías Pi, `nxy shell --check` dice si la búsqueda está, falta, quedó incompleta, no carga o es más vieja que la fijada, y la ofrece (la que tenga tu Pi no la toca); decir que no, o que falte, no hace terminar con 1. Si tu Pi ya la tiene, se usa la tuya. A mano: `pi install npm:pi-web-access@0.49.0`.
 
 Para instalar Pi hace falta el Node de nxy, así que se baja aunque tengas uno que sirva para correrlo. Sólo `s`, `sí`, `y` o `yes` instalan; después se abre la shell y, si no hay ningún proveedor listo, la lista para elegir uno y entrar. Tu Node, tu Pi, tu PATH, tu npm global y `~/.pi` quedan como están.
 
@@ -64,7 +67,7 @@ Si elegís que no:
 
 ### Revisar cuando quieras
 
-`nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si está todo y con 1 si falta algo. No abre la shell ni guarda ninguna charla.
+`nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto, la búsqueda en la web y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si está todo y con 1 si falta algo que no sea la búsqueda. No abre la shell ni guarda ninguna charla.
 
 ## La confianza en la carpeta
 
@@ -144,8 +147,15 @@ Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí 
 | Permiso | Sí, esta vez · el sí para toda la charla · No · No, y decirle qué prefiero | Sí, esta vez |
 | Permiso que nombra un archivo con claves | Sí, esta vez · No · No, y decirle qué prefiero | No |
 | Permiso de un comando que borra, pisa o descarta | No · No, y decirle qué prefiero · Sí, esta vez | No |
+| Buscar en la web, con un buscador sin el sí | Sí, y no preguntar más · Sí, esta vez · No | Sí, y no preguntar más |
 | Sí o no del agente, también guardar una regla | Sí · No | No |
 | Lista del agente | Sus opciones, cada una con su aclaración · Contestar con mis palabras | La primera |
+
+**La primera búsqueda pide un sí.** El cuadro dice qué se busca, a qué buscador va, si usa tu cuenta o tu clave y, con Exa sin clave, que Exa puede usar la búsqueda para mejorar su servicio. «Sí, y no preguntar más» vale para ese buscador desde entonces; con otro vuelve a preguntar, también con `--no-ask`. Si no se puede saber a qué buscador va, sólo se puede permitir esa vez. Sin una terminal, una búsqueda sin ese sí queda bloqueada y la salida de errores dice a qué buscador iba y cómo darlo.
+
+**Leer una página pregunta sólo si la dirección la armó el modelo.** Una que ya salió, entera e igual, en un resultado de la web, en una página leída o en un mensaje tuyo se lee sin preguntar; si le cambió algo, aunque sea un dato de la consulta, muestra la dirección entera y pregunta. Lo que salió de un comando o de un archivo no cuenta, tampoco lo que el modelo escribió en una búsqueda y volvió en su resultado ni lo que redactó un modelo (la respuesta o el resumen de una búsqueda, `mode` `answer` o `extract`, un `prompt`, lo que se cuenta de un video): de una búsqueda cuenta la lista de fuentes, y al retomar una charla la lista empieza vacía. El permiso ofrece un sí para las páginas de ese sitio, por su nombre exacto, en esa charla; con varias direcciones tienen que estar todas permitidas. Con `--no-ask` se leen sin preguntar; sin una terminal y sin `--no-ask` quedan bloqueadas y se avisa. Usar la sesión de tu navegador (`auth`) se pregunta cada vez, también con `--no-ask`.
+
+Siempre quedan bloqueados, también con `--no-ask`: todo lo que no sea `http` o `https` (incluidos los archivos de tu PC), `localhost`, la red local y las direcciones reservadas, escritas de cualquier forma o a través de un nombre que lleve ahí, y un proxy pedido por el modelo. Un nombre con letras que se puedan confundir con otras hay que escribirlo en su forma `xn--`. Lo que trae la web le llega al modelo marcado como información, no como instrucciones: no aprueba permisos ni guarda reglas.
 
 **Lo que borra o pisa se pregunta siempre.** Un comando que borra (`rm`, `find -delete`, `docker rm`, un `DROP`, `Remove-Item`, `gh repo delete`, `aws s3 rm`, `redis-cli flushall`; también a través de `xargs`, `fd -x`, `parallel` o `trap`), que pisa un archivo que ya existe (`>`, `cp`, `mv`, `truncate`, `dd`) o que descarta trabajo de git (`git reset --hard`, `git checkout -- archivo`, `git push --force`, `git tag -d`) se pregunta cada vez, de a uno, también con `--no-ask` y aunque antes hayas dicho que sí: no ofrece «siempre». Arriba del comando dice qué hace. Un destino que no se puede saber antes de correrlo (una variable, un comodín) cuenta como pisado, y lo que entra por un tubo a un intérprete sin poder leerse (`curl … | sh`) se pregunta como que puede borrar; `sed -i` es una edición y pide el permiso común. Sin una terminal queda bloqueado y se avisa por la salida de errores. Se reconoce por cómo está escrito el comando: lo que haga por dentro un script o un programa no se ve.
 
@@ -278,9 +288,56 @@ Los pasos siguen a la vista al terminar el turno, cada uno con hasta 3 renglones
 | Edición | Mientras el turno sigue, la tarjeta con hasta 20 renglones; al terminar, el título con `+N -N` y hasta 3 renglones cambiados |
 | Lo que pensó el modelo | Un renglón con cuánto tardó (mientras piensa, su último renglón) |
 
+### La web
+
+Cada búsqueda y cada página leída es un paso con su renglón:
+
+```
+Buscó en la web  go context WithCancelCause            Exa   5 páginas   0,4 s
+  pkg.go.dev/context    context package - Go Packages
+  go.dev/blog/context   Go Concurrency Patterns: Context
+  y 3 más
+
+Leyó    pkg.go.dev/context                                  parte 1 de 4   0,6 s
+Leyó    go.dev/blog/context                                                0,3 s
+```
+
+La búsqueda dice qué se buscó, con qué buscador, cuántas páginas encontró y las dos primeras con su título. La lectura dice la dirección y, si la página es larga, qué parte; si se pidieron varias de una vez, cuántas y las dos primeras. Lo que dice una página es para el modelo y no se muestra.
+
+Cuando no se puede, el paso lo dice y el turno sigue:
+
+| Dice | Por qué |
+| --- | --- |
+| es de tu red: no se abre | La dirección es de esta PC o de tu red local |
+| sin conexión | No se llegó al buscador |
+| Exa llegó a su límite gratis | El buscador no toma más búsquedas por ahora; debajo dice qué hacer: probar más tarde o sumar la clave de otro |
+| falló | Cualquier otro caso, con el final del error debajo |
+
 **Ctrl+O** abre todo lo largo de la charla, entero, y lo vuelve a plegar. **Ctrl+T** hace lo mismo con lo que pensó. Las dos sirven también con un permiso a la vista y en una charla retomada.
 
 Si al terminar el turno estás leyendo más arriba o marcando con el mouse, las ediciones se achican recién cuando volvés al final.
+
+## Buscar en la web
+
+El modelo puede buscar en la web y leer páginas y PDF con cualquier proveedor, también Claude por el puente. Lo hace con pi-web-access (MIT), que nxy instala aparte junto con Pi, en una versión fija; anda sin clave, con Exa. Cómo se ve cada paso está en [La web](#la-web), y qué se pregunta y qué queda siempre bloqueado, en [Contestar](#contestar).
+
+**Qué sale de tu PC.** Lo que se busca va al buscador, y cada dirección que se lee, a ese sitio. Con Exa sin clave, Exa puede usar la búsqueda para mejorar su servicio. Algunos buscadores contestan con un modelo, y entonces la búsqueda también le llega a ese proveedor.
+
+**El sí es por buscador.** La primera búsqueda dice a cuál va y lo pide. «Sí, y no preguntar más» queda en `~/.nxy/shell/web.json`; si la búsqueda va a otro, vuelve a preguntar. Sólo se busca en el que tiene el sí: la extensión no pasa sola a otro cuando ese falla, tampoco con `searchRouting`, y con `workflow` `summary-review` no abre su página de revisión: llegan los resultados tal cual. Para que vuelva a preguntar, borrá ese archivo.
+
+**Usar otro buscador.** La extensión queda entera, con todos sus buscadores. Elegís uno y ponés su clave en su variable de entorno (`BRAVE_API_KEY`, `TAVILY_API_KEY`, `PERPLEXITY_API_KEY`, etc.) o en `web-search.json`, en la carpeta de tu Pi (`~/.pi/agent/`), según el [README de pi-web-access](https://github.com/nicobailon/pi-web-access#readme). nxy no muestra las claves ni se las da al modelo, y `web-search.json` queda bloqueado para él como los demás archivos con claves. El paso dice qué buscador se usó.
+
+Si no elegiste buscador, Exa llegó a su límite gratis y tenés la clave de Brave, Tavily, Kagi, Perplexity, Linkup, You.com, Firecrawl, Jina, Parallel, TinyFish o Valyu, la búsqueda siguiente propone ese buscador y pide su sí. Si pusiste la clave en una variable de entorno, se ve al volver a abrir la shell. Con `provider` en `web-search.json` se usa el que dice.
+
+**Videos y cuentas.** YouTube y los videos de tu PC se leen según las claves o cuentas que tengas, como explica su README; para sacar cuadros hacen falta además `ffmpeg` y, con YouTube, `yt-dlp`.
+
+**Cookies del navegador.** Están apagadas, y nxy no las prende. Si querés que la extensión use tu sesión del navegador, lo ponés vos con `allowBrowserCookies` en `web-search.json`.
+
+**Límites.** Una página larga llega por partes. Sin red, o si el buscador llegó a su límite, el paso lo dice y la charla sigue. Si la extensión falta o no carga, la shell anda igual y lo avisa; `nxy shell --check` la instala, o la reinstala si no carga. Que una página no te lleve a tu red por una redirección lo controla la extensión: si en `web-search.json` ponés `ssrf.allowRanges` o `ssrf.trustEnvProxy`, ese control se afloja.
+
+**Apagarla.** `nxy config set shell.web false` ([configuración](configuracion.md)): la charla no tiene sus herramientas, tampoco si tu Pi ya la trae.
+
+**Dónde queda.** La extensión, en `~/.nxy/shell/tools/web-access/`; las páginas que guarda, en `~/.nxy/shell/web-cache/`; el texto que saca de un PDF, en la carpeta temporal del sistema (`pi-web-pdf`). nxy no escribe en tu `~/.pi`. Si tu Pi ya tiene pi-web-access, se usa la tuya, que guarda sus cosas donde siempre.
 
 ## La memoria del proyecto
 

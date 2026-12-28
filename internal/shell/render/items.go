@@ -219,7 +219,9 @@ func looked(c chat.Chat, i int) bool {
 		return false
 	}
 	t := stepOf(c, i)
-	return (t.Action == chat.ActionRead || t.Action == chat.ActionSearch && !t.found()) && !t.Open && !t.Failed && t.ran()
+	// a page of the web read with nothing under its row
+	page := t.Action == chat.ActionWebRead && t.webReason() == "" && (t.Web == nil || len(t.Web.Pages) < 2)
+	return (t.Action == chat.ActionRead || t.Action == chat.ActionSearch && !t.found() || page) && !t.Open && !t.Failed && t.ran()
 }
 
 // follows reports whether what is drawn before item i is one of those steps.

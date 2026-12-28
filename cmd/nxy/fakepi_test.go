@@ -440,6 +440,11 @@ func fakeShellPi() {
 		say(map[string]any{"type": "extension_ui_request", "id": "p1", "method": "setStatus",
 			"statusKey": "nxy:faltan", "statusText": `["rg","fd"]`})
 	}
+	// as the wrapper of the web says of a copy that does not load
+	if data, err := os.ReadFile(os.Getenv("NXY_WEB_ENTRY")); err == nil && strings.Contains(string(data), "roto") {
+		say(map[string]any{"type": "extension_ui_request", "id": "w1", "method": "setStatus",
+			"statusKey": "nxy:web", "statusText": "Cannot find module 'x'"})
+	}
 	in := json.NewDecoder(os.Stdin)
 	for {
 		var c struct {

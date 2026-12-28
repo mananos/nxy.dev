@@ -17,3 +17,8 @@ This product includes work derived from:
 - RTK (rtk-ai, Apache-2.0)
   https://github.com/rtk-ai/rtk
   Used as an external binary for command-output filtering. Not bundled.
+
+- pi-web-access (Nico Bailon, MIT)
+  https://github.com/nicobailon/pi-web-access
+  The web search of nxy shell. Not bundled: nxy installs it apart, from the
+  registry of npm, with its own license file.

@@ -17,6 +17,9 @@ var verbs = map[chat.Action]struct{ past, present string }{
 	chat.ActionRun:    {"shell.step.ran", "shell.step.running"},
 	chat.ActionEdit:   {"shell.step.edited", "shell.step.editing"},
 	chat.ActionNote:   {"shell.step.noted", "shell.step.noting"},
+	// a search of the web is not here: its verb is longer than the others and
+	// would move where all of them start
+	chat.ActionWebRead: {"shell.step.web_read", "shell.step.web_reading"},
 }
 
 // column is where what a verb is about starts: the same for every one of them.
@@ -67,9 +70,10 @@ func (s step) ran() bool { return !s.denied && !s.held && !s.cancelled && !s.Blo
 func (s step) running() bool { return s.Open && !s.waiting && s.ran() }
 
 // joins reports whether it can be told together with others of its kind: it is
-// known, it ended well and has nothing of its own to show.
+// known, it ended well and has nothing of its own to show. Those of the web are
+// told each one by itself.
 func (s step) joins() bool {
-	return s.Action != "" && !s.Open && !s.waiting && !s.Failed && s.ran() && !s.card() &&
+	return s.Action != "" && !s.ofWeb() && !s.Open && !s.waiting && !s.Failed && s.ran() && !s.card() &&
 		(s.Action != chat.ActionRun || len(lines(s.Text)) == 0) && !s.found()
 }
 
@@ -168,6 +172,9 @@ func (s step) what() string {
 // about are the spans of what a step is about: what was searched for goes
 // quoted, apart from where.
 func (s step) about(w *words.Words) []span {
+	if s.ofWeb() {
+		return s.webAbout(w)
+	}
 	// the memory is searched by words, and a file tree by a pattern
 	var in struct{ Pattern, Query, Path string }
 	if s.Action != chat.ActionSearch || json.Unmarshal(s.Input, &in) != nil || in.Pattern == "" && in.Query == "" {
@@ -206,6 +213,9 @@ func (s step) results(w *words.Words) []string {
 		out = append(out, w.Say("shell.step.results", "n", *s.Count))
 	case s.Lines != nil:
 		out = append(out, w.Say("shell.step.changed", "added", s.Lines.Added, "removed", s.Lines.Removed))
+	}
+	if s.ofWeb() {
+		out = s.webResults(w)
 	}
 	if d, ok := s.took(); ok {
 		out = append(out, elapsed(w, d, false))
@@ -266,6 +276,9 @@ func oneStep(s scene, i int, t step) []line {
 	if t.card() {
 		return cardLines(w, t, i >= s.live, open, s.closing)
 	}
+	if t.ofWeb() {
+		return append([]line{stepRow(s, t)}, webOutput(s, t, open)...)
+	}
 	printed, first := stepPrinted(t)
 	return append([]line{stepRow(s, t)}, stepOutput(s, t, open, printed, first)...)
 }
@@ -273,6 +286,13 @@ func oneStep(s scene, i int, t step) []line {
 // stepHead is the verb of a step, or the name of its tool, and what it is about.
 func stepHead(w *words.Words, t step) (head string, said []span) {
 	verb, ok := verbs[t.Action]
+	if t.Action == chat.ActionWebSearch {
+		key := "shell.step.web_searched"
+		if t.Open && t.ran() {
+			key = "shell.step.web_searching"
+		}
+		return w.Say(key) + "  ", t.about(w)
+	}
 	if !ok {
 		head = oneLine(t.Tool)
 		what := summary(t.Input)
@@ -320,7 +340,14 @@ func stepRow(s scene, t step) line {
 	w := s.words
 	col := column(w)
 	head, said := stepHead(w, t)
+	if t.ofWeb() { // its verb may be wider than the column
+		col = max(col, Width(head))
+	}
 	row := line{spans: append(append([]span{{head, dim}}, said...), stepStatus(w, t)), hang: col, right: right(t.results(w))}
+	if said := t.webStatus(w); said != "" { // at the end, in place of the results
+		row.spans = row.spans[:len(row.spans)-1]
+		row.right = []span{{"× " + said, attention}}
+	}
 	if !t.running() {
 		return row
 	}

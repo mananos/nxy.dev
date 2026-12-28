@@ -148,3 +148,14 @@ func TestShellSoundField(t *testing.T) {
 		t.Error("shell.sound takes a text")
 	}
 }
+
+func TestConfigShellWeb(t *testing.T) {
+	for _, v := range []any{true, false, nil} {
+		if ok, why := Validate("shell.web", v); !ok {
+			t.Errorf("shell.web=%v: %s", v, why)
+		}
+	}
+	if ok, _ := Validate("shell.web", "no"); ok {
+		t.Error("shell.web takes a text")
+	}
+}

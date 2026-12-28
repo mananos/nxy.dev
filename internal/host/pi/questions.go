@@ -54,6 +54,11 @@ type question struct {
 	// of an AskStuck: the request of Pi that waits, and how many times it says
 	request string
 	times   int
+	// searching is a permission to search the web: a yes for good is of its
+	// searchers
+	searching bool
+	// proposed is a search nxy moved to another searcher
+	proposed bool
 }
 
 type answerRequest struct {
@@ -89,6 +94,8 @@ func (s *Session) extensionUI(line []byte) {
 		s.missingPrograms(r.StatusText)
 	case r.Method == "setStatus" && r.StatusKey == providersStatus:
 		s.listed = r.StatusText // goes with the response of the command
+	case r.Method == "setStatus" && r.StatusKey == webStatus:
+		s.webFailed(r.StatusText)
 	case r.Method == "setStatus" && r.StatusKey == compactionStatus:
 		s.summing(r.StatusText)
 	case kind == chat.AskInput && r.Title == permissionsTitle:
@@ -171,6 +178,10 @@ func (s *Session) reply(q *question, a chat.Answer) {
 		s.unstuck(q, a)
 		return
 	}
+	if q.searching {
+		s.searchAnswered(q, a)
+		return
+	}
 	r := uiResponse{Type: "extension_ui_response", ID: q.id}
 	switch {
 	case a.Cancelled:
@@ -191,12 +202,9 @@ func (s *Session) reply(q *question, a chat.Answer) {
 			s.grants.add(q.reach)
 		}
 		a = chat.Answer{Confirmed: &yes, Always: always, Value: reason}
+		v := denied(s.opts.Words, reason)
 		if yes {
-			s.ran(q.call)
-		}
-		v := verdict{Allow: true}
-		if !yes {
-			v = denied(s.opts.Words, reason)
+			v = s.letRun(q.call)
 		}
 		r.Value = encodeVerdict(v)
 	default:

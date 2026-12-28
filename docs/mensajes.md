@@ -192,6 +192,19 @@ Más en [La shell instalada](shell.md#imágenes).
 | `/<comando> no lleva imágenes: sacala para usarlo.` | Los comandos de nxy sólo toman texto | Sacala con Retroceso |
 | `Por SSH no se puede abrir la imagen: …` · `No se puede abrir la imagen: no hay pantalla.` · `No se puede abrir la imagen: falta <programa>.` · `No se pudo abrir la imagen: <causa>` | Ctrl+G no pudo abrir el visor; la imagen sigue en la caja y se manda igual | Instalá el programa que nombra (`xdg-utils`), o mandala sin verla |
 
+### `nxy shell`: la web
+
+Más en [La shell instalada](shell.md#buscar-en-la-web).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `Buscar en la web` y `Va a <buscador>, <con tu cuenta, tu clave o sin ninguna>.` · `No se puede saber a qué buscador va.` | La primera búsqueda en ese buscador pide tu sí | **Sí, y no preguntar más** vale para ese buscador; si no se sabe cuál es, sólo podés permitirla esa vez |
+| `No está la búsqueda en la web y la shell anda sin ella. …` · `La búsqueda en la web quedó incompleta …` | Al abrir: no está instalada o quedó a medias | `nxy shell --check`; o `nxy config set shell.web false` para no ver más el aviso |
+| `Bloqueada la búsqueda en la web (<qué>): …` | Sin una terminal y sin un sí guardado para ese buscador, o sin saber a cuál iba | Abrí `nxy shell` en una terminal; si dice a qué buscador iba, elegí **Sí, y no preguntar más** |
+| `es de tu red: no se abre` | La dirección es de esta PC o de tu red local | Nada: siempre queda bloqueada |
+| `sin conexión` | No se llegó al buscador | Revisá la red; la charla sigue |
+| `<buscador> llegó a su límite` (o `… límite gratis`) · `el buscador llegó a su límite` | El buscador no toma más búsquedas por ahora | Probá más tarde, o sumá la clave de otro buscador |
+
 ### `nxy shell`: la confianza en la carpeta
 
 Más en [La shell instalada](shell.md#la-confianza-en-la-carpeta).
@@ -219,6 +232,8 @@ Más en [La shell instalada](shell.md).
 | `Sin una terminal no se pregunta ni se instala: …` | Falta algo y no hay a quién preguntarle | Corré `nxy shell --check` en una terminal |
 | `Tu Pi es la <versión> y nxy se probó con la <versión>. …` · `El Pi de nxy es la <versión> …` | La shell abre igual con un Pi más viejo que el probado | Corré el comando que muestra |
 | `Proveedor: listo (<proveedores>)` · `Proveedor: falta` · `Puente de Claude: instalado` · `Está todo.` | Lo que halló `--check` | Sin proveedor: entrá con `/login` en `nxy shell` |
+| `Búsqueda en la web: instalada` · `… falta` · `… incompleta` · `… es vieja (…)` · `… no carga (<por qué>)` | Lo que halló `--check` de la búsqueda, que es opcional | Si la ofrece, podés instalarla; que falte no hace terminar con 1 |
+| `No se pudo instalar la búsqueda en la web: <causa>` · `No se instaló la búsqueda en la web …` | Falló la instalación o no la elegiste; la shell anda sin ella | Para reintentar, `nxy shell --check` |
 
 ### `nxy update`
 

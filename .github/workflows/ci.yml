@@ -41,13 +41,18 @@ jobs:
       - name: install ripgrep and fd
         if: runner.os == 'Windows'
         run: choco install ripgrep fd -y --no-progress
+      # The search of the web, in the version nxy installs; TestPiWeb copies it
+      # to a folder of nxy of its own. A test of archtest compares the version.
+      - name: install the search of the web
+        run: npm install --prefix ${{ runner.temp }}/web-access --ignore-scripts --legacy-peer-deps --no-audit --no-fund pi-web-access@0.49.0
       # No model nor account: the tests use the RPC commands bash and get_messages, and a
       # provider of testdata that calls nothing.
-      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images, trusts the folder or not, asks with options and takes a message out of its queue
+      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images, trusts the folder or not, asks with options, takes a message out of its queue and searches the web without going out
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages|TestPiAsk|TestPiQueue' -count=1 -v
+          NXY_WEB_ACCESS: ${{ runner.temp }}/web-access
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages|TestPiAsk|TestPiWeb|TestPiQueue' -count=1 -v
       - name: the shell holds a conversation with the real Pi
         timeout-minutes: 10
         env:

@@ -76,6 +76,16 @@ nxy_pick() {
     END { if (found != "") print found }'
 }
 
+# nxy_clean removes a folder. Windows may hold a program for a moment after it
+# ends: it insists for a few seconds, and what still stays is a temporary.
+nxy_clean() {
+  tries=0
+  while rm -rf "$1" 2>/dev/null; [ -e "$1" ] && [ "$tries" -lt 10 ]; do
+    tries=$((tries + 1))
+    sleep 1
+  done
+}
+
 nxy_install() {
   # releases up to this one bring no shell
   min='2.9.0'
@@ -141,7 +151,7 @@ nxy_install() {
   url=${found#* }
 
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/nxy-install.XXXXXX") || return 1
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'nxy_clean "$tmp"' EXIT
   trap 'exit 1' HUP INT TERM
   program=$tmp/nxy$ext
 

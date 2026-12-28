@@ -184,10 +184,12 @@ const (
 	byHandText = "a mano"
 	// the bridge nxy installs
 	bridgeTested = "0.13.4"
+	// the search of the web nxy installs
+	webTested = "0.49.0"
 )
 
 var (
-	bothNew = []string{"node/" + kit.NodeVersion, "pi/" + pi.TestedVersion}
+	bothNew = []string{"node/" + kit.NodeVersion, "pi/" + pi.TestedVersion, "web-access/" + webTested}
 	onlyNew = []string{"node/" + kit.NodeVersion}
 )
 
@@ -389,7 +391,7 @@ func TestShellFirst(t *testing.T) {
 		w.expect("eco:hola")
 		w.quit()
 
-		w.installed("claude-bridge/"+bridgeTested, "node/"+kit.NodeVersion, "pi/"+pi.TestedVersion)
+		w.installed(append([]string{"claude-bridge/" + bridgeTested}, bothNew...)...)
 		w.untouched()
 		// there is no claude in PATH: the one run is the copy of the bridge
 		if logins := w.signIns("claude"); len(logins) != 1 || !slices.Equal(logins[0].Args, []string{"auth", "login"}) {
@@ -491,6 +493,139 @@ func TestShellCheck(t *testing.T) {
 	})
 }
 
+func TestShellWebInstall(t *testing.T) {
+	const installed, missing = "Búsqueda en la web: instalada", "Búsqueda en la web: falta"
+	const failed = "No se pudo instalar la búsqueda en la web"
+	engine := []string{"node/" + kit.NodeVersion, "pi/" + pi.TestedVersion}
+	check := func(t *testing.T, want string) {
+		t.Helper()
+		code, out, errs := runCmd(t, "", "shell", "--check", "--lang", "es")
+		if code != 0 || !strings.Contains(out, want) || strings.Contains(out, question) {
+			t.Errorf("exit %d, %q does not say %q: %q", code, out, want, errs)
+		}
+	}
+	pkg := func(w *bareWorld, v string) string {
+		return filepath.Join(w.tools, "web-access", v, "node_modules", "pi-web-access")
+	}
+
+	t.Run("with the engine and under the same yes", func(t *testing.T) {
+		w := newBareWorld(t)
+		w.start("--check")
+		w.expect("pi-web-access " + webTested + ", unos")
+		w.showing(question)
+		if w.asked.Load() != 0 {
+			t.Fatal("it downloaded before the answer")
+		}
+		w.answer(question, yesKeys)
+		w.expect("Proveedor: listo")
+		w.ends(0)
+		w.installed(bothNew...)
+		if _, err := os.Stat(filepath.Join(pkg(w, webTested), "LICENSE")); err != nil {
+			t.Error(err)
+		}
+		w.untouched()
+		check(t, installed)
+	})
+
+	t.Run("a failure leaves the engine and the shell opens", func(t *testing.T) {
+		w := newBareWorld(t)
+		t.Setenv(fakeNPMVar, "fail-web")
+		w.start()
+		w.answer(question, yesKeys)
+		w.expect(failed)
+		w.expect("Uno")
+		w.quit()
+		w.installed(engine...)
+	})
+
+	t.Run("--check offers it, and a no is not a failure", func(t *testing.T) {
+		w := newBareWorld(t)
+		t.Setenv(fakeNPMVar, "fail-web")
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.expect(failed)
+		// it was just tried: it does not ask again
+		w.expect("Proveedor: listo")
+		w.ends(0)
+		check(t, missing)
+		code, out, errs := runCmd(t, "", "shell", "--check", "--lang", "en")
+		if code != 0 || !strings.Contains(out, "Web search: missing") {
+			t.Errorf("exit %d, %q %q", code, out, errs)
+		}
+
+		t.Setenv(fakeNPMVar, "")
+		w.start("--check")
+		w.expect(missing)
+		w.expect("pi-web-access " + webTested)
+		w.answer(question, "\r")
+		w.expect("pi install npm:pi-web-access@" + webTested)
+		w.ends(0)
+		w.installed(engine...)
+
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.ends(0)
+		w.installed(bothNew...)
+		check(t, installed)
+	})
+
+	t.Run("an older or broken one is told and offered", func(t *testing.T) {
+		w := newBareWorld(t)
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.ends(0)
+
+		if err := os.RemoveAll(filepath.Join(w.tools, "web-access")); err != nil {
+			t.Fatal(err)
+		}
+		const older = "0.48.0"
+		mustWrite(t, filepath.Join(pkg(w, older), "package.json"), `{"version":"`+older+`"}`)
+		mustWrite(t, filepath.Join(pkg(w, older), "dist", "index.js"), "")
+		check(t, "Búsqueda en la web: es vieja ("+older)
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.ends(0)
+		w.installed(bothNew...)
+
+		if err := os.Remove(filepath.Join(pkg(w, webTested), "dist", "index.js")); err != nil {
+			t.Fatal(err)
+		}
+		check(t, "Búsqueda en la web: incompleta")
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.ends(0)
+		check(t, installed)
+
+		// there, whole and not loading: it is told and installed again
+		entry := filepath.Join(pkg(w, webTested), "dist", "index.js")
+		mustWrite(t, entry, "roto")
+		check(t, "Búsqueda en la web: no carga (Cannot find module 'x')")
+		w.start("--check")
+		w.expect("no carga")
+		w.answer(question, yesKeys)
+		w.ends(0)
+		if data, err := os.ReadFile(entry); err != nil || string(data) == "roto" {
+			t.Errorf("not installed again: %q %v", data, err)
+		}
+		check(t, installed)
+	})
+
+	t.Run("the one of the person is used", func(t *testing.T) {
+		w := newBareWorld(t)
+		agent := t.TempDir()
+		t.Setenv("PI_CODING_AGENT_DIR", agent)
+		mustWrite(t, filepath.Join(agent, "settings.json"), `{"packages":["npm:pi-web-access"]}`)
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.expect(installed)
+		w.ends(0)
+		w.installed(engine...)
+		if strings.Contains(w.s.Output(), "pi-web-access "+webTested) {
+			t.Errorf("it offered it:\n%s", w.s.Output())
+		}
+	})
+}
+
 // answer waits for a question and for its keys to be taken, and types keys.
 func (w *shellWorld) answer(question, keys string) {
 	w.t.Helper()
@@ -517,6 +652,11 @@ func fakeNodeVersion() int {
 func fakeNPM(args []string) int {
 	fakeCalled("npm", args)
 	switch os.Getenv(fakeNPMVar) {
+	case "fail-web":
+		if strings.HasPrefix(args[len(args)-1], "pi-web-access@") {
+			fmt.Fprintln(os.Stderr, "E404 not there")
+			return 1
+		}
 	case "fail":
 		fmt.Fprintln(os.Stderr, "E404 not there")
 		return 1
@@ -534,6 +674,20 @@ func fakeNPM(args []string) int {
 	if v, ok := strings.CutPrefix(args[len(args)-1], "pi-claude-bridge@"); ok {
 		if plantedBridge(prefix, v) != nil {
 			return 1
+		}
+		return 0
+	}
+	if v, ok := strings.CutPrefix(args[len(args)-1], "pi-web-access@"); ok {
+		root := filepath.Join(prefix, "node_modules", "pi-web-access")
+		for name, content := range map[string]string{
+			"package.json":  `{"name":"pi-web-access","version":"` + v + `"}`,
+			"dist/index.js": "export default () => {}\n",
+			"LICENSE":       "MIT License\n",
+		} {
+			path := filepath.Join(root, filepath.FromSlash(name))
+			if os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path, []byte(content), 0o644) != nil {
+				return 1
+			}
 		}
 		return 0
 	}

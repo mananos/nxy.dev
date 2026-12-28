@@ -39,6 +39,7 @@ type Item struct {
 	Lines     *Lines          `json:"lines,omitempty"`
 	Changes   []Change        `json:"changes,omitempty"` // see Event.Changes
 	Count     *int            `json:"count,omitempty"`   // see Event.Count
+	Web       *Web            `json:"web,omitempty"`     // see Event.Web
 	Failed    bool            `json:"failed,omitempty"`
 	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
@@ -244,7 +245,7 @@ func (c *Chat) tool(e Event, at time.Time) int {
 	changed := it.put(e)
 	if e.Type == ToolEnded {
 		it.Open, it.Failed, it.Blocked, it.Lines = false, e.Failed, e.Blocked, e.Lines
-		it.Count, it.Changes = e.Count, e.Changes
+		it.Count, it.Changes, it.Web = e.Count, e.Changes, e.Web
 		it.Ended = at
 		changed = true
 	}

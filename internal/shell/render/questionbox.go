@@ -85,7 +85,12 @@ func (b *askBox) asking(v View, it chat.Item, noColor bool) {
 	asked := questionLines(v.Words, it)
 	if q := it.Question; permission {
 		name = v.Words.Say("shell.box.permission")
-		if q.Title == "bash" {
+		switch {
+		case q.Search != nil: // inside its box it is not indented
+			asked = searchLines(v.Words, *q, "", plain)
+		case q.Site != "":
+			asked = readLines(v.Words, *q, "", plain)
+		case q.Title == "bash":
 			asked = commandLines(v.Words, asked, *q)
 		}
 	}

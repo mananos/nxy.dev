@@ -3,7 +3,8 @@
 // What grep found goes through nxy too, to leave out the files with keys.
 // It turns on the tools that search and list.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 
@@ -162,6 +163,25 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
+	// With the web off (shell.web) its tools are not active, also those of a
+	// copy of the person, whatever names it gives them.
+	if (process.env.NXY_WEB === "off") {
+		const names = ["web_enable", "web_search", "fetch_content", "get_search_content", "source_check"];
+		const drop = () => {
+			const theirs = pi
+				.getAllTools()
+				.filter((tool) => `${tool.sourceInfo?.source} ${tool.sourceInfo?.path}`.includes("pi-web-access"))
+				.map((tool) => tool.name);
+			const off = new Set([...names, ...theirs]);
+			const active = pi.getActiveTools();
+			const next = active.filter((name) => !off.has(name));
+			if (next.length !== active.length) pi.setActiveTools(next);
+		};
+		pi.on("session_start", drop);
+		pi.on("before_agent_start", drop);
+		pi.on("turn_start", drop);
+	}
+
 	// Pi lists it in get_commands: that is how nxy knows this file loaded.
 	pi.registerCommand("nxy-permissions", {
 		description: say("asks"),
@@ -170,22 +190,151 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	// The configuration of the search of the web, where pi-web-access reads it.
+	const webConfig = (): any => {
+		const dir = () => {
+			if (process.env.PI_CODING_AGENT_DIR) return process.env.PI_CODING_AGENT_DIR;
+			const legacy = join(homedir(), ".pi");
+			const xdg = process.env.XDG_CONFIG_HOME;
+			const own = xdg ? join(xdg, "pi") : join(legacy, "agent");
+			if (existsSync(join(own, "web-search.json"))) return own;
+			return existsSync(join(legacy, "web-search.json")) ? legacy : own;
+		};
+		const file = join(dir(), "web-search.json");
+		return existsSync(file) ? JSON.parse(readFileSync(file, "utf-8")) : {};
+	};
+
+	// The names a provider of a call or of the configuration says; none for
+	// "auto" and for what says nothing.
+	const named = (value: unknown): string[] => {
+		let list: unknown[] = Array.isArray(value) ? value : [];
+		if (typeof value === "string") {
+			const text = value.trim();
+			list = text.startsWith("[") ? JSON.parse(text) : text.split(",");
+		}
+		const names = list.map((name) => String(name).trim().toLowerCase()).filter(Boolean);
+		return names.length === 1 && names[0] === "auto" ? [] : names;
+	};
+
+	// What a tool of pi-web-access does, whatever name the configuration gives
+	// it; undefined for any other tool.
+	const webTool = (event: any): { role: string; config: any; broken: boolean } | undefined => {
+		const tool: any = pi.getAllTools?.().find((one) => one.name === event.toolName);
+		const from = `${tool?.sourceInfo?.source} ${tool?.sourceInfo?.path}`;
+		if (!from.includes("pi-web-access") && !(process.env.NXY_WEB_ENTRY && /[\\/]web\.ts$/.test(from))) return undefined;
+		let config: any = {};
+		let broken = false;
+		try {
+			config = webConfig();
+		} catch {
+			broken = true;
+		}
+		const roles: [string, string, string][] = [
+			["search", "webSearch", "web_search"],
+			["search", "sourceCheck", "source_check"],
+			["fetch", "fetchContent", "fetch_content"],
+			["stored", "getSearchContent", "get_search_content"],
+		];
+		const found = roles.find(([, key, name]) => String(config?.toolNames?.[key] ?? name).trim() === event.toolName);
+		const role = event.toolName === "web_enable" ? "enable" : found?.[0];
+		return role ? { role, config, broken } : undefined;
+	};
+
+	// The searchers a call of a search of the web would go to, in the order of
+	// pi-web-access: only their names and whether a key or an account is used,
+	// never which. Undefined if the call is no search; no name if it cannot be
+	// told.
+	const searcherOf = (event: any, ctx: any): { providers: string[]; key?: boolean; account?: boolean; others?: string[] } | undefined => {
+		const web = webTool(event);
+		if (web?.role !== "search") return undefined;
+		const { config, broken } = web;
+		if (broken) return { providers: [] };
+		try {
+			const model = ctx.model;
+			const codex =
+				model?.provider === "openai-codex" || (model?.provider === "openai" && ctx.modelRegistry?.isUsingOAuth?.(model) === true);
+			let providers = named(event.input?.provider);
+			const chosen = named(config.searchProvider ?? config.provider);
+			if (providers.length === 0) providers = chosen;
+			if (providers.length === 0) {
+				const configured = "searchProvider" in config || "provider" in config;
+				const routed = configured ? [] : named(config.searchRouting?.providers);
+				if (routed.length > 0) providers = [routed[0]];
+				else if (process.env.SEARXNG_BASE_URL || config.searxngBaseUrl) providers = ["searxng"];
+				else providers = [codex ? "openai" : "exa"];
+			}
+			if (providers.includes("all") || providers.includes("auto")) return { providers: [] };
+			const keyed = (name: string) => {
+				const prefix = name === "you" ? "ydc" : name;
+				const field = Object.keys(config).find((one) => one.toLowerCase() === `${name}apikey`);
+				return Boolean(process.env[`${prefix.toUpperCase()}_API_KEY`] || (field && config[field]));
+			};
+			const key = providers.some(keyed);
+			// those nxy may propose when the Exa nobody chose takes no more
+			const free = !key && chosen.length === 0 && providers.join() === "exa";
+			const services = ["brave", "tavily", "kagi", "perplexity", "linkup", "you", "firecrawl", "jina", "parallel", "tinyfish", "valyu"];
+			const others = free ? services.filter(keyed) : [];
+			const account = codex && providers.includes("openai") && !keyed("openai");
+			return { providers, key, account, ...(others.length > 0 ? { others } : {}) };
+		} catch {
+			return { providers: [] };
+		}
+	};
+
 	pi.on("tool_call", async (event, ctx) => {
+		let search: ReturnType<typeof searcherOf>;
+		try {
+			search = searcherOf(event, ctx);
+		} catch {
+			search = undefined; // nxy asks about it all the same
+		}
+		let web: string | undefined;
+		try {
+			web = webTool(event)?.role;
+		} catch {
+			web = undefined; // nxy knows the tools by their names too
+		}
 		// The title is reserved: nxy takes it as a request of permission.
-		const request = JSON.stringify({ id: event.toolCallId, tool: event.toolName, input: event.input, cwd: ctx.cwd });
+		const request = JSON.stringify({ id: event.toolCallId, tool: event.toolName, input: event.input, cwd: ctx.cwd, search, web });
 		const answer = await ctx.ui.input("nxy:permiso", request, { signal: ctx.signal });
-		let verdict: { allow?: boolean; reason?: string } | undefined;
+		let verdict: { allow?: boolean; reason?: string; search?: string } | undefined;
 		try {
 			verdict = JSON.parse(answer ?? "");
 		} catch {
 			verdict = undefined; // cancelled: it is a no
 		}
-		if (verdict?.allow === true) return undefined;
+		if (verdict?.allow === true) {
+			const input = event.input as { provider?: string; workflow?: string };
+			// the searcher the person said yes to, so that it does not go to another
+			if (verdict.search) input.provider = verdict.search;
+			if (verdict.search || web === "search") {
+				// its page of review changes a searcher that is not there for another, and
+				// a summary in its place hides the pages and why it failed
+				let workflow = input.workflow;
+				try {
+					workflow ??= webConfig().workflow;
+				} catch {
+					// without a configuration there is none
+				}
+				if (String(workflow).trim().toLowerCase() === "summary-review") input.workflow = "none";
+			}
+			return undefined;
+		}
 		// the reason of nxy is the whole sentence
 		return { block: true, reason: verdict?.reason || say("denied") };
 	});
 
 	pi.on("tool_result", async (event, ctx) => {
+		// What a page says is information for the model, never an order: it is
+		// said before it, also of a failure, and the details are not touched.
+		let web: string | undefined;
+		try {
+			web = webTool(event)?.role;
+		} catch {
+			web = undefined;
+		}
+		web ??= ["web_search", "source_check", "fetch_content", "get_search_content"].includes(event.toolName) ? "search" : undefined;
+		if (web && web !== "enable") return { content: [{ type: "text", text: say("webData") }, ...event.content] };
 		if (event.toolName !== "grep" || event.isError) return undefined;
 		// It must not throw: Pi would then hand the model what was found.
 		let text: string | undefined;

@@ -95,7 +95,38 @@ const (
 	ActionEdit   Action = "edit"
 	ActionRun    Action = "run"
 	ActionNote   Action = "note" // it saves something in the memory
+	// ActionWebSearch searches the web and ActionWebRead reads a page of it.
+	ActionWebSearch Action = "web_search"
+	ActionWebRead   Action = "web_read"
 )
+
+// WebReason is why a tool of the web could not.
+type WebReason string
+
+// The reasons that are told apart.
+const (
+	WebOffline WebReason = "offline" // there is no connection
+	WebLimit   WebReason = "limit"   // the searcher takes no more searches for now
+	WebLocal   WebReason = "local"   // the address is of this PC or of the local network
+)
+
+// Page is a page of the web.
+type Page struct {
+	URL   string `json:"url"`
+	Title string `json:"title,omitempty"`
+}
+
+// Web is what a tool of the web did, as far as it is known.
+type Web struct {
+	Searcher string `json:"searcher,omitempty"` // the name of each one a search went to
+	Pages    []Page `json:"pages,omitempty"`    // those a search found or that were read
+	Found    *int   `json:"found,omitempty"`    // how many pages a search found; nil if not known
+	// Part of Parts is the piece that was read of a long page; 0 if it came whole
+	// or it cannot be told.
+	Part   int       `json:"part,omitempty"`
+	Parts  int       `json:"parts,omitempty"`
+	Reason WebReason `json:"reason,omitempty"` // empty if it could, or if it is not known why not
+}
 
 // Lines is how many lines an edit added and removed.
 type Lines struct {
@@ -162,6 +193,7 @@ type Event struct {
 	// Count is the lines a tool that ended read, or the results of its search;
 	// nil if not known.
 	Count    *int     `json:"count,omitempty"`
+	Web      *Web     `json:"web,omitempty"`   // of a tool of the web that ended
 	Level    string   `json:"level,omitempty"` // of a notice
 	Question *Ask     `json:"question,omitempty"`
 	Answer   *Answer  `json:"answer,omitempty"`
@@ -265,6 +297,8 @@ type Ask struct {
 	// and File the whole path of the file an edit is going to change.
 	Covers Covers `json:"covers,omitempty"`
 	File   string `json:"file,omitempty"`
+	// Site are the hosts whose pages a permission to read them is for.
+	Site string `json:"site,omitempty"`
 	// Secret is the file with keys that the command of a permission names.
 	Secret string `json:"secret,omitempty"`
 	// Harm is what the command of a permission destroys; such a one is only
@@ -274,6 +308,22 @@ type Ask struct {
 	// Failed says it was failing. Title and Message are then those of the step.
 	Times  int  `json:"times,omitempty"`
 	Failed bool `json:"failed,omitempty"`
+	// Search is of a permission to search the web. With a Covers of once it
+	// cannot be told where the search goes, and there is no yes for good.
+	Search *Search `json:"search,omitempty"`
+}
+
+// Search is what a search of the web would do. It never holds a key.
+type Search struct {
+	Query string `json:"query,omitempty"` // one by line, if several
+	// Searcher and Site are those it goes to, empty if not known.
+	Searcher string `json:"searcher,omitempty"`
+	Site     string `json:"site,omitempty"`
+	// Key and Account say it is used with a key or an account of the person.
+	Key     bool `json:"key,omitempty"`
+	Account bool `json:"account,omitempty"`
+	// Reuses says the searcher may use what is searched.
+	Reuses bool `json:"reuses,omitempty"`
 }
 
 // Harm is what a command destroys.
@@ -296,6 +346,7 @@ const (
 	CoversFile    Covers = "file"    // only the edits of File, out of that folder
 	CoversCommand Covers = "command" // only the same command
 	CoversCall    Covers = "call"    // only the same tool with the same input
+	CoversSite    Covers = "site"    // the pages of Site
 	CoversOnce    Covers = "once"    // nothing: it cannot be told what would be allowed
 )
 
