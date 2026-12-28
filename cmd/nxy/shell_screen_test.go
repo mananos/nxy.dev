@@ -133,7 +133,8 @@ func TestShellScreen(t *testing.T) {
 		return paneled(screen) && strings.Contains(screen, last)
 	})
 
-	// the terminal is lent, and the screen is drawn again
+	// the terminal is lent once the turn ends, and the screen is drawn again
+	w.showing("Terminó")
 	w.send("/login nuevo\r")
 	w.choose("Con una clave", down, down, "\r")
 	w.showing("clave para key-nuevo")
