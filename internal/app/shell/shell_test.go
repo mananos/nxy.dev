@@ -39,6 +39,7 @@ type screen struct {
 	broken     error    // of every Write from now on
 	titles     []string // given to Title
 	chimes     int      // calls of Chime
+	tones      []string // given to Chime
 	order      []string // the titles and the lends, as they came
 }
 

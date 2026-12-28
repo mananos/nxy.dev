@@ -68,6 +68,18 @@ func TestAskWeb(t *testing.T) {
 		}
 	}
 
+	// a fixed one does not go to another, and it is said
+	for lang, says := range map[string]string{
+		"es": "El buscador está fijo: si falla, no va a otro.",
+		"en": "The searcher is fixed: if it fails, it does not go to another.",
+	} {
+		got, _, _ := draw(words.New(lang), chat.Search{Query: query, Searcher: "Brave", Site: "brave.com", Key: true, Fixed: true}, chat.CoversCall)
+		mustContain(t, unwrapped(got), says)
+		if strings.Contains(got, "puede ir a otro") || strings.Contains(got, "may go to another") {
+			t.Errorf("%s: it may go to another:\n%s", lang, got)
+		}
+	}
+
 	// without knowing where it goes there is no yes for good
 	got, roles, _ := draw(es, chat.Search{Query: query}, chat.CoversOnce)
 	mustContain(t, got, "No se puede saber a qué buscador va.", "› Sí, esta vez")

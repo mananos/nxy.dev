@@ -413,6 +413,9 @@ func (s *shell) changed(c change) {
 // menuKey gives a key to the list that is open. It reports false if there is
 // none.
 func (s *shell) menuKey(k input.Key) bool {
+	if s.deleteKey(k) {
+		return true
+	}
 	chosen, keep, taken := s.menu.key(k, s.KeepDefaults != nil)
 	if chosen != nil {
 		s.unhint()

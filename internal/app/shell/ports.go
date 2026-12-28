@@ -25,8 +25,8 @@ type Screen interface {
 	// Title sets the title of the window of the terminal, until it is lent or
 	// closed, which gives the one of before back.
 	Title(title string)
-	// Chime sounds once, short and soft.
-	Chime()
+	// Chime sounds once, short, with one of the tones: soft, low or double.
+	Chime(tone string)
 	// Copy puts a text in the clipboard. It may take long.
 	Copy(text string) error
 	// Paste reads the text of the clipboard or, if it holds none, the bytes of
@@ -143,6 +143,10 @@ type Sessions interface {
 	// Switch goes on with a saved one and closes the one going on. If it cannot,
 	// that one stays as it was. It may take long.
 	Switch(id string) (Opened, error)
+	// Delete removes a saved one and what its engine keeps of it; the one going
+	// on, or open elsewhere, it refuses with why. warning tells that the copy of
+	// the engine was left as it is. It may take long.
+	Delete(id string) (warning, err error)
 }
 
 // Opened is the conversation switched to.
@@ -176,6 +180,48 @@ type Memories struct {
 	GlobalLearnings []memory.Learning
 	Learnings       []memory.Learning
 }
+
+// Settings are the options of the person that /config shows and changes.
+type Settings interface {
+	// List gives them as they rule. err says why none can be changed, and they
+	// come with it. It may take long, like the rest.
+	List() ([]Setting, error)
+	// Set saves the value of one for the person.
+	Set(id string, value any) error
+	// Reset takes out what the person saved of one.
+	Reset(id string) error
+}
+
+// Setting is one option.
+type Setting struct {
+	ID      string
+	Value   any   // the one that rules
+	Options []any // those it can take, in order
+	Origin  SettingOrigin
+	Bell    bool // it is a tone where there is only the bell of the terminal
+	// Choices are what the values of a list are called, where the catalog does
+	// not say it.
+	Choices []Choice
+	Yes     bool // there is a yes to search the web, which Reset takes back
+}
+
+// Choice is one of the values of a list.
+type Choice struct {
+	Value, Name string
+	Group       string // of a model, what its provider is called
+	// Needs is what a searcher asks for: "key", "account" (a key or an account),
+	// "server" (the address of one of the person) or empty, nothing.
+	Needs string
+}
+
+// SettingOrigin is whose the value of an option is.
+type SettingOrigin int
+
+const (
+	FactorySetting SettingOrigin = iota // nobody set it
+	OwnSetting                          // the person
+	ProjectSetting                      // the config of the repo, over that of the person
+)
 
 // Updates knows of new versions of the shell.
 type Updates interface {

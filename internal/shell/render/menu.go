@@ -31,11 +31,22 @@ type Menu struct {
 	// Note says which entry is the one in use, and Help which keys it takes,
 	// instead of what every list says.
 	Note, Help string
+	// Ask, if set, is a question under the entries, which takes the keys.
+	Ask *MenuAsk
+}
+
+// MenuAsk is a question about an entry of a Menu.
+type MenuAsk struct {
+	Question, Note string // Note goes after the question
+	Options        []string
+	Marked         int // the chosen option
 }
 
 // MenuEntry is one line of a Menu. Entries of the same Group go together.
 type MenuEntry struct {
-	Group   string
+	Group string
+	// Lead goes before Text, dim, in a column as wide as the widest of the list.
+	Lead    string
 	Text    string
 	Current bool // the one in use
 	// About says what the entry is, under its name; empty says nothing.
@@ -113,9 +124,39 @@ func menuBody(w *words.Words, m Menu, width, n int, framed, noColor bool) (title
 		search, cursorRow = []row{field}, 1
 		n--
 	}
+	var asked []row
+	if m.Ask != nil {
+		asked = askRows(m, width, framed, noColor)
+		// in little room its options stay, and an entry
+		asked = asked[max(len(asked)-max(n-1, 0), 0):]
+		n -= len(asked)
+	}
 	rows, through := airedRows(w, m, width, n, searched, framed, noColor)
 	through.at += len(search)
-	return title, append(search, rows...), cursorRow, cursorCol, through
+	return title, append(search, append(rows, asked...)...), cursorRow, cursorCol, through
+}
+
+// askRows are the question of a list, after a row of air, and its options with
+// the chosen one marked.
+func askRows(m Menu, width int, framed, noColor bool) []row {
+	inner, indent, _ := menuMargins(m, width, framed)
+	asked := line{spans: []span{{oneLine(m.Ask.Question), attention}, {"  " + oneLine(m.Ask.Note), dim}}}
+	out := []row{{}}
+	for _, r := range wrap(asked, inner, noColor) {
+		out = append(out, indented(r, indent))
+	}
+	options, from, _, _ := optionRows(m.Ask.Options, m.Ask.Marked, max(inner-2, 2), noColor)
+	for i, r := range options {
+		out = append(out, indented(r, indent+2))
+		if i == from && !noColor {
+			side := width
+			if framed {
+				side = max(width-2, 0)
+			}
+			out[len(out)-1] = striped(out[len(out)-1:], selectedBehind, side)[0]
+		}
+	}
+	return out
 }
 
 // airy reports whether the list has more room: those of the models and of the
@@ -271,6 +312,7 @@ func readRows(m Menu, width, n int, noColor bool) ([]row, int, int, int) {
 type entryColumns struct {
 	width, column, levels int
 	note                  string
+	lead                  int  // cells of the column of the leads, with its air; 0 without them
 	others                bool // there is room for the levels of those not chosen
 }
 
@@ -282,10 +324,23 @@ func entryColumnsOf(w *words.Words, m Menu, width int) entryColumns {
 		names = max(names, Width(oneLine(e.Text)))
 	}
 	c := entryColumns{width: width, column: max(names+3, min(width/menuColumnPart, menuColumnMost)),
-		levels: effortWidth(m.Entries), note: noteOf(w, m)}
+		levels: effortWidth(m.Entries), note: noteOf(w, m), lead: leadWidth(m.Entries)}
 	c.others = !slices.ContainsFunc(m.Entries, func(e MenuEntry) bool { return c.taken(e)+2+c.levels > width })
 	return c
 }
+
+// leadWidth are the cells of the column of the leads, 0 without them.
+func leadWidth(entries []MenuEntry) (n int) {
+	for _, e := range entries {
+		if said := oneLine(e.Lead); said != "" {
+			n = max(n, Width(said)+leadAir)
+		}
+	}
+	return n
+}
+
+// leadAir are the cells between a lead and its text.
+const leadAir = 3
 
 // gap are the cells between the name of the one in use and its mark.
 func (c entryColumns) gap(name string) int {
@@ -299,9 +354,9 @@ func (c entryColumns) gap(name string) int {
 func (c entryColumns) taken(e MenuEntry) int {
 	name := oneLine(e.Text)
 	if !e.Current {
-		return 2 + Width(name)
+		return 2 + c.lead + Width(name)
 	}
-	return 2 + Width(name) + c.gap(name) + Width(c.note)
+	return 2 + c.lead + Width(name) + c.gap(name) + Width(c.note)
 }
 
 // entry are the lines of e: its own and, under it, that of the level of the
@@ -312,7 +367,12 @@ func (c entryColumns) entry(e MenuEntry, chosen bool) []line {
 		lead, st = span{"› ", live}, bold
 	}
 	name := oneLine(e.Text)
-	spans := []span{lead, {name, st}}
+	spans := []span{lead}
+	if c.lead > 0 {
+		date := oneLine(e.Lead)
+		spans = append(spans, span{date + strings.Repeat(" ", c.lead-Width(date)), dim})
+	}
+	spans = append(spans, span{name, st})
 	if e.Current {
 		spans = append(spans, span{strings.Repeat(" ", c.gap(name)) + c.note, code})
 	}
@@ -417,9 +477,9 @@ func menuEntries(w *words.Words, m Menu, noColor bool) int {
 	if levels > 0 {
 		levels += 2
 	}
-	entries := 0
+	entries, leads := 0, leadWidth(all)
 	for _, e := range all {
-		n := 2 + Width(oneLine(e.Text)) // after the mark of the chosen one
+		n := 2 + leads + Width(oneLine(e.Text)) // after the mark of the chosen one
 		if e.Current {
 			n += note
 		}

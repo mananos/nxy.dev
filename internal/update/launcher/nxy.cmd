@@ -12,6 +12,7 @@ if "%~1"=="" set "NXYL_OWN=1"
 if "%~1"=="shell" set "NXYL_OWN=1"
 if "%~1"=="update" set "NXYL_OWN=1"
 if "%~1"=="config" set "NXYL_OWN=1"
+if "%~1"=="doctor" set "NXYL_OWN=1"
 if "%~1"=="version" set "NXYL_OWN=1"
 rem Los demas comandos son del plugin, si esta: sin call, su codigo de salida es el que queda.
 if not defined NXYL_OWN if exist "%~dp0..\..\bin\nxy.cmd" "%~dp0..\..\bin\nxy.cmd" %*

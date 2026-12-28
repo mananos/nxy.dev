@@ -162,6 +162,10 @@ func configSet(cwd, key, raw string, repo bool, w io.Writer) int {
 		fmt.Fprintln(w, "shell.mode no se cambia con config set: elegilo con /mode en nxy shell (Ctrl+S lo guarda) o con nxy shell --mode")
 		return 1
 	}
+	if field, ok := configedit.Lookup(key); ok && field.UserOnly && repo {
+		fmt.Fprintf(w, "%s no va por repo: guardalo sin --repo\n", key)
+		return 1
+	}
 	if ok, reason := configedit.Validate(key, value); !ok {
 		fmt.Fprintln(w, reason)
 		return 1

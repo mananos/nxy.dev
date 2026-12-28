@@ -125,8 +125,8 @@ func (s *shell) typed(t *times, b []byte) outcome {
 func (s *shell) follows(keyed bool) {
 	s.settle()
 	s.nextQuestion()
-	if s.asks.current != nil { // a question that arrives closes the memory
-		s.closeMemory()
+	if s.asks.current != nil { // a question that arrives closes the windows
+		s.closeViews()
 	}
 	s.dispatch()
 	s.msgs.land(s.chat)

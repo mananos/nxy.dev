@@ -31,8 +31,12 @@ func roomy(width, height int) bool { return width >= roomyWidth && height >= roo
 // many rows of its view are seen.
 func windowed(v View, width, height int, noColor bool) (out []row, x, y, wide, cursorRow, cursorCol, shown int) {
 	framed := height >= compactBelow
-	wide = min(windowWidth, width-2*windowSide)
 	pane := paneOf(v)
+	most := windowWidth
+	if _, settings := pane.(*Settings); settings {
+		most = settingsWidth
+	}
+	wide = min(most, width-2*windowSide)
 	draw := func(width, tall int) {
 		if pane == nil {
 			out, cursorRow, cursorCol = windowRows(v, width, tall, framed, noColor)
@@ -44,21 +48,29 @@ func windowed(v View, width, height int, noColor bool) (out []row, x, y, wide, c
 		most := height - 2*windowAir
 		// the draw that measures sees all of the memory: it would lose how far
 		// its list was gone through
-		memory, _ := pane.(*Memory)
-		top := 0
-		if memory != nil {
-			top = memory.top
-		}
+		kept := keptTop(pane)
 		if draw(wide, math.MaxInt); len(out) > most { // the rest is gone through
-			if memory != nil {
-				memory.top = top
-			}
+			kept()
 			draw(wide, most)
 		}
 		return out, (width - wide) / 2, (height - len(out)) / 2, wide, cursorRow, cursorCol, shown
 	}
 	draw(width, height)
 	return out, 0, 0, width, cursorRow, cursorCol, shown
+}
+
+// keptTop remembers how far the list of a view was gone through, and gives what
+// puts it back.
+func keptTop(pane Pane) func() {
+	switch p := pane.(type) {
+	case *Memory:
+		top := p.top
+		return func() { p.top = top }
+	case *Settings:
+		top := p.top
+		return func() { p.top = top }
+	}
+	return func() {}
 }
 
 // windowRows are the rows of the window of the list of v, width cells wide: all
@@ -141,6 +153,9 @@ func paneRows(v View, width, tall int, framed, window, noColor bool) (out []row,
 	cursorRow = noCursor
 	if chrome.typing {
 		cursorRow, cursorCol = 1+len(body)+under.air, chrome.cursorCol
+		if chrome.atTop {
+			cursorRow = 1
+		}
 	}
 	st := edge(true, noColor) // every window has the frame of the lists
 	out = enclosed(chrome.title, append(body, under.rows...), width, framed, st)
@@ -159,9 +174,10 @@ type paneChrome struct {
 	// keys are the rows of the keys; through tells that the view is not all seen
 	keys       func(through bool) []row
 	width, pad int // the cells of the rows of the view and those before them
-	// typing: what it asks has the cursor, in the column cursorCol
-	typing    bool
-	cursorCol int
+	// typing: what it asks has the cursor, in the column cursorCol; atTop, it is
+	// the first row of the view that has it
+	typing, atTop bool
+	cursorCol     int
 }
 
 // chromeOf is what goes around view in a frame of width cells, inner of them
@@ -172,6 +188,8 @@ func chromeOf(v View, view Pane, width, inner, room int, framed, noColor bool) p
 		return pageChrome(v, p, width, inner, room, framed, noColor)
 	case *Memory:
 		return memoryChrome(p, inner, room, framed, noColor)
+	case *Settings:
+		return settingsChrome(p, inner, framed, noColor)
 	}
 	return paneChrome{width: inner}
 }
@@ -263,6 +281,10 @@ func sharedRows(v View, view Pane, chrome paneChrome, text, room int, window, no
 		if !window || roomy(v.Width, v.Height) { // on a small screen it takes all
 			out.left = min(out.left, max(p.full(chrome.width), memoryLeast))
 		}
+	case *Settings: // as tall as all of them
+		if !window || roomy(v.Width, v.Height) {
+			out.left = min(out.left, max(p.full(chrome.width), memoryLeast))
+		}
 	}
 	return out
 }
@@ -299,6 +321,8 @@ func paneThrough(view Pane, width, shown int) scrolled {
 	case *Page:
 		return scrolled{rows: shown, above: p.top, below: len(p.Rows(width, math.MaxInt)) - p.top - shown}
 	case *Memory:
+		return p.through
+	case *Settings:
 		return p.through
 	}
 	return scrolled{}

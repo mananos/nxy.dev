@@ -20,7 +20,7 @@ import (
 func typing(text string) bool { return text == "/" || commandName.MatchString(text) }
 
 // listed are the commands of the shell in the order they are offered.
-var listed = []string{"model", "sessions", "copy", "rename", "effort", "mode", "memory", "login", "update", "help", "exit"}
+var listed = []string{"model", "sessions", "copy", "rename", "effort", "mode", "memory", "config", "login", "update", "help", "exit"}
 
 // completable are the commands whose argument is completed, each with the key of
 // the title of its list.
@@ -126,8 +126,7 @@ func (c *completion) offeringArguments(name, arg string) []suggestion {
 		o := &a.options[i]
 		word, about := o.value, o.entry.Text
 		if name == "sessions" { // by their name, the id says nothing
-			date, title, _ := strings.Cut(o.entry.Text, "  ")
-			word, about = title, date
+			word, about = o.entry.Text, o.entry.Lead
 		}
 		if about == word {
 			about = ""

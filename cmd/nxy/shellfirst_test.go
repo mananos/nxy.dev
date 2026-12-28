@@ -332,6 +332,8 @@ func TestShellFirst(t *testing.T) {
 		w.expect("Node: falta")
 		w.expect("Pi " + pi.TestedVersion + ": está")
 		w.answer(question, yesKeys)
+		// their Pi has no search of the web: it is offered too
+		w.answer("¿Instalo la búsqueda en la web?", "\r")
 		w.expect("Uno")
 		w.quit()
 		w.installed(onlyNew...)
@@ -469,6 +471,39 @@ func TestShellCheck(t *testing.T) {
 		code, out, errs := runCmd(t, "", "shell", "--check", "--lang", "es")
 		if code != 0 || !strings.Contains(out, "Puente de Claude: instalado") || strings.Contains(out, question) {
 			t.Errorf("exit %d, %q %q", code, out, errs)
+		}
+	})
+
+	t.Run("says it is all there only when nothing is missing nor old", func(t *testing.T) {
+		const all, pending = "Está todo.", "La shell anda. Pendiente: "
+		w := newBareWorld(t)
+		t.Setenv(fakeNPMVar, "fail-web")
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.expect(pending + "la búsqueda en la web")
+		w.ends(0)
+		if strings.Contains(w.s.Output(), all) {
+			t.Errorf("says %q:\n%s", all, w.s.Output())
+		}
+		code, out, errs := runCmd(t, "", "shell", "--check", "--lang", "es")
+		if code != 0 || !strings.Contains(out, pending) || strings.Contains(out, all) {
+			t.Errorf("exit %d, %q %q", code, out, errs)
+		}
+
+		t.Setenv(fakeNPMVar, "")
+		w.start("--check")
+		w.answer(question, yesKeys)
+		w.expect(all)
+		w.ends(0)
+
+		old := newShellWorld(t)
+		root := filepath.Dir(filepath.Dir(filepath.Dir(os.Getenv("NXY_PI"))))
+		mustWrite(t, filepath.Join(root, "package.json"), `{"version":"`+pi.MinVersion+`"}`)
+		old.start("--check")
+		old.expect(pending)
+		old.ends(0)
+		if strings.Contains(old.s.Output(), all) {
+			t.Errorf("says %q:\n%s", all, old.s.Output())
 		}
 	})
 
@@ -630,8 +665,56 @@ func TestShellWebInstall(t *testing.T) {
 func (w *shellWorld) answer(question, keys string) {
 	w.t.Helper()
 	w.showing(question) // on the screen, whatever was written before it
-	time.Sleep(700 * time.Millisecond)
+	// A question that has just shown up takes no key for a while, and each one
+	// it drops starts that while again: keys sent on the clock of the test are
+	// lost on a slow machine. That it takes them is seen: an arrow moves the
+	// mark, and the other one puts it back where it came.
+	w.takes()
 	w.send(keys)
+}
+
+// marked are the lines of the screen with the mark of the chosen option.
+func (w *shellWorld) marked() string {
+	var out []string
+	for _, line := range strings.Split(w.s.Shown(), "\n") {
+		if strings.Contains(line, "› ") {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// takes waits until the question on the screen takes keys, and leaves its mark
+// as it was. It tries the two arrows: at an end of the list one does not move.
+// After each it waits longer than a question stays deaf, so that the next one is
+// not dropped.
+func (w *shellWorld) takes() {
+	w.t.Helper()
+	const up, down = "\x1b[A", "\x1b[B"
+	came := w.marked()
+	moves := func(key string, wanted func(marked string) bool) bool {
+		w.send(key)
+		for end := time.Now().Add(700 * time.Millisecond); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if wanted(w.marked()) {
+				return true
+			}
+		}
+		return false
+	}
+	moved := func(now string) bool { return now != came }
+	for end := time.Now().Add(shellWait); time.Now().Before(end); {
+		for _, way := range [][2]string{{up, down}, {down, up}} {
+			if !moves(way[0], moved) {
+				continue
+			}
+			for time.Now().Before(end) {
+				if moves(way[1], func(now string) bool { return now == came }) {
+					return
+				}
+			}
+		}
+	}
+	w.t.Fatalf("the question takes no key:\n%s", w.s.Shown())
 }
 
 // fakeNodeVersion is node --version of a fake node: the file version beside it

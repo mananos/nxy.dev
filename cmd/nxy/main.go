@@ -20,6 +20,7 @@ var commands = map[string]command{
 	"bench":      runBench,
 	"config":     runConfig,
 	"design":     runDesign,
+	"doctor":     runDoctor,
 	"feature":    runFeature,
 	"filter":     runFilter,
 	"gate":       runGate,
@@ -41,7 +42,7 @@ var commands = map[string]command{
 	"view":       runView,
 }
 
-const usage = "uso: nxy <hook|bench|design agenda|fork|today|propose|close|plan save|gaps|review save|refute|docs|assess|batch red|green|affected|status|stats|trend|statusline|setup status|run|filter status|on|off|gate status|once|reads|config show|set|cache-ttl|locate|legacy import|status|mem rule|edit|rm|restore|show|search|promote|related|export|import|note|note save|list|done|feature list|new|pause|resume|close|stop|view <cockpit|agents|decision|memory|stats|trend|config|plan|file|engineer> --json|update [--channel stable|beta|--back]|version>"
+const usage = "uso: nxy <hook|bench|design agenda|fork|today|propose|close|plan save|gaps|review save|refute|docs|assess|batch red|green|affected|status|stats|trend|statusline|setup status|run|filter status|on|off|gate status|once|reads|config show|set|cache-ttl|locate|legacy import|status|mem rule|edit|rm|restore|show|search|promote|related|export|import|note|note save|list|done|feature list|new|pause|resume|close|stop|view <cockpit|agents|decision|memory|stats|trend|config|plan|file|engineer> --json|update [--channel stable|beta|--back]|doctor [--copy]|version>"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))

@@ -846,6 +846,24 @@ func frameCases() map[string]func(t *testing.T) []pinned {
 			}
 		}
 	}
+	// /config has its own sizes
+	for name, search := range map[string]string{"settings": "", "settings-search": "cua"} {
+		build := func() shot {
+			v := chatView(talkOf(turnDone))
+			pane := pinnedSettings()
+			pane.Query, pane.Cursor = search, len(search)
+			v.Pane = pane
+			return shot{view: v}
+		}
+		for _, z := range []struct {
+			width, height int
+			color         string
+		}{{130, 40, "full"}, {80, 24, "full"}, {80, 24, "none"}} {
+			out[fmt.Sprintf("%s/%dx%d/%s", name, z.width, z.height, z.color)] = func(t *testing.T) []pinned {
+				return drawShot(t, build, z.width, z.height, z.color)
+			}
+		}
+	}
 	for name, run := range sequences {
 		for _, color := range []string{"full", "none"} {
 			out["sequence/"+name+"/"+color] = func(t *testing.T) []pinned {

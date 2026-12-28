@@ -2,7 +2,18 @@
   "modules": { "filter": true, "metrics": true },
   "batches": { "pause": false },
   "branch": { "propose": true },
-  "shell": { "updates": true, "animation": true, "web": true },
+  "shell": {
+    "updates": true,
+    "animation": true,
+    "web": true,
+    "sound": true,
+    "sound_done": "soft",
+    "sound_failed": "low",
+    "sound_waiting": "double",
+    "sound_after": 10,
+    "context_notice": 80,
+    "searcher": "auto"
+  },
   "review": { "engine": "agent" },
   "filter": {
     "engine": "auto",

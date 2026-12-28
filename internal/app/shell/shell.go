@@ -51,11 +51,8 @@ type Config struct {
 	NoColor bool  // the terminal is given no color
 	// NoAnimation: nothing moves on the screen; nor does it with NoColor.
 	NoAnimation bool
-	// NoSound: the end of a turn and a question do not sound.
-	NoSound bool
-	// Away is how long without a key it takes for them to sound; 0 for the usual
-	// time, less for none.
-	Away time.Duration
+	// Alerts is what tells a person who looks elsewhere.
+	Alerts Alerts
 	// Color256: it is given those of the table of 256, not of 24 bits.
 	Color256 bool
 	Choose   bool // the list of models opens at the start
@@ -73,6 +70,8 @@ type Config struct {
 	ID       string
 	// Memory is that of the project; nil if there is none.
 	Memory Memory
+	// Settings are those of /config; nil if they cannot be seen.
+	Settings Settings
 	// Guard is how long a new question does not take keys; 0 for the usual
 	// time, less for none.
 	Guard time.Duration
@@ -108,6 +107,21 @@ type Config struct {
 	Install string
 }
 
+// Alerts is how the shell tells a person who looks elsewhere.
+type Alerts struct {
+	// Mute: nothing sounds.
+	Mute bool
+	// Away is how long without a key it takes to sound; 0 for the usual time,
+	// less for none.
+	Away time.Duration
+	// Done, Failed and Waiting are the tones of a turn that ends, of one that
+	// fails and of a question; empty for the usual ones.
+	Done, Failed, Waiting string
+	// AlmostFull is the percentage of the context from which the chat is said to
+	// be almost full; 0 does not say it.
+	AlmostFull int
+}
+
 // Modes is what the shell is given of the modes.
 type Modes struct {
 	// Start is the one the engine of the first conversation is launched with, and
@@ -141,15 +155,15 @@ type shell struct {
 
 	installs installs // what is installed and downloaded
 
-	find        finding      // the search of the conversation
-	remembering *remembering // the view of the memory, if open
-	menu        menu         // the list that takes the keys, if any
-	pane        render.Pane  // the view in place of the conversation, if any
-	list        completion   // of commands, over the box
-	files       projectFiles // that an @ offers
-	requests                 // about the model
-	clip        clipboard    // the read of it under way, if any
-	pics        pictures     // the images added to the box
+	find     finding      // the search of the conversation
+	views                 // those over it that take their keys
+	menu     menu         // the list that takes the keys, if any
+	pane     render.Pane  // the view in place of the conversation, if any
+	list     completion   // of commands, over the box
+	files    projectFiles // that an @ offers
+	requests              // about the model
+	clip     clipboard    // the read of it under way, if any
+	pics     pictures     // the images added to the box
 
 	ctx   context.Context           // ends when Run returns
 	backs chan func(*shell) outcome // what comes back from what runs apart
@@ -199,7 +213,10 @@ func build(ctx context.Context, c Config) *shell {
 		c.Guard = askGuard
 	}
 	c.InfoFor, c.ErrorFor = cmp.Or(c.InfoFor, infoFor), cmp.Or(c.ErrorFor, errorFor)
-	c.Away = max(0, cmp.Or(c.Away, awayAfter))
+	c.Alerts.Away = max(0, cmp.Or(c.Alerts.Away, awayAfter))
+	c.Alerts.Done = cmp.Or(c.Alerts.Done, "soft")
+	c.Alerts.Failed = cmp.Or(c.Alerts.Failed, "low")
+	c.Alerts.Waiting = cmp.Or(c.Alerts.Waiting, "double")
 	s := &shell{Config: c, ctx: ctx, backs: make(chan func(*shell) outcome)}
 	s.pics.most = mostImages
 	s.alerts.touched = time.Now()

@@ -49,6 +49,7 @@ func TestShellRealPi(t *testing.T) {
 	}
 
 	w.start("--model", "prueba/prueba")
+	w.answer("¿Instalo la búsqueda en la web?", "\r") // «Ahora no»: it is not offered again below
 	w.expect("Prueba")
 	write("negada.txt", "\x1b[B\x1b[B\x1b[B\r")
 	w.expect("contestar")

@@ -2,6 +2,8 @@
 
 package terminal
 
+import "strings"
+
 // The sequences of the title: the terminal keeps the one there is in a stack of
 // its own and gives it back; one that does not know them ignores them.
 const (
@@ -21,4 +23,15 @@ func newWindow(t *Terminal) window { return console{t} }
 func (c console) keep()            { _, _ = c.t.control.WriteString(titleKeep) }
 func (c console) set(title string) { _, _ = c.t.control.WriteString(titleStart + title + titleEnd) }
 func (c console) back()            { _, _ = c.t.control.WriteString(titleBack) }
-func (c console) chime()           { _, _ = c.t.control.WriteString(bell) }
+
+// chime rings the bell, all a terminal has: the tones differ by how many times.
+func (c console) chime(tone string) {
+	rings := 1
+	switch tone {
+	case "double":
+		rings = 2
+	case "low":
+		rings = 3
+	}
+	_, _ = c.t.control.WriteString(strings.Repeat(bell, rings))
+}

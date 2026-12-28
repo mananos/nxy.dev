@@ -22,6 +22,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/app/conversation"
 	"github.com/mananos/nxy.dev/v2/internal/app/shell"
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/configedit"
 	"github.com/mananos/nxy.dev/v2/internal/host/pi"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/session"
@@ -208,7 +209,11 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	}
 	untrusted := trustNotice(said, trust)
 	web := shellWeb(dir)
-	noWeb := webNotice(said, web)
+	failedWeb, err := offerWeb(stdin, stdout, said, plain == nil, web)
+	if err != nil {
+		return err
+	}
+	noWeb := cmp.Or(failedWeb, webNotice(said, web))
 	// asked with --mode, so it is said on opening, as choosing it with /mode does
 	var costs string
 	if f.mode == chat.ModeAuto {
@@ -244,15 +249,18 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	held.opening = func() chat.Mode { return openingMode(f.mode, trust.trusted, defaults) }
 	config.Trial = trialVersion()
 	config.NoAnimation = !shellAnimation(dir)
-	config.NoSound = !shellSound(dir)
+	config.Alerts = shellAlerts(dir)
+	settings := shellSettings{dir: dir}
 	config.Install = installLine(runtime.GOOS)
 	if at, ok := installedShell(); ok && plain == nil {
 		news := newsAllowed(defaults, ofRepo)
 		config.Updates = shellUpdates{dir: at, news: news, words: said}
+		settings.shell = at
 		if news {
 			config.Later = func(ctx context.Context) string { return pluginNotice(ctx, at, user, root, said) }
 		}
 	}
+	config.Settings = settings
 	viewer := newShellPictures()
 	defer viewer.Close()
 	config.Files = shellViewed{shellProject{dir}, viewer}
@@ -357,6 +365,32 @@ func shellSound(dir string) bool {
 	return section["sound"] != false
 }
 
+// shellAlerts is what the config, of the user or of the repo of dir, says of the
+// sounds and of the chat almost full. What it does not say, or says wrong, is
+// the factory one.
+func shellAlerts(dir string) shell.Alerts {
+	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
+	factory, _ := platform.Defaults()["shell"].(map[string]any)
+	// one written by hand that is none of those of the field is the factory one
+	value := func(key string) any {
+		if field, ok := configedit.Lookup("shell." + key); ok && slices.Contains(field.Options, section[key]) {
+			return section[key]
+		}
+		return factory[key]
+	}
+	tone := func(key string) string {
+		name, _ := value(key).(string)
+		return name
+	}
+	after, _ := value("sound_after").(float64)
+	full, _ := value("context_notice").(float64)
+	return shell.Alerts{
+		Mute: !shellSound(dir), Away: time.Duration(after * float64(time.Second)),
+		Done: tone("sound_done"), Failed: tone("sound_failed"), Waiting: tone("sound_waiting"),
+		AlmostFull: int(full),
+	}
+}
+
 // shellWeb reports whether shell.web of the config, of the user or of the repo
 // of dir, lets the model search and read the web.
 func shellWeb(dir string) bool {
@@ -364,12 +398,12 @@ func shellWeb(dir string) bool {
 	return section["web"] != false
 }
 
-// webNotice is what is told on opening when the search of the web is on and is
-// not there; empty otherwise.
+// webNotice is what is told on opening when the search of the web is on, is not
+// there and was never offered; empty otherwise.
 func webNotice(said *words.Words, on bool) string {
 	installed, broken, _ := pi.WebState()
 	switch {
-	case !on || installed:
+	case !on || installed || webAnswers().Offered():
 		return ""
 	case broken:
 		return said.Say("shell.web.broken")
@@ -472,6 +506,37 @@ func (s *shellSessions) List() ([]session.Entry, error) { return s.store.List(s.
 
 func (s *shellSessions) Sent(n int) ([]string, error) { return s.store.Sent(s.dir, n) }
 
+// Delete removes a saved session and the file Pi keeps of it, that one first:
+// if it cannot, nothing of nxy is removed. warning tells of a file it left.
+func (s *shellSessions) Delete(id string) (warning, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == s.id {
+		return nil, words.NewFault("sessions.delete_open")
+	}
+	err = s.store.DeleteWithEngine(s.dir, id, func(files []string) error {
+		for _, file := range files {
+			kept, err := pi.RemoveSessionFile(file, s.dir)
+			if err != nil {
+				return words.NewFault("sessions.engine_left").Because(err)
+			}
+			if kept {
+				warning = words.NewFault("sessions.engine_kept", "file", file)
+			}
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, sessions.ErrBusy):
+		return nil, words.NewFault("sessions.delete_busy")
+	case errors.Is(err, os.ErrNotExist): // deleted elsewhere meanwhile
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return warning, nil
+}
+
 // Switch resumes a session and then closes the one that was going on.
 func (s *shellSessions) Switch(id string) (shell.Opened, error) {
 	s.mu.Lock()
@@ -532,7 +597,7 @@ func openingMode(asked chat.Mode, trusted bool, defaults string) chat.Mode {
 // in lack.
 func launchPi(mode chat.Mode, noWeb, unattended bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Trust: trust, Told: told, Words: said, Brief: o.Brief, Said: o.Said, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Searcher: savedSearcher(o.Dir), Trust: trust, Told: told, Words: said, Brief: o.Brief, Said: o.Said, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

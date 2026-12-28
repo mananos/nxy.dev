@@ -113,6 +113,24 @@ func TestWebSteps(t *testing.T) {
 		)
 	})
 
+	t.Run("a fixed searcher that could not says it goes to no other", func(t *testing.T) {
+		c := turn(
+			search("l", `{"query":"uno"}`, chat.Event{Text: "429", Web: &chat.Web{Searcher: "Brave", Reason: chat.WebLimit, Fixed: true}}),
+			search("o", `{"query":"dos"}`, chat.Event{Text: "fetch failed", Web: &chat.Web{Searcher: "Brave", Reason: chat.WebOffline, Fixed: true}}),
+			search("f", `{"query":"tres"}`, chat.Event{Text: "Error: 500", Failed: true, Web: &chat.Web{Searcher: "Brave", Fixed: true}}),
+		)
+		_, seen := paint(es, c, width)
+		if n := strings.Count(seen, "El buscador está fijo: no se pasa a otro."); n != 2 {
+			t.Errorf("%d times:\n%s", n, seen)
+		}
+		if !strings.Contains(seen, "El buscador está fijo: probá más tarde.") || strings.Contains(seen, "sumá la clave") {
+			t.Errorf("at its limit:\n%s", seen)
+		}
+		if _, seen = paint(es, turn(search("ok", `{"query":"uno"}`, chat.Event{Web: &chat.Web{Searcher: "Brave", Found: ptr(5), Fixed: true}})), width); strings.Contains(seen, "fijo") {
+			t.Errorf("said of one that could:\n%s", seen)
+		}
+	})
+
 	t.Run("what could not", func(t *testing.T) {
 		c := turn(
 			read("a", `{"url":"http://192.168.0.1"}`, chat.Event{Text: "nxy bloqueó esta herramienta", Failed: true, Blocked: true,

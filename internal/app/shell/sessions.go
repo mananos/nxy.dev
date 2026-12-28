@@ -1,11 +1,15 @@
 package shell
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/session"
 	"github.com/mananos/nxy.dev/v2/internal/shell/render"
+	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // following is the records of the conversation going on, as they are saved.
@@ -44,24 +48,52 @@ func (s *shell) sessionOptions() func() ([]option, error) {
 	store, current, said := s.Sessions, s.ID, s.Words
 	return func() ([]option, error) {
 		entries, err := store.List()
+		entries = slices.DeleteFunc(slices.Clone(entries), func(e session.Entry) bool { return !choosable(e) })
+		now := time.Now()
 		var out []option
 		for _, e := range entries {
-			if !choosable(e) {
-				continue
-			}
 			id := e.Header.ID
-			what := e.Summary.Title()
+			what, name := e.Summary.Title(), e.Summary.Title()
 			if e.Err != nil {
-				what = said.Say("shell.sessions.unreadable", "id", id, "why", e.Err)
+				what, name = said.Say("shell.sessions.unreadable", "id", id, "why", e.Err), id
 			}
 			out = append(out, option{
-				entry: render.MenuEntry{Text: e.Summary.Updated.Local().Format("2006-01-02 15:04") + "  " + what, Current: id == current},
+				entry: render.MenuEntry{Lead: dateSaid(said, now, e.Summary.Updated), Text: what, Current: id == current},
 				value: id,
+				name:  cmp.Or(name, id),
 				then:  func(s *shell) { s.switchTo(id) },
 			})
 		}
 		return out, err
 	}
+}
+
+var months = [...]string{
+	time.January: "shell.month.1", time.February: "shell.month.2", time.March: "shell.month.3",
+	time.April: "shell.month.4", time.May: "shell.month.5", time.June: "shell.month.6",
+	time.July: "shell.month.7", time.August: "shell.month.8", time.September: "shell.month.9",
+	time.October: "shell.month.10", time.November: "shell.month.11", time.December: "shell.month.12",
+}
+
+// dateSaid says when then was: today with the time, yesterday, or the day, with
+// its year if it is another one.
+func dateSaid(said *words.Words, now, then time.Time) string {
+	if then.IsZero() {
+		return ""
+	}
+	now, then = now.Local(), then.Local()
+	day := func(t time.Time) string { return t.Format(time.DateOnly) }
+	switch day(then) {
+	case day(now):
+		return said.Say("shell.date.today", "time", then.Format("15:04"))
+	case day(now.AddDate(0, 0, -1)):
+		return said.Say("shell.ago.yesterday")
+	}
+	month, number := said.Say(months[then.Month()]), then.Day()
+	if then.Year() != now.Year() {
+		return said.Say("shell.date.year", "day", number, "month", month, "year", then.Year())
+	}
+	return said.Say("shell.date.day", "day", number, "month", month)
 }
 
 // switchTo goes on with another saved conversation, unless this one has

@@ -46,6 +46,7 @@ var own = map[string]ownCommand{
 	"sessions": {run: (*shell).sessions, about: "shell.command.sessions"},
 	"rename":   {run: (*shell).title, about: "shell.command.rename", needs: true},
 	"memory":   {run: (*shell).remember, about: "shell.command.memory"},
+	"config":   {run: (*shell).configure, about: "shell.command.config"},
 	"exit":     {run: (*shell).quit, about: "shell.command.exit"},
 	"update":   {run: (*shell).update, about: "shell.command.update"},
 }

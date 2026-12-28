@@ -154,6 +154,10 @@ func offerInstall(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Ki
 		return err
 	}
 	if !yes {
+		// refused with a Pi that serves, the search counts as offered
+		if need.web && found.Pi.Err == nil {
+			_ = webAnswers().MarkOffered()
+		}
 		// with nothing missing it was an update
 		if found.Node.Err != nil || found.Pi.Err != nil || oldNode(found) {
 			byHand(stdout, said, found)
@@ -197,6 +201,8 @@ func installNeeds(ctx context.Context, stdout io.Writer, said *words.Words, k ki
 		}
 	}
 	if need.web {
+		// asked under the yes of Pi: failing, it is not offered again
+		_ = webAnswers().MarkOffered()
 		fmt.Fprintln(stdout, said.Say("shell.web.installing", "version", pi.Web.Version))
 		if _, err := k.Install(ctx, addonPackage(pi.Web)); err != nil {
 			if ctx.Err() != nil {
@@ -302,17 +308,25 @@ func checkShell(stdin io.Reader, stdout io.Writer, said *words.Words, asks bool)
 	if err := checkBridge(stdin, stdout, said, k, asks); err != nil {
 		return err
 	}
-	if err := checkWeb(stdin, stdout, said, k, install, asks && !triedWeb); err != nil {
+	lacksSearch, err := checkWeb(stdin, stdout, said, k, install, asks && !triedWeb)
+	if err != nil {
 		return err
 	}
-	return checkProvider(stdout, said, install)
+	var pending []string
+	if lacksSearch {
+		pending = append(pending, said.Say("shell.check.pending.web"))
+	}
+	if install.Older {
+		pending = append(pending, said.Say("shell.check.pending.pi", "have", install.Version, "tested", pi.TestedVersion))
+	}
+	return checkProvider(stdout, said, install, pending)
 }
 
 // checkWeb shows whether the search of the web is there and loads in install, and
 // offers to install it if it is not, does not or is older than the pinned one.
-// Neither a no nor a failure to install it is an error: the shell works without
-// it.
-func checkWeb(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, install pi.Install, asks bool) error {
+// lacks is that it is still so at the end. Neither a no nor a failure to install
+// it is an error: the shell works without it.
+func checkWeb(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, install pi.Install, asks bool) (lacks bool, err error) {
 	installed, broken, older := pi.WebState()
 	var state string
 	switch {
@@ -321,12 +335,12 @@ func checkWeb(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, i
 	case installed:
 		dir, err := os.Getwd()
 		if err != nil {
-			return err
+			return false, err
 		}
 		why := pi.WebFailure(pi.Options{Dir: dir, Install: &install, Words: said})
 		if why == "" {
 			fmt.Fprintln(stdout, said.Say("shell.check.web"))
-			return nil
+			return false, nil
 		}
 		state, broken = said.Say("shell.check.web_unloadable", "why", why), true
 	case broken:
@@ -336,15 +350,17 @@ func checkWeb(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, i
 	}
 	fmt.Fprintln(stdout, state)
 	if !asks {
-		return nil
+		return true, nil
 	}
 	yes, err := offerAddon(stdin, stdout, said, k, pi.Web, state, said.Say("shell.web.plan"))
 	if err != nil {
-		return err
+		return true, err
 	}
+	// answered here, it is not offered again on opening
+	_ = webAnswers().MarkOffered()
 	if !yes {
 		fmt.Fprintln(stdout, said.Say("shell.web.declined", "command", addonByHand(said, pi.Web)))
-		return nil
+		return true, nil
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
@@ -354,28 +370,33 @@ func checkWeb(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, i
 	_, err = k.Install(ctx, p)
 	switch {
 	case ctx.Err() != nil:
-		return words.NewFault("shell.first.cancelled")
+		return true, words.NewFault("shell.first.cancelled")
 	case err != nil:
 		fmt.Fprintln(stdout, said.Say("shell.web.failed", "why", err))
-		return nil
+		return true, nil
 	}
 	fmt.Fprintln(stdout, said.Say("shell.first.done"))
-	return nil
+	return false, nil
 }
 
 // offerAddon asks to install a, under what was found of it.
 func offerAddon(stdin io.Reader, stdout io.Writer, said *words.Words, k kit.Kit, a pi.Addon, state, notice string) (bool, error) {
+	return chooseYes(stdin, stdout, said, addonQuestion(said, k, a, state, notice))
+}
+
+// addonQuestion is the question to install a, with what it brings.
+func addonQuestion(said *words.Words, k kit.Kit, a pi.Addon, state, notice string) yesNo {
 	ask := firstQuestion([]string{state})
 	ask.detail = []string{said.Say("shell.first.plan")}
 	for _, i := range addonItems(k, a) {
 		ask.detail = append(ask.detail, said.Say("shell.first.item", "program", i.Name, "version", i.Version, "size", i.Size, "from", i.From, "folder", i.Folder))
 	}
 	ask.detail = append(ask.detail, notice)
-	return chooseYes(stdin, stdout, said, ask)
+	return ask
 }
 
 // checkProvider opens Pi, without a saved chat, to ask it for its models.
-func checkProvider(stdout io.Writer, said *words.Words, install pi.Install) (err error) {
+func checkProvider(stdout io.Writer, said *words.Words, install pi.Install, pending []string) (err error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
@@ -410,6 +431,10 @@ func checkProvider(stdout io.Writer, said *words.Words, install pi.Install) (err
 		}
 	}
 	fmt.Fprintln(stdout, said.Say("shell.check.provider", "providers", strings.Join(providers, ", ")))
+	if len(pending) > 0 {
+		fmt.Fprintln(stdout, said.Say("shell.check.pending", "what", strings.Join(pending, ", ")))
+		return nil
+	}
 	fmt.Fprintln(stdout, said.Say("shell.check.complete"))
 	return nil
 }
@@ -433,16 +458,25 @@ func addonItems(k kit.Kit, a pi.Addon) []shell.SupplyItem {
 func shellSupply(said *words.Words) func(provider string) (shell.Supply, bool) {
 	return func(provider string) (shell.Supply, bool) {
 		a, needs := pi.AddonOf(provider)
+		web := provider == pi.Web.Program // no provider: /config installs it
+		if web {
+			a, needs = pi.Web, true
+		}
 		k, err := shellTools()
 		if !needs || err != nil {
 			return shell.Supply{}, false
+		}
+		p := addonPackage(a)
+		if web {
+			a.Notice = "shell.web.plan"
+			_, p.Again, _ = pi.WebState() // one left incomplete is installed over
 		}
 		return shell.Supply{
 			Items:  addonItems(k, a),
 			Notice: said.Say(a.Notice),
 			ByHand: addonByHand(said, a),
 			Install: func(ctx context.Context) error {
-				_, err := k.Install(ctx, addonPackage(a))
+				_, err := k.Install(ctx, p)
 				return err
 			},
 		}, true

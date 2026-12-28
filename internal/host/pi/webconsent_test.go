@@ -168,8 +168,6 @@ func TestWebOneYes(t *testing.T) {
 			}
 		}
 	})
-
-	t.Run("the extension tells the searcher and leaves the choice to the person", testWebSearcher)
 }
 
 // testWebSearcher runs nxy.ts with node, with a configuration of the search of
@@ -202,6 +200,7 @@ const out = [];
 for (const one of JSON.parse(process.argv[2])) {
 	if (one.config === undefined) rmSync(file, { force: true });
 	else writeFileSync(file, typeof one.config === "string" ? one.config : JSON.stringify(one.config));
+	process.env.NXY_WEB_SEARCHER = one.fixed ?? "";
 	const event = { toolCallId: "c", toolName: one.tool ?? "web_search", input: { ...one.input } };
 	let request;
 	const ctx = {
@@ -218,6 +217,7 @@ console.log(JSON.stringify(out));
 	type searched struct {
 		Providers    []string
 		Key, Account bool
+		Fixed        bool
 		Others       []string // never told
 	}
 	asks := map[string]any{"provider": "tavily", "model": "uno", "workflow": "summary-review"}
@@ -227,7 +227,7 @@ console.log(JSON.stringify(out));
 		want *searched
 	}{
 		{"without anything it is Exa", map[string]any{}, &searched{Providers: []string{"exa"}}},
-		{"the configured one", map[string]any{"config": map[string]any{"provider": "Brave", "braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"brave"}, Key: true}},
+		{"the configured one", map[string]any{"config": map[string]any{"provider": "Brave", "braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"brave"}, Key: true, Fixed: true}},
 		{"several configured", map[string]any{"config": map[string]any{"provider": []string{"tavily", "exa"}}}, &searched{Providers: []string{"tavily", "exa"}}},
 		{"the first of the routing", map[string]any{"config": map[string]any{"searchRouting": map[string]any{"providers": []string{"brave", "exa"}}}}, &searched{Providers: []string{"brave"}}},
 		{"SearXNG configured", map[string]any{"config": map[string]any{"searxngBaseUrl": "http://x"}}, &searched{Providers: []string{"searxng"}}},
@@ -237,8 +237,12 @@ console.log(JSON.stringify(out));
 		{"a renamed tool", map[string]any{"tool": "buscar", "config": map[string]any{"toolNames": map[string]any{"webSearch": "buscar"}}}, &searched{Providers: []string{"exa"}}},
 		{"another tool", map[string]any{"tool": "bash"}, nil},
 		{"a key for another is not proposed", map[string]any{"config": map[string]any{"braveApiKey": "clave-secreta"}}, &searched{Providers: []string{"exa"}}},
-		{"what the model asks for does not count", map[string]any{"input": asks, "config": map[string]any{"provider": "brave"}}, &searched{Providers: []string{"brave"}}},
+		{"what the model asks for does not count", map[string]any{"input": asks, "config": map[string]any{"provider": "brave"}}, &searched{Providers: []string{"brave"}, Fixed: true}},
 		{"nor on source_check", map[string]any{"tool": "source_check", "input": asks}, &searched{Providers: []string{"exa"}}},
+		{"one of a routing of one is fixed", map[string]any{"config": map[string]any{"searchRouting": map[string]any{"providers": []string{"brave"}}}}, &searched{Providers: []string{"brave"}, Fixed: true}},
+		{"a list of one with a routing is not", map[string]any{"config": map[string]any{"provider": []string{"brave"}, "searchRouting": map[string]any{"providers": []string{"exa"}}}}, &searched{Providers: []string{"brave"}}},
+		{"the one of nxy rules over the config", map[string]any{"fixed": "tavily", "input": asks, "config": map[string]any{"provider": "brave", "tavilyApiKey": "clave-secreta"}}, &searched{Providers: []string{"tavily"}, Key: true, Fixed: true}},
+		{"and with a broken config", map[string]any{"fixed": "brave", "tool": "source_check", "config": "{"}, &searched{Providers: []string{"brave"}, Fixed: true}},
 	}
 	var ones []map[string]any
 	for _, c := range cases {
@@ -281,8 +285,12 @@ console.log(JSON.stringify(out));
 		}
 		// the searcher, its model and the page of review are not of the model
 		if web := c.want != nil; web {
+			chosen, _ := c.one["fixed"].(string)
+			if chosen != "" && got[i].Input["provider"] != chosen {
+				t.Errorf("%s: it goes to %v", c.name, got[i].Input["provider"])
+			}
 			for _, key := range []string{"provider", "model", "workflow"} {
-				if v, has := got[i].Input[key]; has {
+				if v, has := got[i].Input[key]; has && (key != "provider" || chosen == "") {
 					t.Errorf("%s: %s stays %v", c.name, key, v)
 				}
 			}

@@ -473,7 +473,7 @@ func TestShellTrust(t *testing.T) {
 
 	t.Run("the default of Pi is respected", func(t *testing.T) {
 		w := newNewWorld(t)
-		decide(t, "settings.json", `{"defaultProjectTrust":"always"}`)
+		decide(t, "settings.json", `{"defaultProjectTrust":"always","packages":["npm:pi-web-access"]}`)
 		quietly(w)
 		w.told()
 		saidSkipped(w, false)

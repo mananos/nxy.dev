@@ -43,6 +43,7 @@ type shelf struct {
 
 func (s *shelf) List() ([]session.Entry, error) { return s.entries, nil }
 func (s *shelf) Sent(int) ([]string, error)     { return nil, nil }
+func (s *shelf) Delete(string) (error, error)   { return nil, nil }
 
 func (s *shelf) Switch(id string) (Opened, error) {
 	s.switched <- id

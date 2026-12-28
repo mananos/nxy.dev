@@ -1,11 +1,8 @@
 package main
 
 import (
-	"path/filepath"
-
 	"github.com/mananos/nxy.dev/v2/internal/chat"
 	"github.com/mananos/nxy.dev/v2/internal/platform"
-	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
 // shell.model, shell.effort and shell.mode are what new chats start with. They
@@ -38,32 +35,22 @@ func savedMode(path string) chat.Mode {
 
 // keepShellMode saves the mode. A broken config is not touched.
 func keepShellMode(path string, mode chat.Mode) error {
-	doc, _, err := platform.ReadJSONDoc(path)
-	if err != nil {
-		return words.NewFault("shell.defaults.broken", "path", filepath.ToSlash(path))
-	}
-	if err := doc.Set([]string{"shell", "mode"}, string(mode)); err != nil {
-		return err
-	}
-	_, err = platform.WriteJSONDoc(path, doc)
-	return err
+	return editUserConfig(path, func(doc *platform.JSONDoc) (bool, error) {
+		return true, doc.Set([]string{"shell", "mode"}, string(mode))
+	})
 }
 
 // keepShellDefaults saves both at once. Without an effort none stays saved, which
 // would be that of another model. A broken config is not touched.
 func keepShellDefaults(path, model, effort string) error {
-	doc, _, err := platform.ReadJSONDoc(path)
-	if err != nil {
-		return words.NewFault("shell.defaults.broken", "path", filepath.ToSlash(path))
-	}
-	if err := doc.Set([]string{"shell", "model"}, model); err != nil {
-		return err
-	}
-	if effort == "" {
-		doc.Delete("shell", "effort")
-	} else if err := doc.Set([]string{"shell", "effort"}, effort); err != nil {
-		return err
-	}
-	_, err = platform.WriteJSONDoc(path, doc)
-	return err
+	return editUserConfig(path, func(doc *platform.JSONDoc) (bool, error) {
+		if err := doc.Set([]string{"shell", "model"}, model); err != nil {
+			return false, err
+		}
+		if effort == "" {
+			doc.Delete("shell", "effort")
+			return true, nil
+		}
+		return true, doc.Set([]string{"shell", "effort"}, effort)
+	})
 }

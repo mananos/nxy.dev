@@ -130,7 +130,7 @@ Todo el detalle, y qué hacer si algo no arranca: [Instalación](docs/instalacio
 | Página | De qué trata |
 | --- | --- |
 | [Instalación](docs/instalacion.md) | Requisitos, plugin, statusline y qué hacer si algo no arranca |
-| [La shell instalada](docs/shell.md) | Instalar, actualizar y sacar `nxy shell`, aparte del plugin |
+| [La shell instalada](docs/shell.md) | Instalar, actualizar, revisar con `nxy doctor` y sacar `nxy shell`, aparte del plugin |
 | [Primer uso](docs/primer-uso.md) | Qué hace nxy solo, qué te pregunta al principio y qué probar primero |
 | [Una feature](docs/feature.md) | `/nxy:feature` paso a paso, según el tamaño del cambio |
 | [Plan y lotes](docs/plan-y-lotes.md) | Qué trae el plan, cómo se verifica cada lote y qué hacer con un rojo |

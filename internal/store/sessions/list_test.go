@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -284,3 +285,57 @@ func TestDelete(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestDeleteWithEngine(t *testing.T) {
+	root := t.TempDir()
+	s, dir := New(root, words.New("es")), folder(t, "p")
+	l := create(t, s, "abc", dir)
+	var live chat.Chat
+	write(t, l, &live, chat.Event{Type: chat.Session, Session: "uno.jsonl"},
+		chat.Event{Type: chat.Session, Session: "dos.jsonl"}, chat.Event{Type: chat.Session, Session: "uno.jsonl"})
+	var got []string
+	calls := 0
+	note := func(err error) func([]string) error {
+		return func(files []string) error { got, calls = files, calls+1; return err }
+	}
+	if err := s.DeleteWithEngine(dir, "abc", note(nil)); !errors.Is(err, ErrBusy) || calls != 0 {
+		t.Fatalf("while open = %v, %d calls", err, calls)
+	}
+	l.Close()
+	failed := errors.New("no")
+	if err := s.DeleteWithEngine(dir, "abc", note(failed)); !errors.Is(err, failed) {
+		t.Fatalf("when the engine fails = %v", err)
+	}
+	if len(read(t, s, dir, "abc").Records) != 3 || ids(list(t, s, dir)) != "abc" {
+		t.Fatal("something of it is gone")
+	}
+	// the lock is held while the engine removes its files
+	held := func([]string) error {
+		if _, _, err := s.Open(dir, "abc"); !errors.Is(err, ErrBusy) {
+			t.Errorf("Open meanwhile = %v", err)
+		}
+		return nil
+	}
+	if err := s.DeleteWithEngine(dir, "abc", held); err != nil {
+		t.Fatal(err)
+	}
+	if list := list(t, s, dir); len(list) != 0 {
+		t.Fatalf("list = %s", ids(list))
+	}
+	if !slices.Equal(got, []string{"uno.jsonl", "dos.jsonl"}) {
+		t.Fatalf("files = %q", got)
+	}
+
+	// a damaged one can be deleted too
+	create(t, s, "rota", dir).Close()
+	file := only(t, root, "rota")
+	if err := os.WriteFile(file, []byte("{\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWithEngine(dir, "rota", note(nil)); err != nil || len(got) != 0 {
+		t.Fatalf("damaged = %v, %q", err, got)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("left: %v", err)
+	}
+}

@@ -727,7 +727,8 @@ func fakePi() {
 				search, rest = json.RawMessage(found), after
 			}
 			tool, input, _ := strings.Cut(rest, " ")
-			if verb == "corre" {
+			// a fixed searcher also ends its call, to see the step
+			if verb == "corre" || strings.Contains(string(search), `"fixed":true`) {
 				runningCall = "llamada-" + strconv.Itoa(asks)
 			}
 			placeholder, _ := json.Marshal(map[string]any{

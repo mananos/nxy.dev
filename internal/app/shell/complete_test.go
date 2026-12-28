@@ -34,7 +34,7 @@ func TestComplete(t *testing.T) {
 		t.Helper()
 		w, c := startCatalog(t, 30)
 		w.type_("/")
-		shows(w, []string{"5 de 13"}, nil)
+		shows(w, []string{"5 de 14"}, nil)
 		return w, c
 	}
 
@@ -47,7 +47,7 @@ func TestComplete(t *testing.T) {
 	t.Run("narrows with each letter and finds with letters apart", func(t *testing.T) {
 		w, _ := open(t)
 		w.type_("mdl")
-		shows(w, []string{"› /model", "1 de 13"}, []string{"/sessions", "hay más"})
+		shows(w, []string{"› /model", "1 de 14"}, []string{"/sessions", "hay más"})
 		w.type_("\r")
 		shows(w, []string{"¿Con cuál seguimos?"}, []string{"Comandos"})
 		w.nothingSent()

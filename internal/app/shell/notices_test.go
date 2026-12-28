@@ -80,7 +80,7 @@ func TestNotices(t *testing.T) {
 	})
 
 	said := words.New("es")
-	looks := func(t *testing.T, a *alerts, now goingOn, key string, sound bool) {
+	looks := func(t *testing.T, a *alerts, now goingOn, key string, sound ring) {
 		t.Helper()
 		now.said, now.project = said, "nxy.dev"
 		want := said.Say("shell.title."+key, "project", "nxy.dev")
@@ -93,37 +93,37 @@ func TestNotices(t *testing.T) {
 
 	t.Run("a sound for each question and each end", func(t *testing.T) {
 		a := &alerts{}
-		looks(t, a, goingOn{}, "idle", false)
-		looks(t, a, goingOn{unanswered: true}, "working", false)
-		looks(t, a, turn, "working", false)
-		looks(t, a, question, "waiting", true)
-		looks(t, a, question, "waiting", false)
-		looks(t, a, turn, "working", false)
-		looks(t, a, goingOn{}, "done", true)
-		looks(t, a, goingOn{}, "done", false)
+		looks(t, a, goingOn{}, "idle", ringNone)
+		looks(t, a, goingOn{unanswered: true}, "working", ringNone)
+		looks(t, a, turn, "working", ringNone)
+		looks(t, a, question, "waiting", ringWaiting)
+		looks(t, a, question, "waiting", ringNone)
+		looks(t, a, turn, "working", ringNone)
+		looks(t, a, goingOn{}, "done", ringDone)
+		looks(t, a, goingOn{}, "done", ringNone)
 		a.another()
-		looks(t, a, goingOn{}, "idle", false)
-		looks(t, a, question, "waiting", true)
+		looks(t, a, goingOn{}, "idle", ringNone)
+		looks(t, a, question, "waiting", ringWaiting)
 	})
 
 	t.Run("a turn that failed is told, not a summing up", func(t *testing.T) {
 		a := &alerts{}
-		looks(t, a, turn, "working", false)
-		looks(t, a, goingOn{failed: true}, "failed", true)
-		looks(t, a, goingOn{running: true, failed: true}, "working", false)
-		looks(t, a, goingOn{failed: true}, "done", true)
+		looks(t, a, turn, "working", ringNone)
+		looks(t, a, goingOn{failed: true}, "failed", ringFailed)
+		looks(t, a, goingOn{running: true, failed: true}, "working", ringNone)
+		looks(t, a, goingOn{failed: true}, "done", ringDone)
 	})
 
 	t.Run("no sound for what the person stopped, muted or with a key just typed", func(t *testing.T) {
 		a := &alerts{}
-		looks(t, a, turn, "working", false)
-		looks(t, a, goingOn{running: true, turn: true, stopping: true}, "working", false)
-		looks(t, a, goingOn{}, "done", false)
-		looks(t, a, turn, "working", false)
-		looks(t, a, goingOn{mute: true}, "done", false)
+		looks(t, a, turn, "working", ringNone)
+		looks(t, a, goingOn{running: true, turn: true, stopping: true}, "working", ringNone)
+		looks(t, a, goingOn{}, "done", ringNone)
+		looks(t, a, turn, "working", ringNone)
+		looks(t, a, goingOn{mute: true}, "done", ringNone)
 		a.touched = time.Now()
-		looks(t, a, turn, "working", false)
-		looks(t, a, goingOn{away: time.Hour}, "done", false)
+		looks(t, a, turn, "working", ringNone)
+		looks(t, a, goingOn{away: time.Hour}, "done", ringNone)
 	})
 
 	t.Run("each title is written once", func(t *testing.T) {

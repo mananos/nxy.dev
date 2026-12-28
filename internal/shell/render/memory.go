@@ -1,8 +1,8 @@
 package render
 
 import (
-	"slices"
 	"strconv"
+
 	"strings"
 
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
@@ -224,7 +224,9 @@ func (m *Memory) Rows(width, height int) [][]canvas.Cell {
 		head, apart = m.heading(width, height)
 		list, from, to = m.listed(width, apart)
 	}
-	return m.gone(head, list, from, to, height)
+	var out [][]canvas.Cell
+	out, m.top, m.through = gone(m.top, head, list, from, to, height)
+	return out
 }
 
 // nothing are the rows said instead of the items of a section without them.
@@ -295,25 +297,6 @@ func (m *Memory) listed(width int, apart bool) (list []row, from, to int) {
 		to = len(list)
 	}
 	return list, from, to
-}
-
-// gone is head over what of list is seen in height rows, gone through as little
-// as it takes to see the chosen one, which goes from from to to.
-func (m *Memory) gone(head, list []row, from, to, height int) [][]canvas.Cell {
-	if len(head) >= height {
-		head = head[:max(height-1, 0)]
-	}
-	room := height - len(head)
-	m.top = max(min(m.top, from), min(to-room, from))
-	m.top = max(min(m.top, len(list)-room), 0)
-	to = min(m.top+room, len(list))
-	m.through = scrolled{at: len(head), rows: to - m.top, above: m.top, below: len(list) - to}
-	list = list[m.top:to]
-	var out [][]canvas.Cell
-	for _, r := range slices.Concat(head, list) {
-		out = append(out, r)
-	}
-	return out
 }
 
 // keyRows are the rows of the keys, as many whether it is searched or not, for

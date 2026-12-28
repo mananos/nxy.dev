@@ -166,3 +166,29 @@ func TestDaily(t *testing.T) {
 	}
 	ask("2.9.1", day, "", 8)
 }
+
+// TestFound: what was found before is told without asking, nor writing.
+func TestFound(t *testing.T) {
+	dir := t.TempDir()
+	if got := Found(dir); got != "" {
+		t.Errorf("with nothing noted: %q", got)
+	}
+	path := filepath.Join(dir, "news.json")
+	noted := `{"day":"2026-12-01","channel":"stable","version":"3.0.0"}`
+	if err := os.WriteFile(path, []byte(noted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := Found(dir); got != "3.0.0" {
+		t.Errorf("Found = %q", got)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != noted {
+		t.Errorf("it wrote: %s %v", b, err)
+	}
+	// what was found for another channel is not told
+	if _, err := Choose(dir, Beta, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := Found(dir); got != "" {
+		t.Errorf("of another channel: %q", got)
+	}
+}

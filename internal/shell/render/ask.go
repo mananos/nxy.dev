@@ -135,7 +135,7 @@ func SearchWhere(s chat.Search) string {
 }
 
 // searchGoes says where a search goes, with what of the person, what the
-// searcher may do with it, and that it may go to another.
+// searcher may do with it, and whether it may go to another.
 func searchGoes(w *words.Words, s chat.Search) string {
 	if s.Searcher == "" {
 		return w.Say("shell.web.ask.unknown")
@@ -161,6 +161,9 @@ func searchGoes(w *words.Words, s chat.Search) string {
 		said = w.Say("shell.web.ask.goes_reuses", "where", where, "with", with)
 	default:
 		said = w.Say("shell.web.ask.goes", "where", where, "with", with)
+	}
+	if s.Fixed {
+		return said + " " + w.Say("shell.web.ask.fixed")
 	}
 	return said + " " + w.Say("shell.web.ask.other")
 }

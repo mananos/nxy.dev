@@ -68,9 +68,9 @@ jobs:
         run: go test ./cmd/nxy/ -run TestShellRealPi -count=1 -v
       # A simulated terminal on both systems (ConPTY on Windows), with the fake Pi:
       # go test ./... runs them too; here they are seen by their name.
-      - name: the screen of the shell, writing, reading, pasting and images in it, what the model asks, Auto, and the shell without a terminal
+      - name: the screen of the shell, writing, reading, pasting and images in it, what the model asks, Auto, and the shell without a terminal, the offer of the web search and nxy doctor
         timeout-minutes: 10
-        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellWindow|TestShellFluid|TestShellRead|TestShellPlain|TestPaste|TestShellImages|TestShellAsks|TestShellAuto' -count=1 -v
+        run: go test ./cmd/nxy/ -run 'TestShellScreen|TestShellWindow|TestShellFluid|TestShellRead|TestShellPlain|TestPaste|TestShellImages|TestShellAsks|TestShellAuto|TestShellWebOffer|TestDoctor' -count=1 -v
       # The real clipboard: the picture of a file is put in it and read back as
       # Ctrl+V reads it. On Linux X11 is that of Xvfb and Wayland that of a sway
       # without a screen.
