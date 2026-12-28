@@ -89,6 +89,8 @@ const (
 	windowWidth = 84 // the most cells it takes
 	windowSide  = 4  // cells of air at each side of it
 	windowAir   = 2  // rows of air over and under it
+	// settingsWidth is the most that of /config takes, for its columns.
+	settingsWidth = 93
 	// roomyWidth and roomyHeight are the screen under which it takes all of it.
 	roomyWidth, roomyHeight = 80, 24
 )

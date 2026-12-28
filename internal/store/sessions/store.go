@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -158,7 +159,52 @@ func (s *Store) Delete(dir, id string) error {
 	if err != nil {
 		return err
 	}
-	err = os.Remove(summaryFile(base))
+	return erase(base, lock)
+}
+
+// DeleteWithEngine is Delete of a session and of what its engine keeps of it.
+// With the lock held, remove is given the files of the engine noted in it, and
+// only if it goes well is what nxy keeps removed.
+func (s *Store) DeleteWithEngine(dir, id string, remove func(files []string) error) error {
+	base, lock, err := s.take(dir, id)
+	if err != nil {
+		return err
+	}
+	files, err := engineFiles(base + ".jsonl")
+	if err == nil {
+		err = remove(files)
+	}
+	if err != nil {
+		return errors.Join(err, lock.Unlock())
+	}
+	return erase(base, lock)
+}
+
+// engineFiles are the files of the engine noted in the session file at path,
+// each one once. A line that cannot be read says none, so that a damaged session
+// can be deleted too.
+func engineFiles(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		r, err := session.ReadRecord(line)
+		if err != nil || r.Event == nil || r.Event.Type != chat.Session {
+			continue
+		}
+		if file := r.Event.Session; file != "" && !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
+	return files, nil
+}
+
+// erase removes the files of the session at base, whose lock is held, and frees
+// it.
+func erase(base string, lock *platform.FileLock) error {
+	err := os.Remove(summaryFile(base))
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}

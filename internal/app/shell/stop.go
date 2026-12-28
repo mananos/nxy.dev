@@ -19,6 +19,7 @@ func (s *shell) takers() []func(input.Key) bool {
 		s.pasteKey,
 		s.mouseKey,
 		s.memoryKey,
+		s.settingsKey,
 		s.scrollKey,
 		s.fitKey,
 		s.searchKey,
@@ -101,6 +102,7 @@ func (s *shell) escKey(k input.Key) bool {
 		return false
 	}
 	switch {
+	case s.menuView() != nil && s.menu.unask(): // nothing is deleted
 	case s.menuView() != nil:
 		s.closeMenu()
 	case len(s.offering()) > 0:

@@ -167,17 +167,35 @@ func (s step) webPages(w *words.Words) []line {
 // model: only why it failed is shown, if no reason says it.
 func webOutput(s scene, t step, open bool) []line {
 	w := s.words
+	note := func(key string) line {
+		return line{spans: []span{{"  " + w.Say(key), dim}}, hang: 2, lead: 2}
+	}
+	fixed := t.Web != nil && t.Web.Fixed // a search that goes to no other
 	switch {
 	case t.denied:
 		return stepOutput(s, t, open, lines(t.answer.Value), false)
 	case t.held || t.cancelled || t.Open:
 		return nil
 	case t.webReason() == chat.WebLimit:
-		return []line{{spans: []span{{"  " + w.Say("shell.step.web_limit_todo"), dim}}, hang: 2, lead: 2}}
+		if fixed {
+			return []line{note("shell.step.web_limit_fixed")}
+		}
+		return []line{note("shell.step.web_limit_todo")}
 	case t.webReason() != "":
+		if fixed {
+			return []line{note("shell.step.web_fixed")}
+		}
 		return nil
-	case t.Failed || t.Blocked:
+	case t.Blocked:
 		return stepOutput(s, t, open, lines(t.Text), false)
+	case t.Failed:
+		out := stepOutput(s, t, open, lines(t.Text), false)
+		if fixed {
+			out = append(out, note("shell.step.web_fixed"))
+		}
+		return out
+	case fixed && t.Web.Found == nil && len(t.Web.Pages) == 0: // it found nothing to tell
+		return []line{note("shell.step.web_fixed")}
 	}
 	return t.webPages(w)
 }

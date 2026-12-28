@@ -61,6 +61,9 @@ type Options struct {
 	Unattended bool
 	// Searchers keeps the yes to search the web; nil keeps none.
 	Searchers Searchers
+	// Searcher is the one every search goes to, and to no other; empty or one
+	// that is not known leaves it to the extension, which may change to another.
+	Searcher string
 	// Brief is what the chat knows from the start: the extension puts it in the
 	// prompt, the same in every Pi of the Session.
 	Brief string
@@ -150,6 +153,8 @@ type Session struct {
 	webWhy atomic.Pointer[string]
 	calls  map[string]*call
 	web    webSeen
+	// fixed are the searchers of the searches under way that go to no other.
+	fixed  map[string]string
 	grants grants // what was allowed for the whole Session
 	said   said   // what the person wrote or chose
 	// Of the review of Auto. modelSaid is the last text of the model, reviews
@@ -725,6 +730,7 @@ func (s *Session) receive(in incoming, closing bool) {
 						e.Lines, e.Changes = n.lines, n.changes
 					}
 					delete(s.written, e.ID)
+					s.markFixed(&e)
 					s.web.ended(e.ID, e.Text, e.Failed)
 					s.stuck.end(e.ID, e.Failed, e.Text)
 					delete(s.underway, e.ID)

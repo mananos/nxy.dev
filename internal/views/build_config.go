@@ -56,6 +56,13 @@ var settingLabels = map[string]string{
 	"shell.animation": "Animación de nxy shell",
 	"shell.sound":     "Sonido de nxy shell",
 	"shell.web":       "Búsqueda en la web de nxy shell",
+
+	"shell.sound_done":     "Tono al terminar en nxy shell",
+	"shell.sound_failed":   "Tono al fallar en nxy shell",
+	"shell.sound_waiting":  "Tono cuando nxy shell te espera",
+	"shell.sound_after":    "Segundos sin teclas antes del sonido",
+	"shell.context_notice": "Aviso de charla casi llena (%)",
+	"shell.searcher":       "Buscador de nxy shell",
 }
 
 // BuildConfig joins the values read with the fixed tables (stage and "does" per role, the models and
@@ -112,7 +119,7 @@ func BuildConfig(in ConfigIn) Config {
 			label = f.ID
 		}
 		acts := []Action{setAction("set", "Cambiar", f.ID, false)}
-		if in.InRepo {
+		if in.InRepo && !f.UserOnly {
 			acts = append(acts, setAction("set_repo", "Cambiar en este repo", f.ID, true))
 		}
 		c.Settings = append(c.Settings, Setting{

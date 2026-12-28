@@ -53,22 +53,52 @@ func (c *console) back() {
 	}
 }
 
-// tone is a WAV of nxy's own, made once. It stays in memory: it is read while it
-// sounds.
-var tone = sync.OnceValue(wave)
-
-// The tone: short and low, with a soft start and end so that it does not click.
+// The tones: short, with a soft start and end so that they do not click.
 const (
-	toneRate    = 22050 // samples a second
-	toneSamples = toneRate * 16 / 100
-	toneFade    = toneRate * 3 / 100
-	tonePitch   = 392.0 // Hz
-	toneVolume  = 0.12  // of the loudest
+	toneRate = 22050 // samples a second
+	toneFade = toneRate * 3 / 100
 )
 
-// wave is the tone as a WAV file: one channel of 16 bits.
-func wave() []byte {
-	const size = toneSamples * 2
+// note is a stretch of a tone; with no volume, a silence.
+type note struct {
+	millis int
+	pitch  float64 // Hz
+	volume float64 // of the loudest
+}
+
+// The WAVs of nxy's own, one a tone, each made once. They stay in memory: one is
+// read while it sounds.
+var (
+	softWave   = sync.OnceValue(func() []byte { return wav(note{160, 392, 0.12}) })
+	lowWave    = sync.OnceValue(func() []byte { return wav(note{280, 196, 0.18}) })
+	doubleWave = sync.OnceValue(func() []byte {
+		beep := note{90, 523, 0.12}
+		return wav(beep, note{millis: 70}, beep)
+	})
+)
+
+// wave is the WAV of a tone; an unknown one is the soft one.
+func wave(tone string) []byte {
+	switch tone {
+	case "low":
+		return lowWave()
+	case "double":
+		return doubleWave()
+	}
+	return softWave()
+}
+
+// wav is the notes, one after another, as a WAV file: one channel of 16 bits.
+func wav(notes ...note) []byte {
+	var samples []int16
+	for _, n := range notes {
+		count := toneRate * n.millis / 1000
+		for i := range count {
+			fade := min(1, float64(min(i, count-1-i))/toneFade)
+			samples = append(samples, int16(math.Sin(2*math.Pi*n.pitch*float64(i)/toneRate)*fade*n.volume*math.MaxInt16))
+		}
+	}
+	size := len(samples) * 2
 	var b bytes.Buffer
 	put := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) } // a buffer takes all
 	b.WriteString("RIFF")
@@ -83,14 +113,11 @@ func wave() []byte {
 	put(uint16(16))           // bits a sample
 	b.WriteString("data")
 	put(uint32(size))
-	for i := range toneSamples {
-		fade := min(1, float64(min(i, toneSamples-1-i))/toneFade)
-		put(int16(math.Sin(2*math.Pi*tonePitch*float64(i)/toneRate) * fade * toneVolume * math.MaxInt16))
-	}
+	put(samples)
 	return b.Bytes()
 }
 
-func (c *console) chime() {
-	sound := tone()
+func (c *console) chime(tone string) {
+	sound := wave(tone)
 	_, _, _ = playSound.Call(uintptr(unsafe.Pointer(&sound[0])), 0, soundMemory|soundAsync|soundNoDefault)
 }

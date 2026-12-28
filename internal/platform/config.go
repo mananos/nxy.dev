@@ -42,6 +42,9 @@ func defaultConfig() map[string]any {
 	return m
 }
 
+// Defaults is the factory config, a copy each time.
+func Defaults() map[string]any { return defaultConfig() }
+
 // deepMerge mirrors core/config.mjs: objects recurse, arrays and scalars replace.
 func deepMerge(base, src map[string]any) map[string]any {
 	out := make(map[string]any, len(base))
@@ -105,6 +108,7 @@ func stringList(v any) []string {
 
 // LoadConfig resolves the merged config like core/config.mjs: defaults, then <UserDir>/config.json,
 // then <git root or projectDir>/.nxy/config.json, then NXY_FILTER=0|1 and NXY_ENGINE=rtk|off.
+// shell.searcher is only taken from the user's file, and shell.web of the repo only to turn it off.
 // Defaults cover only the keys the v2 reads.
 func LoadConfig(projectDir string, getenv func(string) string) map[string]any {
 	cfg := defaultConfig()
@@ -115,7 +119,18 @@ func LoadConfig(projectDir string, getenv func(string) string) map[string]any {
 	if r, ok := GitRoot(projectDir); ok {
 		root = r
 	}
-	cfg = deepMerge(cfg, readJSONObject(filepath.Join(root, ".nxy", "config.json")))
+	repo := readJSONObject(filepath.Join(root, ".nxy", "config.json"))
+	// a repo does not choose who receives the searches of the person, nor turns
+	// back on a search they turned off
+	if shell, ok := repo["shell"].(map[string]any); ok {
+		delete(shell, "searcher")
+		if shell["web"] != false {
+			delete(shell, "web")
+		}
+	} else {
+		delete(repo, "shell") // what is not an object would replace all that of the person
+	}
+	cfg = deepMerge(cfg, repo)
 	if v := getenv("NXY_FILTER"); v == "0" || v == "1" {
 		cfg = deepMerge(cfg, map[string]any{"modules": map[string]any{"filter": v == "1"}})
 	}

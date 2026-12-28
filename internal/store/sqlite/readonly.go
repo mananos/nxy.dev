@@ -20,6 +20,11 @@ type Reader struct {
 
 // OpenReadOnly opens the database at path read-only. A missing file gives false and is not created.
 func OpenReadOnly(ctx context.Context, path string) (*Reader, bool, error) {
+	return openReader(ctx, path, "")
+}
+
+// openReader is OpenReadOnly with more of the parameters of the address.
+func openReader(ctx context.Context, path, more string) (*Reader, bool, error) {
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, nil
@@ -28,7 +33,7 @@ func OpenReadOnly(ctx context.Context, path string) (*Reader, bool, error) {
 	}
 	p := filepath.ToSlash(path)
 	p = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(p)
-	db, err := sql.Open("sqlite", "file:"+p+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+p+"?mode=ro&_pragma=busy_timeout(5000)"+more)
 	if err != nil {
 		return nil, false, err
 	}
@@ -37,6 +42,50 @@ func OpenReadOnly(ctx context.Context, path string) (*Reader, bool, error) {
 		return nil, false, err
 	}
 	return &Reader{db: db}, true, nil
+}
+
+// MemoryState is what is in the memory, as Inspect found it.
+type MemoryState struct {
+	Saved int // rules, learnings and notes
+	Bytes int64
+}
+
+// Inspect reads how the memory at path is without writing nor creating any
+// file. A missing one gives false; one of another format, ErrSchemaNewer or
+// ErrSchemaOlder, as OpenShared.
+func Inspect(ctx context.Context, path string) (MemoryState, bool, error) {
+	var state MemoryState
+	more := ""
+	// with nothing left to write there, reading it as it is makes no file
+	if _, err := os.Stat(path + "-wal"); errors.Is(err, os.ErrNotExist) {
+		more = "&immutable=1"
+	}
+	r, exists, err := openReader(ctx, path, more)
+	if err != nil || !exists {
+		return state, exists, err
+	}
+	defer r.Close()
+	for _, file := range []string{path, path + "-wal"} {
+		if info, err := os.Stat(file); err == nil {
+			state.Bytes += info.Size()
+		}
+	}
+	migs, err := embeddedMigrations()
+	if err != nil {
+		return state, true, err
+	}
+	switch cur, err := currentVersion(ctx, r.db); {
+	case err != nil:
+		return state, true, err
+	case cur > migs[len(migs)-1].version:
+		return state, true, ErrSchemaNewer
+	case cur < minSharedSchema:
+		return state, true, ErrSchemaOlder
+	}
+	err = r.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM mem_rules WHERE deleted_at=0)
+		+ (SELECT COUNT(*) FROM mem_learnings WHERE deleted_at=0)
+		+ (SELECT COUNT(*) FROM mem_notes WHERE deleted_at=0)`).Scan(&state.Saved)
+	return state, true, err
 }
 
 // Close releases the database.

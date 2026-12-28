@@ -36,12 +36,15 @@ type picker struct {
 	moved bool // the person moved or filtered: it stays where it is
 	// closed, if set, runs when the list is closed without choosing.
 	closed func(*shell)
+	help   string   // the keys of the list, if they are not those of its kind
+	asking *removal // asked before deleting one; nil if none is
 }
 
 // option is one that can be chosen.
 type option struct {
 	entry render.MenuEntry
 	value string       // what names it in the argument of a command
+	name  string       // of one that can be deleted, what it is called when asked
 	set   func() error // chooses it
 	then  func(*shell) // or this, which the loop runs, instead of set
 	// of a model of /model: it can be kept for the new chats, and these are its
@@ -212,6 +215,15 @@ func (m *menu) view(said *words.Words, keeps bool) *render.Menu {
 			v.Help = said.Say("shell.menu.help_mode")
 		}
 	}
+	if p.help != "" {
+		v.Help = p.help
+	}
+	if p.kind == render.MenuSessions && slices.ContainsFunc(p.options, func(o option) bool { return o.name != "" }) {
+		v.Help = said.Say("shell.sessions.keys")
+	}
+	if p.asking != nil {
+		p.asking.view(v, said)
+	}
 	for _, o := range p.shown() {
 		v.Entries = append(v.Entries, o.menuEntry())
 	}
@@ -233,7 +245,7 @@ func (p *picker) shown() []option {
 	words := strings.Fields(p.filter)
 	var out []option
 	for _, o := range p.options {
-		all := o.value + " " + o.entry.Text
+		all := o.value + " " + o.entry.Lead + " " + o.entry.Text
 		if !slices.ContainsFunc(words, func(w string) bool {
 			_, ok := match.Match(w, all)
 			return !ok

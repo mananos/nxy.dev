@@ -240,23 +240,33 @@ export default function (pi: ExtensionAPI) {
 		return role ? { role, config, broken } : undefined;
 	};
 
+	// The searcher the person chose in nxy, the only one a search goes to; empty on
+	// automatic.
+	const chosenSearcher = () => String(process.env.NXY_WEB_SEARCHER ?? "");
+
 	// The searchers a call of a search of the web would go to first, in the order
 	// of pi-web-access, without what the model asked for: only their names and
-	// whether a key or an account is used, never which. Undefined if the call is
-	// no search; no name if it cannot be told.
-	const searcherOf = (event: any, ctx: any): { providers: string[]; key?: boolean; account?: boolean } | undefined => {
+	// whether a key or an account is used, never which, and whether it is fixed,
+	// by nxy or by the configuration of the person, so that no other is tried.
+	// Undefined if the call is no search; no name if it cannot be told.
+	const searcherOf = (event: any, ctx: any): { providers: string[]; key?: boolean; account?: boolean; fixed?: boolean } | undefined => {
 		const web = webTool(event);
 		if (web?.role !== "search") return undefined;
 		const { config, broken } = web;
-		if (broken) return { providers: [] };
+		const chosen = chosenSearcher();
+		if (broken && !chosen) return { providers: [] };
 		try {
 			const model = ctx.model;
 			const codex =
 				model?.provider === "openai-codex" || (model?.provider === "openai" && ctx.modelRegistry?.isUsingOAuth?.(model) === true);
-			let providers = named(config.searchProvider ?? config.provider);
+			const own = config.searchProvider ?? config.provider;
+			let providers = chosen ? [chosen] : named(own);
+			// a list goes on by the routing; one by its name does not
+			let fixed = Boolean(chosen) || (providers.length === 1 && (typeof own === "string" || !config.searchRouting));
 			if (providers.length === 0) {
 				const configured = "searchProvider" in config || "provider" in config;
 				const routed = configured ? [] : named(config.searchRouting?.providers);
+				fixed = routed.length === 1;
 				if (routed.length > 0) providers = [routed[0]];
 				else if (process.env.SEARXNG_BASE_URL || config.searxngBaseUrl) providers = ["searxng"];
 				else providers = [codex ? "openai" : "exa"];
@@ -269,7 +279,7 @@ export default function (pi: ExtensionAPI) {
 			};
 			const key = providers.some(keyed);
 			const account = codex && providers.includes("openai") && !keyed("openai");
-			return { providers, key, account };
+			return { providers, key, account, fixed };
 		} catch {
 			return { providers: [] };
 		}
@@ -358,6 +368,8 @@ export default function (pi: ExtensionAPI) {
 				// of a searcher cannot be asked without naming the searcher.
 				const input = event.input as { provider?: string; model?: string; workflow?: string };
 				delete input.provider;
+				// a fixed one is asked by its name: then no other is tried
+				if (chosenSearcher()) input.provider = chosenSearcher();
 				delete input.model;
 				delete input.workflow;
 				// Without a terminal nobody can answer the page of review: it is

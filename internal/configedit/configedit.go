@@ -18,6 +18,16 @@ var (
 	Roles = []string{"planner", "implementer", "reviewer", "reviewer-quick", "refuter", "scout", "documenter"}
 	// Engines are the values of review.engine: the reviewer as an agent (default) or isolated with claude -p.
 	Engines = []string{"agent", "claude-p"}
+	// Tones are the sounds nxy shell can give each kind of notice.
+	Tones = []string{"soft", "low", "double"}
+	// Searchers are the values of shell.searcher: automatic, or one searcher of the web.
+	Searchers = []string{
+		"auto", "anysearch", "baizhi", "bocha", "brave", "ceramic", "cloudflare",
+		"deepseek", "degoog", "duckduckgo", "exa", "firecrawl", "gemini", "jina",
+		"kagi", "keenable", "kimi", "linkup", "mistral", "ninerouter", "ollama",
+		"openai", "parallel", "parallel-mcp", "perplexity", "querit", "searchinfinity", "searxng",
+		"tabstack", "tavily", "tinyfish", "valyu", "xai", "you", "zai",
+	}
 )
 
 // Field is one editable key. Options are the valid values (strings or bools); null is always valid
@@ -26,6 +36,10 @@ type Field struct {
 	ID      string
 	Path    []string
 	Options []any
+	// UserOnly keys are of the person: the config of a repo does not count.
+	UserOnly bool
+	// RepoOnlyOff keys are taken from the config of a repo only to turn them off.
+	RepoOnlyOff bool
 }
 
 var fields []Field
@@ -46,7 +60,15 @@ func init() {
 		Field{ID: "shell.updates", Path: []string{"shell", "updates"}, Options: []any{true, false}},
 		Field{ID: "shell.animation", Path: []string{"shell", "animation"}, Options: []any{true, false}},
 		Field{ID: "shell.sound", Path: []string{"shell", "sound"}, Options: []any{true, false}},
-		Field{ID: "shell.web", Path: []string{"shell", "web"}, Options: []any{true, false}})
+		Field{ID: "shell.web", Path: []string{"shell", "web"}, Options: []any{true, false}, RepoOnlyOff: true},
+		Field{ID: "shell.sound_done", Path: []string{"shell", "sound_done"}, Options: toAny(Tones)},
+		Field{ID: "shell.sound_failed", Path: []string{"shell", "sound_failed"}, Options: toAny(Tones)},
+		Field{ID: "shell.sound_waiting", Path: []string{"shell", "sound_waiting"}, Options: toAny(Tones)},
+		// numbers are float64, as they arrive from the JSON
+		Field{ID: "shell.sound_after", Path: []string{"shell", "sound_after"}, Options: []any{5.0, 10.0, 30.0, 60.0}},
+		// percent of the chat in use; 0 turns the notice off
+		Field{ID: "shell.context_notice", Path: []string{"shell", "context_notice"}, Options: []any{0.0, 70.0, 80.0, 90.0}},
+		Field{ID: "shell.searcher", Path: []string{"shell", "searcher"}, Options: toAny(Searchers), UserOnly: true})
 }
 
 func toAny(s []string) []any {
@@ -153,6 +175,7 @@ const (
 
 // SourcesOf tells where the value of a key comes from: the environment (NXY_FILTER=0|1 for
 // modules.filter, NXY_ENGINE=rtk|off for filter.engine) beats the repo file, which beats the user file.
+// The repo file does not count for a UserOnly key, nor for a RepoOnlyOff one that is not false.
 func SourcesOf(id string, files Files, getenv func(string) string) Source {
 	f, ok := Lookup(id)
 	if !ok {
@@ -170,7 +193,9 @@ func SourcesOf(id string, files Files, getenv func(string) string) Source {
 			}
 		}
 	}
-	if has(files.Repo, f.Path) {
+	section, _ := files.Repo[f.Path[0]].(map[string]any)
+	ignored := f.UserOnly || f.RepoOnlyOff && section[f.Path[len(f.Path)-1]] != false
+	if !ignored && has(files.Repo, f.Path) {
 		return SourceRepo
 	}
 	if has(files.User, f.Path) {

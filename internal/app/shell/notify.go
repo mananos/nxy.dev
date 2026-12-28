@@ -12,8 +12,30 @@ import (
 // end or a question sounds.
 const awayAfter = 10 * time.Second
 
-// alerts is what tells a person who looks elsewhere.
+// ring is what a sound is for.
+type ring int
+
+const (
+	ringNone ring = iota
+	ringDone
+	ringFailed
+	ringWaiting
+)
+
+// tone is the one that sounds for r.
+func (a Alerts) tone(r ring) string {
+	switch r {
+	case ringDone:
+		return a.Done
+	case ringFailed:
+		return a.Failed
+	}
+	return a.Waiting
+}
+
+// alerts is what was told and what is left to tell.
 type alerts struct {
+	full    almostFull      // of the context
 	title   string          // the last one written
 	active  bool            // there was work or a question
 	ran     bool            // a turn or a compaction ran and its end is not told
@@ -39,15 +61,18 @@ type goingOn struct {
 	project    string
 }
 
-// look takes what goes on, and gives the title that says it and whether it
-// sounds: once when a turn ends or a question waits.
-func (a *alerts) look(now goingOn) (title string, sound bool) {
+// look takes what goes on, and gives the title that says it and what sounds:
+// once when a turn ends or a question waits.
+func (a *alerts) look(now goingOn) (title string, sound ring) {
 	working := now.running || now.unanswered
 	a.follow(now, working)
 	switch {
 	case now.waiting:
 		a.ran, a.done = true, false
-		title, sound = now.said.Say("shell.title.waiting", "project", now.project), a.asks(now.question) && a.heard(now)
+		title = now.said.Say("shell.title.waiting", "project", now.project)
+		if a.asks(now.question) && a.heard(now) {
+			sound = ringWaiting
+		}
 	case working:
 		a.ran, a.done = a.ran || now.running, false
 		title = now.said.Say("shell.title.working", "project", now.project)
@@ -58,19 +83,26 @@ func (a *alerts) look(now goingOn) (title string, sound bool) {
 	return strings.TrimSuffix(title, " · "), sound
 }
 
-// ended is the title with nothing going on, and whether what ran ends now.
-func (a *alerts) ended(now goingOn) (title string, sound bool) {
-	if a.ran {
+// ended is the title with nothing going on, and what sounds if what ran ends
+// now.
+func (a *alerts) ended(now goingOn) (title string, sound ring) {
+	ended := a.ran
+	if ended {
 		a.ran, a.done = false, true
-		sound = !a.halted && a.heard(now)
 	}
+	end := ringNone
 	switch {
 	case a.done && a.turned && now.failed:
-		return now.said.Say("shell.title.failed", "project", now.project), sound
+		title, end = now.said.Say("shell.title.failed", "project", now.project), ringFailed
 	case a.done:
-		return now.said.Say("shell.title.done", "project", now.project), sound
+		title, end = now.said.Say("shell.title.done", "project", now.project), ringDone
+	default:
+		title = now.said.Say("shell.title.idle", "project", now.project)
 	}
-	return now.said.Say("shell.title.idle", "project", now.project), sound
+	if ended && !a.halted && a.heard(now) {
+		sound = end
+	}
+	return title, sound
 }
 
 // follow notes what runs and whether the person stopped it.
@@ -132,18 +164,24 @@ func (s *shell) goes() goingOn {
 		question:   s.asks.id(),
 		stopping:   s.msgs.stopping,
 		failed:     s.chat.Turn.Result == chat.Failed,
-		mute:       s.NoSound,
-		away:       s.Away,
+		mute:       s.Alerts.Mute,
+		away:       s.Alerts.Away,
 		said:       s.Words,
 		project:    s.Project,
 	}
 }
 
-// notify sets the title of the window by what goes on, and sounds.
+// notify sets the title of the window by what goes on, says if the chat is
+// almost full, and sounds.
 func (s *shell) notify() {
-	title, sound := s.alerts.look(s.goes())
-	if sound {
-		s.Screen.Chime()
+	now := s.goes()
+	title, sound := s.alerts.look(now)
+	// one sound at a time: that of an end or a question goes first
+	if s.tellFull() && sound == ringNone && s.alerts.heard(now) {
+		sound = ringWaiting
+	}
+	if sound != ringNone {
+		s.Screen.Chime(s.Alerts.tone(sound))
 	}
 	if s.alerts.writes(title) {
 		s.Screen.Title(title)

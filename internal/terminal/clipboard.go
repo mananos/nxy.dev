@@ -28,6 +28,23 @@ func (t *Terminal) Copy(text string) error {
 	return toClipboard(text, remote, systemCopy, t.control)
 }
 
+// CopyOut is Copy without holding the terminal: out is the one that may be asked
+// to take the text, nil if there is none.
+func CopyOut(text string, out io.StringWriter) error {
+	remote := os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != ""
+	if out == nil {
+		out = noTerminal{}
+	}
+	return toClipboard(text, remote, systemCopy, out)
+}
+
+// noTerminal is what is asked to take a text when there is no terminal.
+type noTerminal struct{}
+
+func (noTerminal) WriteString(string) (int, error) {
+	return 0, words.NewFault("terminal.clipboard.none")
+}
+
 // mostPasted is the longest text that is taken from the clipboard, in bytes.
 const mostPasted = 1 << 20
 

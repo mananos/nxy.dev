@@ -10,10 +10,10 @@ import (
 // fakeWindow writes down what is asked of the window.
 type fakeWindow struct{ asked *strings.Builder }
 
-func (f fakeWindow) keep()            { f.asked.WriteString("keep;") }
-func (f fakeWindow) set(title string) { f.asked.WriteString("set " + title + ";") }
-func (f fakeWindow) back()            { f.asked.WriteString("back;") }
-func (f fakeWindow) chime()           { f.asked.WriteString("chime;") }
+func (f fakeWindow) keep()             { f.asked.WriteString("keep;") }
+func (f fakeWindow) set(title string)  { f.asked.WriteString("set " + title + ";") }
+func (f fakeWindow) back()             { f.asked.WriteString("back;") }
+func (f fakeWindow) chime(tone string) { f.asked.WriteString("chime " + tone + ";") }
 
 // titleHelper follows the title across a lend and a close of a real terminal.
 func titleHelper() error {
@@ -26,7 +26,7 @@ func titleHelper() error {
 	t.Title("uno")
 	if err := t.Lend(func() {
 		t.Title("no")
-		t.Chime()
+		t.Chime("soft")
 		asked.WriteString("lent;")
 	}); err != nil {
 		return err
@@ -36,7 +36,7 @@ func titleHelper() error {
 		return err
 	}
 	t.Title("no")
-	t.Chime()
+	t.Chime("soft")
 	want := "keep;set uno;back;" + pasteOff + "lent;" + pasteOn + "keep;set dos;back;" + pasteOff
 	if got := asked.String(); got != want {
 		return fmt.Errorf("asked %q, want %q", got, want)
@@ -51,8 +51,8 @@ func TestTitle(t *testing.T) {
 		term := &Terminal{window: fakeWindow{&asked}, lease: &reading{}}
 		term.Title("a\x1b]0;x\a b\r\n\u009bc\x7f")
 		term.Title("otro")
-		term.Chime()
-		if want := "keep;set a]0;x bc;set otro;chime;"; asked.String() != want {
+		term.Chime("low")
+		if want := "keep;set a]0;x bc;set otro;chime low;"; asked.String() != want {
 			t.Fatalf("asked %q, want %q", asked.String(), want)
 		}
 	})
@@ -61,7 +61,7 @@ func TestTitle(t *testing.T) {
 		var asked strings.Builder
 		term := &Terminal{window: fakeWindow{&asked}}
 		term.Title("x")
-		term.Chime()
+		term.Chime("low")
 		if asked.Len() != 0 {
 			t.Fatalf("asked %q", asked.String())
 		}

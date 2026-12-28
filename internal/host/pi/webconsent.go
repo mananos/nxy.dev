@@ -4,6 +4,7 @@ import (
 	"cmp"
 	_ "embed"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,14 +23,15 @@ type Searchers interface {
 // errNoSearchers is a Session with nowhere to keep a yes.
 var errNoSearchers = words.NewFault("pi.web.no_store")
 
-// searchersSource says how each searcher is shown: its name and where it is.
+// searchersSource says how each searcher is shown: its name, where it is and
+// what it needs to be used.
 // One that is not there, as those of the person, is shown by the name it goes
 // by.
 //
 //go:embed searchers.json
 var searchersSource []byte
 
-var searcherInfo = func() (out map[string]struct{ Label, Site string }) {
+var searcherInfo = func() (out map[string]struct{ Label, Site, Needs string }) {
 	if err := json.Unmarshal(searchersSource, &out); err != nil {
 		panic(err) // it is embedded: a test reads it
 	}
@@ -44,6 +46,8 @@ type searcherFound struct {
 	Providers []string `json:"providers"`
 	Key       bool     `json:"key"`
 	Account   bool     `json:"account"`
+	// Fixed says that if it fails the search goes to no other.
+	Fixed bool `json:"fixed"`
 }
 
 // names are the searchers found; none if it cannot be told which they are.
@@ -88,10 +92,27 @@ func searchSaid(p permissionRequest) chat.Search {
 		}
 	}
 	said.Searcher, said.Site = strings.Join(labels, ", "), strings.Join(sites, ", ")
-	said.Key, said.Account = p.Search.Key, p.Search.Account
+	said.Key, said.Account, said.Fixed = p.Search.Key, p.Search.Account, p.Search.Fixed
 	// without a key, Exa may use what is searched to improve its service
 	said.Reuses = !said.Key && slices.Contains(names, "exa")
 	return said
+}
+
+// SearcherChoice is a searcher as it is offered to the person.
+type SearcherChoice struct {
+	ID, Name string
+	// Needs is "key", "account" (a key or an account), "server" (the address of
+	// one of the person) or empty, nothing. No key is ever told.
+	Needs string
+}
+
+// SearcherChoices are the searchers of the web, by their id.
+func SearcherChoices() []SearcherChoice {
+	var out []SearcherChoice
+	for _, id := range slices.Sorted(maps.Keys(searcherInfo)) {
+		out = append(out, SearcherChoice{ID: id, Name: searcherInfo[id].Label, Needs: searcherInfo[id].Needs})
+	}
+	return out
 }
 
 // searcherLabel is the name a searcher is shown by.
@@ -105,6 +126,13 @@ func searcherLabel(name string) string {
 // searchConsent lets a search run if the person said yes to the web, and else
 // asks, also without asking for the rest. Where it goes is said, and not fixed.
 func (s *Session) searchConsent(request string, p permissionRequest) {
+	delete(s.fixed, p.ID) // Pi repeats the ids of calls
+	if said := searchSaid(p); said.Fixed {
+		if s.fixed == nil {
+			s.fixed = map[string]string{}
+		}
+		s.fixed[p.ID] = said.Searcher
+	}
 	known := s.opts.Searchers
 	if known != nil && known.Allowed() && s.stopping == nil {
 		if s.grants.mode == chat.ModeAuto {
@@ -124,6 +152,25 @@ func (s *Session) searchConsent(request string, p permissionRequest) {
 	}
 	q := &question{id: request, kind: chat.AskPermission, reach: reach{covers: covers}, call: p, searching: true}
 	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: cmp.Or(said.Query, string(p.Input)), Covers: covers, Search: &said})
+}
+
+// markFixed notes in the end of a search that it went to a fixed searcher and to
+// no other. One that nxy blocked did not go anywhere.
+func (s *Session) markFixed(e *chat.Event) {
+	searcher, ok := s.fixed[e.ID]
+	if !ok {
+		return
+	}
+	delete(s.fixed, e.ID)
+	if e.Blocked {
+		return
+	}
+	web := chat.Web{}
+	if e.Web != nil {
+		web = *e.Web
+	}
+	web.Fixed, web.Searcher = true, cmp.Or(web.Searcher, searcher)
+	e.Web = &web
 }
 
 // searchAnswered answers the question of a search. A yes for good is kept; one

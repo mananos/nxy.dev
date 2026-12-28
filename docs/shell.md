@@ -48,7 +48,9 @@ Al abrir, `nxy shell` busca Node (22.19 o más nuevo) y Pi (1.10.0 o más nuevo)
 | Pi | 1.11.0 | <https://registry.npmjs.org>, con el npm de ese Node y sin correr scripts de instalación | `~/.nxy/shell/tools/pi/1.11.0` | 150 MB |
 | pi-web-access | 0.49.0 | <https://registry.npmjs.org>, igual que Pi; trae su licencia (MIT) | `~/.nxy/shell/tools/web-access/0.49.0` | 70 MB |
 
-pi-web-access es la búsqueda en la web: se instala junto con Pi, con el mismo sí, y es opcional. Si su instalación falla, lo dice, lo demás queda instalado y la shell abre sin ella. Si ya tenías Pi, `nxy shell --check` dice si la búsqueda está, falta, quedó incompleta, no carga o es más vieja que la fijada, y la ofrece (la que tenga tu Pi no la toca); decir que no, o que falte, no hace terminar con 1. Si tu Pi ya la tiene, se usa la tuya. A mano: `pi install npm:pi-web-access@0.49.0`.
+pi-web-access es la búsqueda en la web: se instala junto con Pi, con el mismo sí, y es opcional. Si su instalación falla, lo dice, lo demás queda instalado y la shell abre sin ella. Si ya tenías Pi y la búsqueda falta o quedó incompleta, al abrir `nxy shell` en una terminal la ofrece **una sola vez**, con versión, origen, tamaño y carpeta: `¿Instalo la búsqueda en la web?`, con «Sí, instalarla» y «Ahora no» (marcada), que se eligen con `↑↓` y Enter. Con «Ahora no», o si falla, abre igual y no vuelve a preguntar ni a avisar; queda para instalar con `nxy shell --check`. Haberla rechazado junto con una actualización de Pi, o en `--check`, o que haya fallado al instalarse con Pi, cuenta como ofrecida. La marca está en `~/.nxy/shell/web.json`. Sin terminal, o con `shell.web` apagado, no pregunta ni instala.
+
+`nxy shell --check` dice si la búsqueda está, falta, quedó incompleta, no carga o es más vieja que la fijada, y la ofrece (la que tenga tu Pi no la toca); decir que no, o que falte, no hace terminar con 1. Si tu Pi ya la tiene, se usa la tuya. A mano: `pi install npm:pi-web-access@0.49.0`.
 
 Para instalar Pi hace falta el Node de nxy, así que se baja aunque tengas uno que sirva para correrlo. Sólo `s`, `sí`, `y` o `yes` instalan; después se abre la shell y, si no hay ningún proveedor listo, la lista para elegir uno y entrar. Tu Node, tu Pi, tu PATH, tu npm global y `~/.pi` quedan como están.
 
@@ -67,7 +69,32 @@ Si elegís que no:
 
 ### Revisar cuando quieras
 
-`nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto, la búsqueda en la web y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si está todo y con 1 si falta algo que no sea la búsqueda. No abre la shell ni guarda ninguna charla.
+`nxy shell --check` muestra Node, Pi, el puente de Claude si se usa o quedó incompleto, la búsqueda en la web y el proveedor, ofrece lo que falta (también reparar el puente y actualizar el Pi que instaló nxy) y termina con 0 si la shell anda y con 1 si falta algo que no sea la búsqueda. Cierra con `Está todo.` sólo si no falta ni es viejo nada; si no, con `La shell anda. Pendiente: …`, que nombra lo que queda (la búsqueda, o actualizar Pi). No abre la shell ni guarda ninguna charla.
+
+## nxy doctor
+
+`nxy doctor` revisa qué falta o está viejo y dice cómo arreglar cada cosa. No cambia nada, no abre Pi y no usa la red: lee archivos, pide su versión a Node y a git y compara nxy con la última versión que la shell ya había visto.
+
+```
+  ✓ nxy                2.10.0, la última que se vio
+  ✓ Node               24.16.0, de nxy
+  ! Pi                 1.10.0: anda, pero nxy se probó con la 1.11.0
+                       Arreglo: npm i -g @earendil-works/pi-coding-agent@1.11.0
+  ✓ Proveedor          anthropic, con tu cuenta
+  ! Búsqueda en la web falta: la shell anda sin ella
+                       Arreglo: nxy shell --check
+  ✓ Memoria            se lee bien; guardadas: 214; 3 MB
+  ✓ git                2.52.0
+  ✓ Terminal           130 × 40, colores completos
+
+  Anda, con 2 avisos.  No cambié nada ni mandé nada.
+  Para pedir ayuda: nxy doctor --copy copia este resumen sin rutas ni datos tuyos.
+```
+
+- `✓` está bien, `!` anda pero conviene arreglarlo, `×` la shell no anda sin eso y `·` no se puede saber así (el tamaño y los colores sin una terminal).
+- Termina con 1 sólo si hay algún `×` (Node, Pi o el proveedor); con avisos termina con 0.
+- Lo que no se puede saber sin abrir Pi lo dice: si la búsqueda en la web carga, y la cuenta de Claude cuando no está en un archivo (en macOS queda en el llavero).
+- `nxy doctor --copy` copia el mismo resumen para pegarlo al pedir ayuda, sin rutas, claves, usuario ni nombre del proyecto. Un proveedor que hayas definido vos figura como «otro». No lo manda a ningún lado.
 
 ## La confianza en la carpeta
 
@@ -167,7 +194,7 @@ El modo dice cuánto pregunta la charla. Son cuatro, y los pasos se ven igual en
 
 `/mode` muestra los cuatro, con lo que hace cada uno y `✓ en uso` en el de la charla. Enter elige el modo sólo para esta charla, también a mitad de un turno: vale desde el paso siguiente. `Ctrl+S` lo guarda además para las charlas nuevas (`shell.mode` en tu config), Yolo incluido; con Enter nunca se guarda. `/mode yolo` (o `manual`, `dynamic`, `auto`) lo elige directo, sin la lista y sólo para esta charla. Ninguno viene elegido salvo Manual, y al elegir Auto avisa que hace pedidos de más al modelo.
 
-Al abrir, `nxy shell --mode dynamic` (o `manual`, `auto`, `yolo`) elige para esa vez. La opción `--no-ask` ya no existe: la reemplaza `--mode yolo`. Sin `--mode` vale `shell.mode`, y sin él, Manual. El modo no se guarda con la charla: al pasar a otra con `/sessions` se elige de nuevo así.
+Al abrir, `nxy shell --mode dynamic` (o `manual`, `auto`, `yolo`) elige para esa vez. La opción `--no-ask` ya no existe: la reemplaza `--mode yolo`. Sin `--mode` vale `shell.mode`, y sin él, Manual. El modo no se guarda con la charla: al pasar a otra con `/sessions` se elige de nuevo así. `shell.mode` también se elige en [`/config`](#config), en Permisos.
 
 En una carpeta en la que no confiás arranca en Manual, sea cual sea `shell.mode`; `--mode` y `/mode` sí valen ahí, porque los escribís vos. El `shell.mode` de la config de un repo se ignora, `nxy config set` no lo acepta y el modelo no puede cambiar el modo ([configuración](configuracion.md)). En Dinámico, Auto y Yolo la pantalla dice siempre cuál es (`modo Dinámico`, `modo Auto`, `modo Yolo`); en Manual no dice nada.
 
@@ -264,6 +291,8 @@ Los permisos y las preguntas del agente se contestan eligiendo. Las opciones tom
 Lo que abrís vos (las listas, `/help`, `/memory`, `/update`) se ve en una ventana sobre la charla, que queda atenuada detrás con su caja y su panel, con las teclas adentro y el mismo color de marco en todas. La ventana deja aire alrededor y lo que no entra se recorre, con la misma barra de recorrido de la charla en su borde derecho; sólo en una terminal de menos de 80 columnas o 24 renglones ocupa todo. En el inicio, sin charla detrás, la lista queda debajo de la marca. Los permisos y las preguntas del agente no usan la ventana: van en el lugar de la caja y cierran la que estuviera abierta.
 
 Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí o no de instalar y actualizar se contestan igual: `↑↓` eligen, Enter confirma y Esc cierra sin cambiar nada. Sólo `/model`, `/sessions` y `/login` tienen un renglón **Buscar** que recibe lo que escribís y achica la lista; en las demás escribir no hace nada. En `/model` cada modelo muestra a la derecha su esfuerzo, el de la elegida entre `‹ ›` (`←→` lo cambia), y el que está en uso lleva `✓ en uso`; en una ventana angosta no se ve el esfuerzo de los otros.
+
+**Borrar una charla.** En `/sessions`, Supr sobre una charla pregunta antes, con **No** marcado; Esc tampoco borra. No se puede deshacer. Se borra también la copia que guarda Pi: primero esa y después la de nxy, así que si la de Pi no se puede borrar no se borra nada, la charla sigue en la lista, se dice por qué y se puede probar de nuevo. De Pi sólo se borra el archivo que esa charla anotó, si es un `.jsonl` común (no un enlace) que empieza como una charla de Pi de esta carpeta; si no lo es, no se toca y se avisa. La charla abierta, acá o en otra ventana, no se borra.
 
 | Pregunta | Opciones | Viene marcada |
 | --- | --- | --- |
@@ -387,7 +416,46 @@ Pueden ir varias, hasta 6 MB por mensaje. Una de más de 2000 px de lado o 3 MB 
 
 El título de la terminal dice siempre cómo va, con el nombre del proyecto: trabajando, te espera, terminó o falló. Al salir, o mientras la terminal está con el programa de un proveedor, vuelve el título de antes.
 
-Además suena una vez cuando termina un turno o te hace una pregunta, sólo si hace 10 segundos que no tocás una tecla: un tono bajo y corto en Windows y la campana de la terminal en el resto. Lo que frenaste vos no suena. Se apaga con `nxy config set shell.sound false`.
+Además suena cuando termina un turno, cuando falla y cuando te hace una pregunta, cada uno con su tono, y sólo si hace 10 segundos que no tocás una tecla. Lo que frenaste vos no suena.
+
+| Qué pasó | Clave | De fábrica |
+| --- | --- | --- |
+| Terminó | `shell.sound_done` | `soft` (suave) |
+| Falló | `shell.sound_failed` | `low` (grave) |
+| Te espera | `shell.sound_waiting` | `double` (doble) |
+
+Cualquiera de los tres puede ser `soft`, `low` o `double`: `nxy config set shell.sound_done double`. Los segundos sin teclas son `shell.sound_after` (5, 10, 30 o 60). El sonido se apaga con `nxy config set shell.sound false`.
+
+En Linux y macOS sólo está la campana de la terminal: los tonos se distinguen por cuántas veces suena (suave una, doble dos, grave tres). Una terminal que junta las campanas o las tiene apagadas no deja distinguirlos.
+
+**Charla casi llena.** Al llegar el contexto al 80% de lo que falta para resumir (o, si no se sabe, de lo que admite el modelo), lo dice en la charla y, si no estás, suena con el tono de «te espera». Avisa una vez: vuelve a hacerlo sólo si el uso baja de ese porcentaje y lo pasa otra vez. El porcentaje es `shell.context_notice` (70, 80 o 90; 0 lo apaga).
+
+## /config
+
+`/config` abre una ventana con las opciones por grupo, cada una con su valor y de quién es: **tuya**, **de fábrica** o **del proyecto**. Es la misma configuración que `nxy config` (`~/.nxy/config.json`), sin otro archivo, y al guardar no se pierde lo demás que tenga.
+
+| Grupo | Opciones | Cuándo vale el cambio |
+| --- | --- | --- |
+| Charlas nuevas | modelo, esfuerzo (los que admite ese modelo) e idioma | desde la próxima charla; el idioma, al volver a abrir |
+| Sonido | avisar con sonido, los tres tonos y los segundos sin teclas | en el momento |
+| Avisos | charla casi llena y versión nueva | en el momento; versión nueva, al volver a abrir |
+| Permisos | el modo: Manual, Dinámico, Auto o Yolo. Con Auto dice que gasta más: hace un pedido de más al modelo por cada acción | desde la próxima charla |
+| Web | buscar en la web y el buscador: de fábrica **automático**, que pasa a otro si uno falla; con uno fijo no se usa otro. Si la búsqueda falta o quedó incompleta, también instalarla | buscar, al volver a abrir; el buscador, desde la próxima charla |
+| Pantalla | animación | en el momento |
+| Actualizar | versiones estables o de prueba (sólo en la shell instalada) | en el próximo `/update` |
+
+| Tecla | Qué hace |
+| --- | --- |
+| `↑↓` | mueve |
+| `←→` | cambia el valor |
+| `Supr` | vuelve a la de fábrica; en «Buscar en la web», primero retira tu sí |
+| `Enter` | en modelo, buscador y modo abre la lista y vuelve a `/config`; en las filas de sonido prueba el tono; en «Instalar la búsqueda» la instala |
+| escribir | busca; `Esc` borra la búsqueda |
+| `Esc` | cierra |
+
+Instalar la búsqueda usa la misma pantalla que instalar lo que le falta a un proveedor en `/login`: muestra versión, origen, tamaño y carpeta, y pregunta con el no marcado.
+
+Con **del proyecto**, el valor lo pone el `.nxy/config.json` del repo: tu cambio se guarda, pero no se nota ahí. Si tu `config.json` está roto, la ventana lo dice y no lo toca.
 
 ## La pantalla
 
@@ -457,11 +525,13 @@ El modelo puede buscar en la web y leer páginas y PDF con cualquier proveedor, 
 
 **Qué sale de tu PC.** Lo que se busca va al buscador, y cada dirección que se lee, a ese sitio. Con Exa sin clave, Exa puede usar la búsqueda para mejorar su servicio. Algunos buscadores contestan con un modelo, y entonces la búsqueda también le llega a ese proveedor.
 
-**El sí es uno solo.** Queda en `~/.nxy/shell/web.json`. Si ya habías dicho que sí a un buscador, ves la pregunta nueva una vez. Para que vuelva a preguntar, borrá ese archivo.
+**El sí es uno solo.** Queda en `~/.nxy/shell/web.json`. Si ya habías dicho que sí a un buscador, ves la pregunta nueva una vez. Para retirarlo y que vuelva a preguntar, borrá ese archivo.
 
-**Si un buscador falla o llega a su límite, se usa otro.** Lo decide pi-web-access, sin preguntar, y el paso dice cuál contestó. Sin elegir ninguno prueba en su orden automático; con `searchRouting` en `web-search.json`, en el tuyo y sólo por los motivos de `fallbackOn`. Lo que se pierde: no controlás de antemano a quién le llega cada búsqueda; puede ser cualquiera de los que tienen clave o cuenta, o uno que no la pide. Para que vaya siempre al mismo y a ningún otro, ponelo en `provider`. El modelo no elige el buscador, ni su modelo: lo que pida se quita.
+**Automático (de fábrica): si un buscador falla o llega a su límite, se usa otro.** Lo decide pi-web-access, sin preguntar, y el paso dice cuál contestó. Sin elegir ninguno prueba en su orden automático; con `searchRouting` en `web-search.json`, en el tuyo y sólo por los motivos de `fallbackOn`. Lo que se pierde: no controlás de antemano a quién le llega cada búsqueda; puede ser cualquiera de los que tienen clave o cuenta, o uno que no la pide. El modelo no elige el buscador, ni su modelo: lo que pida se quita.
 
-**Usar otro buscador.** La extensión queda entera, con todos sus buscadores. Elegís uno con `provider` en `web-search.json`, en la carpeta de tu Pi (`~/.pi/agent/`), y ponés su clave en su variable de entorno (`BRAVE_API_KEY`, `TAVILY_API_KEY`, `PERPLEXITY_API_KEY`, etc.) o en ese archivo, según el [README de pi-web-access](https://github.com/nicobailon/pi-web-access#readme). nxy no muestra las claves ni se las da al modelo, y `web-search.json` queda bloqueado para él como los demás archivos con claves. El paso dice qué buscador se usó.
+**Fijo: va sólo a ese.** `nxy config set shell.searcher brave` ([configuración](configuracion.md)) hace que cada búsqueda vaya a ese buscador y a ningún otro; si falla, falla, y tanto la pregunta como el paso dicen que está fijo. Vale desde la próxima charla o apertura y sólo sale de tu configuración: un repo no lo puede elegir. `nxy config set shell.searcher auto` vuelve al automático. También se elige en [`/config`](#config), en Web, donde además se apaga la búsqueda, se retira tu sí con `Supr` y se instala si falta. En automático, un `provider` con un solo nombre en `web-search.json` también lo deja fijo, y se avisa igual.
+
+**Usar otro buscador.** La extensión queda entera, con todos sus buscadores. Elegís uno con `shell.searcher`, o con `provider` en `web-search.json`, en la carpeta de tu Pi (`~/.pi/agent/`), y ponés su clave en su variable de entorno (`BRAVE_API_KEY`, `TAVILY_API_KEY`, `PERPLEXITY_API_KEY`, etc.) o en ese archivo, según el [README de pi-web-access](https://github.com/nicobailon/pi-web-access#readme). nxy no muestra las claves ni se las da al modelo, y `web-search.json` queda bloqueado para él como los demás archivos con claves. El paso dice qué buscador se usó.
 
 **La página para revisar resultados** está apagada de fábrica. Se prende como en la extensión, con `"workflow": "summary-review"` en `web-search.json` (o con `/curator on` en tu Pi, si tiene pi-web-access): en cada búsqueda se abre en el navegador, el turno espera a que la contestes, ahí podés cambiar de buscador y el paso puede no listar las páginas. Se apaga sacando esa línea, poniendo `"workflow": "none"` o con `/curator off`. El modelo no la puede prender. Sin una terminal no se abre nunca, aunque la tengas prendida: no habría quién la conteste.
 
@@ -535,7 +605,7 @@ El plugin de Claude Code, en `~/.nxy/bin`, y tus datos en `~/.nxy` quedan como e
 | `stable` (por defecto) | Sólo versiones finales (`X.Y.Z`) |
 | `beta` | La más alta de todas: betas (`X.Y.Z-beta.N`), candidatas (`X.Y.Z-rc.N`) y finales |
 
-El canal se elige con `nxy update --channel beta` y se vuelve con `nxy update --channel stable`, que ofrece la última estable aunque sea menor que la beta que tenés. Se guarda en tu carpeta de usuario: un repo no lo cambia. Si todavía no hay ninguna estable de la shell, el canal queda en `stable` y seguís con la beta hasta que salga una.
+El canal se elige con `nxy update --channel beta` y se vuelve con `nxy update --channel stable`, que ofrece la última estable aunque sea menor que la beta que tenés. Se guarda en tu carpeta de usuario: un repo no lo cambia. En la shell también se elige en [`/config`](#config), en Versiones (estables o de prueba). Si todavía no hay ninguna estable de la shell, el canal queda en `stable` y seguís con la beta hasta que salga una.
 
 ## `nxy update`
 

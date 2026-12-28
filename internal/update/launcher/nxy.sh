@@ -7,7 +7,7 @@ dir=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 
 # Los demas comandos son del plugin, si esta.
 case "${1-}" in
-  ''|shell|update|config|version) ;;
+  ''|shell|update|config|doctor|version) ;;
   *)
     plugin=$(dirname "$dir")/bin/nxy.cmd
     [ -f "$plugin" ] && exec sh "$plugin" "$@"

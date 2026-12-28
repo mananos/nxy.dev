@@ -869,7 +869,7 @@
     {
       "id": "shell.sound",
       "label": "Sonido de nxy shell",
-      "value": null,
+      "value": true,
       "source": "default",
       "options": [
         true,
@@ -940,6 +940,266 @@
             "--repo"
           ],
           "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
+    },
+    {
+      "id": "shell.sound_done",
+      "label": "Tono al terminar en nxy shell",
+      "value": "soft",
+      "source": "default",
+      "options": [
+        "soft",
+        "low",
+        "double"
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_done",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_done",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
+    },
+    {
+      "id": "shell.sound_failed",
+      "label": "Tono al fallar en nxy shell",
+      "value": "low",
+      "source": "default",
+      "options": [
+        "soft",
+        "low",
+        "double"
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_failed",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_failed",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
+    },
+    {
+      "id": "shell.sound_waiting",
+      "label": "Tono cuando nxy shell te espera",
+      "value": "double",
+      "source": "default",
+      "options": [
+        "soft",
+        "low",
+        "double"
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_waiting",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_waiting",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
+    },
+    {
+      "id": "shell.sound_after",
+      "label": "Segundos sin teclas antes del sonido",
+      "value": 10,
+      "source": "default",
+      "options": [
+        5,
+        10,
+        30,
+        60
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_after",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.sound_after",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
+    },
+    {
+      "id": "shell.context_notice",
+      "label": "Aviso de charla casi llena (%)",
+      "value": 80,
+      "source": "default",
+      "options": [
+        0,
+        70,
+        80,
+        90
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.context_notice",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
+          "planned": false
+        },
+        {
+          "id": "set_repo",
+          "label": "Cambiar en este repo",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.context_notice",
+            "{value}",
+            "--repo"
+          ],
+          "confirm": "Guarda en .nxy/config.json del repo",
+          "planned": false
+        }
+      ]
+    },
+    {
+      "id": "shell.searcher",
+      "label": "Buscador de nxy shell",
+      "value": "auto",
+      "source": "default",
+      "options": [
+        "auto",
+        "anysearch",
+        "baizhi",
+        "bocha",
+        "brave",
+        "ceramic",
+        "cloudflare",
+        "deepseek",
+        "degoog",
+        "duckduckgo",
+        "exa",
+        "firecrawl",
+        "gemini",
+        "jina",
+        "kagi",
+        "keenable",
+        "kimi",
+        "linkup",
+        "mistral",
+        "ninerouter",
+        "ollama",
+        "openai",
+        "parallel",
+        "parallel-mcp",
+        "perplexity",
+        "querit",
+        "searchinfinity",
+        "searxng",
+        "tabstack",
+        "tavily",
+        "tinyfish",
+        "valyu",
+        "xai",
+        "you",
+        "zai"
+      ],
+      "actions": [
+        {
+          "id": "set",
+          "label": "Cambiar",
+          "argv": [
+            "nxy",
+            "config",
+            "set",
+            "shell.searcher",
+            "{value}"
+          ],
+          "confirm": "Guarda en ~/.nxy/config.json",
           "planned": false
         }
       ]

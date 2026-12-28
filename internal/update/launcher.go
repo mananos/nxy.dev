@@ -28,7 +28,7 @@ const FailedEnv = "NXY_SHELL_FAILED"
 // the plugin.
 func Owns(command string) bool {
 	switch command {
-	case shellName, "update", "config", "version":
+	case shellName, "update", "config", "doctor", "version":
 		return true
 	}
 	return false
@@ -66,7 +66,7 @@ func Launchers(dir string) error {
 func Launcher(exe, command string) (string, bool) {
 	verDir := filepath.Dir(exe)
 	bin := filepath.Dir(verDir)
-	if command != shellName && command != "update" || filepath.Base(bin) != "bin" || !isVersion(filepath.Base(verDir)) {
+	if command != shellName && command != "update" && command != "doctor" || filepath.Base(bin) != "bin" || !isVersion(filepath.Base(verDir)) {
 		return "", false
 	}
 	dir := filepath.Join(filepath.Dir(bin), shellName)

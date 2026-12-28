@@ -1,6 +1,7 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -85,6 +86,17 @@ func (s Source) daily(ctx context.Context, dir string, now time.Time) (news, err
 		unlock()
 	}
 	return n, nil
+}
+
+// Found is the highest version of the channel of the shell in dir that was found
+// the last times it asked, or empty. It does not ask nor write.
+func Found(dir string) string {
+	state, err := ReadState(dir)
+	n := readNews(dir)
+	if err != nil || n.Channel != cmp.Or(state.Channel, Stable) || !isVersion(n.Version) {
+		return ""
+	}
+	return n.Version
 }
 
 // readNews gives what was noted in dir; a broken file is as if there were none.

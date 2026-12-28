@@ -8,10 +8,10 @@ import (
 // window is what tells a person who looks elsewhere: the title of the window of
 // the terminal and a sound. Each system has its own.
 type window interface {
-	keep()            // the title there is now, before the first set
-	set(title string) // the title
-	back()            // gives back the title kept
-	chime()           // a short and soft sound
+	keep()             // the title there is now, before the first set
+	set(title string)  // the title
+	back()             // gives back the title kept
+	chime(tone string) // a short sound: soft, low or double
 }
 
 // Title sets the title of the window, without its control characters; the one of
@@ -35,12 +35,13 @@ func (t *Terminal) Title(title string) {
 	t.window.set(title)
 }
 
-// Chime sounds once; not while the terminal is lent or closed.
-func (t *Terminal) Chime() {
+// Chime sounds once with a tone, soft, low or double, and any other is soft; not
+// while the terminal is lent or closed.
+func (t *Terminal) Chime(tone string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.lease != nil {
-		t.window.chime()
+		t.window.chime(tone)
 	}
 }
 

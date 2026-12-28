@@ -18,14 +18,15 @@ func (s *screen) Title(title string) {
 	s.order = append(s.order, "title "+title)
 }
 
-func (s *screen) Chime() {
+func (s *screen) Chime(tone string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.chimes++
+	s.tones = append(s.tones, tone)
 }
 
 func (q *quiet) Title(string) { q.titles.Add(1) }
-func (q *quiet) Chime()       {}
+func (q *quiet) Chime(string) {}
 
 func (s *screen) notified() (titles []string, chimes int) {
 	s.mu.Lock()
@@ -81,7 +82,7 @@ func TestNotify(t *testing.T) {
 	}
 
 	t.Run("the states, each title written once, and a sound at each end and question", func(t *testing.T) {
-		w := busy(t, Config{Away: -1})
+		w := busy(t, Config{Alerts: Alerts{Away: -1}})
 		w.chimed(0)
 		w.happen(question)
 		w.titled(waiting)
@@ -102,7 +103,7 @@ func TestNotify(t *testing.T) {
 	})
 
 	t.Run("a turn that failed is said so, until another thing ends", func(t *testing.T) {
-		w := busy(t, Config{Away: -1})
+		w := busy(t, Config{Alerts: Alerts{Away: -1}})
 		w.happen(chat.Event{Type: chat.TurnEnded, Result: chat.Failed, Text: "se rompió"})
 		w.titled("falló · nxy.dev")
 		w.expect("Falló")
@@ -125,7 +126,7 @@ func TestNotify(t *testing.T) {
 	})
 
 	t.Run("a sound once that long went by without keys", func(t *testing.T) {
-		w := busy(t, Config{Away: 200 * time.Millisecond})
+		w := busy(t, Config{Alerts: Alerts{Away: 200 * time.Millisecond}})
 		time.Sleep(300 * time.Millisecond)
 		w.happen(ended)
 		w.titled(done)
@@ -133,7 +134,7 @@ func TestNotify(t *testing.T) {
 	})
 
 	t.Run("no sound for what the person stopped", func(t *testing.T) {
-		w := busy(t, Config{Away: -1})
+		w := busy(t, Config{Alerts: Alerts{Away: -1}})
 		w.type_("\x1b")
 		w.asked()
 		w.happen(chat.Event{Type: chat.TurnEnded, Result: chat.Stopped})
@@ -152,7 +153,7 @@ func TestNotify(t *testing.T) {
 	})
 
 	t.Run("turned off, only the title", func(t *testing.T) {
-		w := busy(t, Config{Away: -1, NoSound: true})
+		w := busy(t, Config{Alerts: Alerts{Away: -1, Mute: true}})
 		w.happen(question)
 		w.titled(waiting)
 		w.happen(ended)

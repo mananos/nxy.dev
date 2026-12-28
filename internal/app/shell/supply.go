@@ -117,6 +117,10 @@ func (s *shell) install(p chat.Provider, missing Supply) {
 // to sign in.
 func (s *shell) installEnded(t supplied) {
 	name := s.installs.installed(t.err)
+	if t.provider.ID == searchAddon {
+		s.searchInstalled(t.err)
+		return
+	}
 	if t.err != nil {
 		s.note("error", s.Words.Say("shell.supply.failed", "provider", name, "why", s.Words.Error(t.err), "id", t.provider.ID))
 		return

@@ -35,7 +35,11 @@ func (s *Session) webLaunch() (args, env []string) {
 		review = "off"
 	}
 	// both are always said, so that nothing inherited decides them
-	env = []string{"NXY_WEB=", "NXY_WEB_REVIEW=" + review}
+	searcher := ""
+	if _, known := searcherInfo[s.opts.Searcher]; known {
+		searcher = s.opts.Searcher
+	}
+	env = []string{"NXY_WEB=", "NXY_WEB_REVIEW=" + review, "NXY_WEB_SEARCHER=" + searcher}
 	if _, theirs := personAddon(Web, s.opts.Env); theirs {
 		return nil, env
 	}

@@ -139,6 +139,17 @@ Más en [Instalación](instalacion.md#si-algo-no-anda).
 | `nxy: --by tiene que ser day \| week \| session \| model \| agent` | `nxy trend --by` con otro valor | Usá uno de los cinco |
 | `nada que importar: la 1.x no dejó memoria ni archivos de review o filtro para <carpeta>` | `nxy legacy import` en un repo sin datos de la 1.x | Nada |
 
+### `nxy doctor`
+
+Más en [La shell instalada](shell.md#nxy-doctor). Cada renglón dice qué revisó, qué encontró y, si hace falta, el arreglo.
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `Todo en orden.` · `Anda, con <n> avisos.` | La shell anda; los avisos (`!`) conviene arreglarlos | Seguí el renglón `Arreglo:` de cada uno |
+| `No anda todavía: arreglá lo marcado con ×.` | Falta Node, Pi o el proveedor; termina con 1 | Seguí el arreglo de cada `×` |
+| `no se pudo copiar el resumen: <causa>` | `--copy` no encontró cómo copiar | Copiá lo que quedó en la pantalla |
+| `uso: nxy doctor [--copy]` | Otra opción | Usá `nxy doctor` o `nxy doctor --copy` |
+
 ### `nxy shell`: la memoria
 
 Más en [La shell instalada](shell.md#memoria). Se muestran una vez al abrir o cambiar de charla; sin una terminal, por la salida de errores. Si abrís `/memory` así, muestra el mismo aviso en el lugar de la lista.
@@ -199,11 +210,27 @@ Más en [La shell instalada](shell.md#buscar-en-la-web).
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
 | `Buscar en la web` y `Va a <buscador>, <con tu cuenta, tu clave o sin ninguna>.` … `Si falla, puede ir a otro buscador: el paso dice a cuál fue.` · `No se puede saber a qué buscador va.` | La primera búsqueda pide tu sí; es uno solo para la web | **Sí, y no preguntar más** vale para cualquier buscador; si no se sabe a cuál va, sólo podés permitirla esa vez |
-| `No está la búsqueda en la web y la shell anda sin ella. …` · `La búsqueda en la web quedó incompleta …` | Al abrir: no está instalada o quedó a medias | `nxy shell --check`; o `nxy config set shell.web false` para no ver más el aviso |
+| `No está la búsqueda en la web y la shell anda sin ella. …` · `La búsqueda en la web quedó incompleta …` | Al abrir sin terminal y sin haberla ofrecido: no está instalada o quedó a medias | `nxy shell --check`; o `nxy config set shell.web false` para no ver más el aviso |
 | `Bloqueada la búsqueda en la web (<qué>): …` | Sin una terminal y sin el sí guardado | Abrí `nxy shell` en una terminal; si dice a qué buscador iba, elegí **Sí, y no preguntar más** |
 | `es de tu red: no se abre` | La dirección es de esta PC o de tu red local | Nada: siempre queda bloqueada |
 | `sin conexión` | No se llegó al buscador | Revisá la red; la charla sigue |
 | `<buscador> llegó a su límite` (o `… límite gratis`) · `el buscador llegó a su límite` | El buscador no toma más búsquedas por ahora | Probá más tarde, o sumá la clave de otro buscador |
+
+### `nxy shell`: `/config`
+
+Más en [La shell instalada](shell.md#config).
+
+| Ves | Qué significa | Qué hacés |
+| --- | --- | --- |
+| `del proyecto` · `tu cambio no se nota acá` | El valor lo pone el `.nxy/config.json` del repo | Cambialo en ese archivo si querés que se note |
+| `sin elegir` · `el del modelo` | No hay modelo o esfuerzo guardado para las charlas nuevas | Elegilo si querés fijarlo |
+| `gasta más` | El modo de las charlas nuevas es Auto, que hace un pedido de más por cada acción | Elegí otro modo si no querés pagarlo |
+| `Supr retira tu sí` | Diste el sí a la búsqueda en la web | `Supr` lo retira: la próxima búsqueda vuelve a preguntar |
+| `si falla, usa otro` · `fijo: si falla no usa otro` | Buscador automático o fijo | Elegí `automático` para que pase a otro |
+| `pide clave` · `pide clave o cuenta` · `pide tu servidor` | Lo que necesita ese buscador para andar | Ver [Usar otro buscador](shell.md#buscar-en-la-web) |
+| `falta` · `incompleta`, en `Instalar la búsqueda` | La búsqueda en la web no está o quedó a medias | Enter la instala |
+| `La búsqueda en la web quedó instalada.` | Terminó la instalación | Nada |
+| `<ruta> está roto` | Tu `config.json` no es un JSON válido y no se toca | Arreglalo a mano |
 
 ### `nxy shell`: los modos
 
@@ -253,6 +280,9 @@ Más en [La shell instalada](shell.md).
 | `Sin una terminal no se pregunta ni se instala: …` | Falta algo y no hay a quién preguntarle | Corré `nxy shell --check` en una terminal |
 | `Tu Pi es la <versión> y nxy se probó con la <versión>. …` · `El Pi de nxy es la <versión> …` | La shell abre igual con un Pi más viejo que el probado | Corré el comando que muestra |
 | `Proveedor: listo (<proveedores>)` · `Proveedor: falta` · `Puente de Claude: instalado` · `Está todo.` | Lo que halló `--check` | Sin proveedor: entrá con `/login` en `nxy shell` |
+| `La shell anda. Pendiente: <qué>.` | La shell anda, pero falta la búsqueda en la web o hay algo viejo | Si la ofrece, aceptala; para Pi, corré el comando que muestra |
+| `¿Instalo la búsqueda en la web?` | Al abrir, una sola vez: falta o quedó incompleta | «Sí, instalarla» con `↑` y Enter; Enter solo o Esc es «Ahora no» |
+| `Podés instalarla cuando quieras con: nxy shell --check` | Elegiste «Ahora no»; no vuelve a preguntar | Nada, o `nxy shell --check` |
 | `Búsqueda en la web: instalada` · `… falta` · `… incompleta` · `… es vieja (…)` · `… no carga (<por qué>)` | Lo que halló `--check` de la búsqueda, que es opcional | Si la ofrece, podés instalarla; que falte no hace terminar con 1 |
 | `No se pudo instalar la búsqueda en la web: <causa>` · `No se instaló la búsqueda en la web …` | Falló la instalación o no la elegiste; la shell anda sin ella | Para reintentar, `nxy shell --check` |
 

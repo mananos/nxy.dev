@@ -217,6 +217,114 @@ func TestConfigShellLang(t *testing.T) {
 	}
 }
 
+func TestConfigShellKeys(t *testing.T) {
+	isolate(t)
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	userCfg := filepath.Join(os.Getenv("NXY_HOME"), "config.json")
+	repoCfg := filepath.Join(repo, ".nxy", "config.json")
+	show := func() string {
+		_, out, _ := runCmd(t, "", "config", "show", "--cwd", repo)
+		return out
+	}
+	row := func(key, value, source string) string {
+		return fmt.Sprintf("  %-32s %-8s (%s)\n", key, value, source)
+	}
+
+	out := show()
+	for _, c := range [][2]string{
+		{"shell.sound_done", "soft"}, {"shell.sound_failed", "low"}, {"shell.sound_waiting", "double"},
+		{"shell.sound_after", "10"}, {"shell.context_notice", "80"}, {"shell.searcher", "auto"},
+	} {
+		if !strings.Contains(out, row(c[0], c[1], "predeterminado")) {
+			t.Errorf("default of %s is not %s:\n%s", c[0], c[1], out)
+		}
+	}
+
+	for _, c := range [][2]string{
+		{"shell.sound_done", "double"}, {"shell.sound_failed", "soft"}, {"shell.sound_waiting", "low"},
+		{"shell.sound_after", "30"}, {"shell.context_notice", "0"}, {"shell.searcher", "brave"},
+	} {
+		if code, out, _ := runCmd(t, "", "config", "set", c[0], c[1], "--cwd", repo); code != 0 {
+			t.Fatalf("set %v (%d): %s", c, code, out)
+		}
+		if out := show(); !strings.Contains(out, row(c[0], c[1], "usuario")) {
+			t.Errorf("show after set %v:\n%s", c, out)
+		}
+	}
+	// the numbers are saved as numbers
+	saved, _ := os.ReadFile(userCfg)
+	for _, want := range []string{`"sound_after": 30`, `"context_notice": 0`} {
+		if !strings.Contains(string(saved), want) {
+			t.Errorf("missing %s:\n%s", want, saved)
+		}
+	}
+
+	for _, c := range [][2]string{
+		{"shell.sound_done", "loud"}, {"shell.sound_after", "7"}, {"shell.sound_after", "soon"},
+		{"shell.context_notice", "101"}, {"shell.context_notice", "true"}, {"shell.searcher", "nope"},
+	} {
+		code, out, _ := runCmd(t, "", "config", "set", c[0], c[1], "--cwd", repo)
+		after, _ := os.ReadFile(userCfg)
+		if code != 1 || !strings.Contains(out, "valor inválido para "+c[0]) || string(after) != string(saved) {
+			t.Errorf("%v (%d): %s", c, code, out)
+		}
+	}
+
+	// a repo does not choose the searcher
+	code, out, _ := runCmd(t, "", "config", "set", "shell.searcher", "exa", "--repo", "--cwd", repo)
+	if _, err := os.Stat(repoCfg); code != 1 || !strings.Contains(out, "shell.searcher") || err == nil {
+		t.Errorf("set --repo (%d): %s", code, out)
+	}
+	if err := os.MkdirAll(filepath.Dir(repoCfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(repoCfg, []byte(`{"shell":{"searcher":"exa"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := show(); !strings.Contains(out, row("shell.searcher", "brave", "usuario")) {
+		t.Errorf("the repo chose the searcher:\n%s", out)
+	}
+	cfg, err := newViewSource(nil, os.Getenv, repo, time.Now, time.UTC).Config(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, s := range cfg.Settings {
+		if s.ID != "shell.searcher" {
+			continue
+		}
+		found = true
+		if s.Value != "brave" || s.Source != "user" || len(s.Actions) != 1 {
+			t.Errorf("view of shell.searcher: %+v", s)
+		}
+	}
+	if !found {
+		t.Error("the view has no shell.searcher")
+	}
+
+	// every searcher the shell knows can be chosen
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "host", "pi", "searchers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var known map[string]any
+	if err := json.Unmarshal(raw, &known); err != nil {
+		t.Fatal(err)
+	}
+	field, _ := configedit.Lookup("shell.searcher")
+	if len(field.Options) != len(known)+1 {
+		t.Errorf("searchers: %d options, %d known", len(field.Options), len(known))
+	}
+	for name := range known {
+		if ok, why := configedit.Validate("shell.searcher", name); !ok {
+			t.Error(why)
+		}
+	}
+}
+
 func TestConfigCacheTTL(t *testing.T) {
 	isolate(t)
 	settings := filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")

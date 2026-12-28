@@ -128,6 +128,8 @@ type Web struct {
 	Part   int       `json:"part,omitempty"`
 	Parts  int       `json:"parts,omitempty"`
 	Reason WebReason `json:"reason,omitempty"` // empty if it could, or if it is not known why not
+	// Fixed says a search went to a fixed searcher: it does not go to another.
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 // Lines is how many lines an edit added and removed.
@@ -342,6 +344,8 @@ type Search struct {
 	Account bool `json:"account,omitempty"`
 	// Reuses says the searcher may use what is searched.
 	Reuses bool `json:"reuses,omitempty"`
+	// Fixed says that if it fails the search goes to no other.
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 // Harm is what a command destroys.
