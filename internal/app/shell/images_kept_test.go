@@ -108,6 +108,7 @@ func TestImagesKept(t *testing.T) {
 		w.find("ya mira [imagen 1]")
 		w.type_(ctrlQ)
 		w.find("¿Con cuál seguimos?")
+		w.find("Vidente") // Enter chooses nothing while it loads
 		w.type_("vid\r")
 		select {
 		case got := <-p.chosen:
