@@ -243,6 +243,7 @@ func TestShellSessions(t *testing.T) {
 		w := startWith(t, newEngine(), Config{Sessions: s, ID: "ahora"})
 		w.happen(chat.Event{Type: chat.TurnStarted})
 		w.type_("/sessions\r")
+		w.expect("Elegí la charla") // the start names the other one too
 		w.expect("La otra")
 		w.type_("\r")
 		w.expect("frenalo")
@@ -292,6 +293,7 @@ func TestShellSessions(t *testing.T) {
 		}
 		w := startWith(t, newEngine(), Config{Sessions: s, ID: "ahora"})
 		w.type_("/sessions\r")
+		w.expect("Elegí la charla")
 		w.expect("La otra")
 		w.type_("\r")
 		s.chose(t, "a")

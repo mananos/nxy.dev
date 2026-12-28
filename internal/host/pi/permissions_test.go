@@ -210,7 +210,7 @@ func TestPermissions(t *testing.T) {
 	})
 
 	t.Run("without asking", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.free("bash", ls)
 		c.free("write", `{"path":"b"}`)
 		if got := c.verdicts(); !reflect.DeepEqual(got, []string{allowed, allowed}) {
@@ -257,7 +257,7 @@ func TestPermissions(t *testing.T) {
 
 	for name, noAsk := range map[string]bool{"asking": false, "without asking": true} {
 		t.Run("files with keys are blocked, "+name, func(t *testing.T) {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			put(t, c, ".env")
 			for _, call := range [][2]string{
 				{"read", `{"path":".env"}`},
@@ -293,7 +293,7 @@ func TestPermissions(t *testing.T) {
 		})
 
 		t.Run("a command that names keys always asks, "+name, func(t *testing.T) {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			// allowed for the whole chat while it named nothing
 			const glob = `{"command":"cat .e*"}`
 			if noAsk {
@@ -327,7 +327,7 @@ func TestPermissions(t *testing.T) {
 
 	for name, noAsk := range map[string]bool{"asking": false, "without asking": true} {
 		t.Run("a command that deletes or overwrites always asks, "+name, func(t *testing.T) {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			// allowed for the whole chat while it overwrote nothing
 			const write = `{"command":"echo x > a.txt"}`
 			if noAsk {
@@ -381,7 +381,7 @@ func TestPermissions(t *testing.T) {
 
 	for name, noAsk := range map[string]bool{"asking": false, "without asking": true} {
 		t.Run("a write counts its lines, "+name, func(t *testing.T) {
-			c := open(t, Options{NoAsk: noAsk})
+			c := open(t, Options{Mode: unasked(noAsk)})
 			write := func(file, content string) *chat.Lines {
 				t.Helper()
 				input, _ := json.Marshal(map[string]string{"path": file, "content": content})
@@ -437,7 +437,7 @@ func TestPermissions(t *testing.T) {
 	})
 
 	t.Run("the output of grep hides the files with keys", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		put(t, c, ".env")
 		put(t, c, "sub/.env.local")
 		c.send("salida a.go:1: visible\n.env:1: ZAFIRO\n.env-2- RUBI\nsub/.env.local:3: OPALO\n.env.example:1: plantilla\n\n[1 matches limit reached]")

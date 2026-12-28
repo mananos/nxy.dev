@@ -38,6 +38,8 @@ type MenuEntry struct {
 	Group   string
 	Text    string
 	Current bool // the one in use
+	// About says what the entry is, under its name; empty says nothing.
+	About string
 	// Levels are those to choose from of the entry, and Level the one marked,
 	// -1 for none.
 	Levels []string
@@ -116,6 +118,10 @@ func menuBody(w *words.Words, m Menu, width, n int, framed, noColor bool) (title
 	return title, append(search, rows...), cursorRow, cursorCol, through
 }
 
+// airy reports whether the list has more room: those of the models and of the
+// modes.
+func (m Menu) airy() bool { return (m.Kind == MenuModel || m.Kind == MenuMode) && !m.Info }
+
 // menuMargins are the cells of the lines of a list of width cells and those
 // before them. airy has an empty row over and under its entries.
 func menuMargins(m Menu, width int, framed bool) (inner, indent int, airy bool) {
@@ -125,7 +131,7 @@ func menuMargins(m Menu, width int, framed bool) (inner, indent int, airy bool) 
 		return width, 0, false
 	}
 	inner = max(width-4, 2)
-	if m.Kind == MenuModel && !m.Info {
+	if m.airy() {
 		return max(inner-1, 2), 2, true
 	}
 	return inner, 1, false
@@ -326,6 +332,9 @@ func (c entryColumns) entry(e MenuEntry, chosen bool) []line {
 			under = []line{{spans: []span{{"    " + said, look}}, cut: true}}
 		}
 	}
+	if e.About != "" {
+		under = append(under, line{spans: []span{{"    " + oneLine(e.About), dim}}, cut: true})
+	}
 	return append([]line{{spans: spans, cut: true}}, under...)
 }
 
@@ -415,6 +424,9 @@ func menuEntries(w *words.Words, m Menu, noColor bool) int {
 			n += note
 		}
 		entries = max(entries, n+levels, Width(oneLine(e.Group)))
+		if e.About != "" {
+			entries = max(entries, 4+Width(oneLine(e.About))) // under the name
+		}
 	}
 	return entries + 5 // the frame, the room at its sides and that of the models
 }

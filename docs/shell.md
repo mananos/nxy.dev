@@ -122,10 +122,101 @@ Mientras conversás, el modelo puede usar la memoria, sin el permiso de las dem�
 | Qué | Cuándo pregunta | Cómo se ve |
 | --- | --- | --- |
 | Guardar un aprendizaje: algo cierto del repo que costó averiguar | No pregunta | `Anotó` y lo anotado |
-| Guardar una regla: cómo se hacen las cosas de ahora en más | Siempre, también con `--no-ask`: muestra el texto exacto y la pregunta que resuelve, y sólo un sí la guarda | `Anotó` y la regla. Con no o Esc, `Anota … × no se guardó` |
+| Guardar una regla: cómo se hacen las cosas de ahora en más | Siempre, en los tres modos: muestra el texto exacto y la pregunta que resuelve, y sólo un sí la guarda | `Anotó` y la regla. Con no o Esc, `Anota … × no se guardó` |
 | Buscar en la memoria | No pregunta | `Buscó` y lo buscado |
 
 Sin una terminal los aprendizajes se guardan igual y ninguna regla. Si la base falla, el modelo se entera de que no se guardó. Sin memoria (una base que la shell no puede usar) el modelo no tiene estas herramientas.
+
+## Modos
+
+El modo dice cuánto pregunta la charla. Son tres, y los pasos se ven igual en todos. «Pregunta» es que no corre sin tu sí; «cada vez», que además no ofrece el sí para toda la charla y viene marcado en no.
+
+| Acción | Manual | Dinámico | Yolo |
+| --- | --- | --- | --- |
+| Leer y buscar en archivos | Corre | Corre | Corre |
+| Editar archivos del proyecto | Pregunta | Corre | Corre |
+| Comandos comunes | Pregunta | Corre | Corre |
+| Programas que nxy no conoce, también un `./deploy.sh` tuyo | Pregunta | Corre | Corre |
+| Herramientas de otras extensiones | Pregunta | Pregunta | Corre |
+| `git push` y `git pull --rebase` | Pregunta | Pregunta | Corre |
+| `git rebase` | Pregunta | Pregunta | Corre |
+| Abrir o mergear un PR | Pregunta | Pregunta | Corre |
+| Servidores: lo que cambia algo ([la lista](#servidores-y-producción)) | Pregunta | Pregunta | Corre |
+| Servidores: lo que sólo lee | Pregunta | Corre | Corre |
+| Servidores: lo que borra | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Comandos que no se pueden entender | Pregunta | Pregunta | Corre |
+| Borrar, pisar o descartar trabajo | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Un comando que nombra un archivo con claves | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Publicar un paquete | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Correr algo bajado de internet (`curl … \| sh`) | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Escribir fuera del proyecto o instalar para todo el sistema | Pregunta | Pregunta | Pregunta |
+| Leer, buscar o editar un archivo con claves | Queda bloqueado | Queda bloqueado | Queda bloqueado |
+| `git push --force`, en cualquiera de sus formas | Queda bloqueado | Queda bloqueado | Queda bloqueado |
+
+**Comandos comunes** son los que no caen en ninguna otra fila: `ls`, `cat`, `git status`, `git diff`, `git add`, `git commit`, `go test ./...`, `npm install`, `npm test`, `make`, `mkdir`. No hay una lista de permitidos: un programa que nxy no conoce corre si el comando se lee bien. En Manual, el sí para toda la charla vale para las ediciones de la carpeta o para ese comando exacto.
+
+**Para quién es cada uno.**
+
+- **Manual**, el de fábrica: para ver cada paso antes de que pase, en un repo que no conocés o cerca de producción.
+- **Dinámico** (`dynamic`): para el trabajo de todos los días. Edita y corre lo común, y frena antes de lo que sale de tu PC o no se entiende.
+- **Yolo**: para dejarlo trabajando en un repo tuyo donde un push o un despliegue de más no te preocupa. Igual pregunta antes de borrar, publicar o escribir afuera.
+
+### Cambiarlo
+
+`/mode` muestra los tres, con lo que hace cada uno y `✓ en uso` en el de la charla. Enter elige el modo sólo para esta charla, también a mitad de un turno: vale desde el paso siguiente. `Ctrl+S` lo guarda además para las charlas nuevas (`shell.mode` en tu config), Yolo incluido; con Enter nunca se guarda. `/mode yolo` (o `manual`, `dynamic`) lo elige directo, sin la lista y sólo para esta charla.
+
+Al abrir, `nxy shell --mode dynamic` (o `manual`, `yolo`) elige para esa vez. La opción `--no-ask` ya no existe: la reemplaza `--mode yolo`. Sin `--mode` vale `shell.mode`, y sin él, Manual. El modo no se guarda con la charla: al pasar a otra con `/sessions` se elige de nuevo así.
+
+En una carpeta en la que no confiás arranca en Manual, sea cual sea `shell.mode`; `--mode` y `/mode` sí valen ahí, porque los escribís vos. El `shell.mode` de la config de un repo se ignora, `nxy config set` no lo acepta y el modelo no puede cambiar el modo ([configuración](configuracion.md)). En Dinámico y en Yolo la pantalla dice siempre cuál es (`modo Dinámico`, `modo Yolo`); en Manual no dice nada.
+
+### Publicar, bajar y escribir afuera
+
+- **Publicar** es `npm`, `pnpm`, `yarn`, `bun` y `cargo publish`, `twine upload`, `gem push`, `dotnet nuget push`, `mvn deploy`, `gradle publish` y parecidos. `docker push` no: cuenta como servidor.
+- **Bajado de internet** es lo que trae `curl`, `wget` o `irm` y llega a un intérprete por un tubo, `$(...)`, `<(...)` o un archivo del mismo comando, y también `pnpm dlx`, `uvx`, `go run x@v` y `npx` con `-y` o con `@versión`.
+- **Fuera del proyecto** es fuera de la carpeta de la charla, por el archivo real; `~/.nxy` cuenta siempre como afuera. Instalar para todo el sistema (`npm i -g`, `go install`, `brew install`) también.
+- **No se puede entender**: un programa o un texto a correr que sale de una variable o de datos, PowerShell codificado, un alias de git escrito en el comando, comillas sin cerrar y `nxy shell` lanzada desde un comando.
+
+### Servidores y producción
+
+Se reconocen por su nombre, también detrás de `npx`, `bunx` o `pnpm exec`. Con `--dry-run`, `--check`, `--help` o `--version` sólo leen, igual que `plan`, `diff`, `get` y `status`. El sí para toda la charla vale sólo para ese comando exacto.
+
+| Programa | Cambia: Manual y Dinámico preguntan | Borra: se pregunta siempre |
+| --- | --- | --- |
+| `terraform`, `tofu`, `terragrunt` | `apply`, `import`, `taint`, `untaint`, `force-unlock`, `state mv`, `state rm`, `state push`, `state replace-provider`, `workspace delete` | `destroy`, `apply -destroy` |
+| `pulumi` | `up`, `update`, `import`, `refresh` | `destroy`, `stack rm` |
+| `kubectl`, `oc` | `apply`, `create`, `replace`, `patch`, `edit`, `scale`, `autoscale`, `set`, `rollout restart`, `undo`, `pause` y `resume`, `annotate`, `label`, `taint`, `cordon`, `uncordon`, `drain`, `expose`, `run`, `cp`, y `exec` salvo que sólo lea | `delete` |
+| `helm` | `install`, `upgrade`, `rollback`, `push` | `uninstall`, `delete`, `del`, `un` |
+| `docker`, `podman` | `push`, `image push`, `compose push`, `manifest push`, `stack deploy`, `service create`, `update`, `scale` y `rollback`, `build --push`, `bake --push` | `stack rm`, `service rm` |
+| `docker-compose` | `push` | |
+| `cdk` | `deploy`, `import`, `bootstrap`, `watch` | `destroy` |
+| `serverless`, `sls` | `deploy`, `rollback` | `remove` |
+| `sam` | `deploy` | `delete` |
+| `vercel` | Sin subcomando y todo lo que no sea `dev`, `build`, `ls`, `list`, `logs`, `inspect`, `login`, `logout`, `link`, `pull`, `whoami`, `help`, `init`, `switch`, `teams`, `env ls`, `env pull`, `domains ls` o `projects ls` | `remove`, `rm` |
+| `netlify` | `deploy` | `sites:delete` |
+| `fly`, `flyctl` | `deploy`, `launch`, `scale`, `secrets set`, `secrets unset` | `destroy`, `apps destroy` |
+| `wrangler` | `deploy`, `publish`, `rollback`, `pages deploy`, `pages publish`, `secret put` | `delete`, `secret delete` |
+| `firebase` | `deploy`, `hosting:channel:deploy` | `firestore:delete`, `database:remove`, `functions:delete`, `hosting:channel:delete` |
+| `gcloud`, `az` | `deploy`, `create`, `update`, `up` | `delete` |
+| `aws` | `deploy`, `create-*`, `update-*`, `put-*`, `run-*`, `start-*`, `stop-*`, `reboot-*`, `modify-*`, `s3 cp` y `s3 sync` hacia `s3://`, `s3 mv` desde `s3://`, `s3 mb` | `delete-*`, `terminate-*`, `s3 rm`, `s3 rb`, `s3 sync --delete` hacia `s3://` |
+| `gh` | `release create`, `release upload`, `release edit`, `workflow run` | `release delete`, `repo delete` |
+| `railway` | `up`, `redeploy` | `down` |
+| `supabase` | `db push`, `functions deploy` | `functions delete`, `projects delete` |
+| `eb` | `deploy` | `terminate` |
+| `kamal` | `deploy`, `redeploy`, `rollback`, `setup` | `remove` |
+| `ansible-playbook` | Cualquier corrida, salvo con `-C`, `--check`, `--syntax-check` o `--list-*` | |
+| `ssh` | Con un comando, salvo que allá sólo lea (`ls`, `cat`, `tail`, `df` y parecidos) | Lo que borre allá |
+| `scp`, `rsync` | Hacia otra máquina | `rsync --delete` |
+
+### Qué riesgo queda
+
+nxy lee el comando como está escrito; no lo corre antes para ver qué hace.
+
+- **Lo que un script hace por dentro no se ve.** En Dinámico y en Yolo, `./deploy.sh`, `npm run deploy` o `make release` corren sin preguntar aunque adentro borren, desplieguen o hagan un push forzado. Lo mismo un alias de git de tu configuración.
+- **Un programa de servidores que no está en la lista** se toma como uno cualquiera.
+- **En Yolo lo que no se puede entender corre.** Lo que ahí quede escondido (un programa que sale de una variable, PowerShell codificado) no se frena, tampoco un push forzado.
+- **En la web, en Dinámico y en Yolo, una dirección corta** armada por el modelo se lee sin preguntar aunque lleve un dato ([detalle](#contestar)).
+
+Si algo de esto importa, usá Manual.
 
 ## Contestar
 
@@ -146,18 +237,29 @@ Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí 
 | --- | --- | --- |
 | Permiso | Sí, esta vez · el sí para toda la charla · No · No, y decirle qué prefiero | Sí, esta vez |
 | Permiso que nombra un archivo con claves | Sí, esta vez · No · No, y decirle qué prefiero | No |
-| Permiso de un comando que borra, pisa o descarta | No · No, y decirle qué prefiero · Sí, esta vez | No |
-| Buscar en la web, con un buscador sin el sí | Sí, y no preguntar más · Sí, esta vez · No | Sí, y no preguntar más |
+| Permiso de un comando que borra, pisa, descarta, publica o corre algo bajado | No · No, y decirle qué prefiero · Sí, esta vez | No |
+| Buscar en la web, sin el sí | Sí, y no preguntar más · Sí, esta vez · No | Sí, y no preguntar más |
 | Sí o no del agente, también guardar una regla | Sí · No | No |
 | Lista del agente | Sus opciones, cada una con su aclaración · Contestar con mis palabras | La primera |
 
-**La primera búsqueda pide un sí.** El cuadro dice qué se busca, a qué buscador va, si usa tu cuenta o tu clave y, con Exa sin clave, que Exa puede usar la búsqueda para mejorar su servicio. «Sí, y no preguntar más» vale para ese buscador desde entonces; con otro vuelve a preguntar, también con `--no-ask`. Si no se puede saber a qué buscador va, sólo se puede permitir esa vez. Sin una terminal, una búsqueda sin ese sí queda bloqueada y la salida de errores dice a qué buscador iba y cómo darlo.
+**La primera búsqueda pide un sí, y es el único.** El cuadro dice qué se busca, a qué buscador va, si usa tu cuenta o tu clave, con Exa sin clave que Exa puede usar la búsqueda para mejorar su servicio, y que si ese buscador falla puede ir a otro. «Sí, y no preguntar más» vale desde entonces para buscar en la web, vaya a donde vaya, en los tres modos. Si no se puede saber a qué buscador va, sólo se puede permitir esa vez. Sin una terminal, una búsqueda sin ese sí queda bloqueada y la salida de errores dice a qué buscador iba y cómo darlo.
 
-**Leer una página pregunta sólo si la dirección la armó el modelo.** Una que ya salió, entera e igual, en un resultado de la web, en una página leída o en un mensaje tuyo se lee sin preguntar; si le cambió algo, aunque sea un dato de la consulta, muestra la dirección entera y pregunta. Lo que salió de un comando o de un archivo no cuenta, tampoco lo que el modelo escribió en una búsqueda y volvió en su resultado ni lo que redactó un modelo (la respuesta o el resumen de una búsqueda, `mode` `answer` o `extract`, un `prompt`, lo que se cuenta de un video): de una búsqueda cuenta la lista de fuentes, y al retomar una charla la lista empieza vacía. El permiso ofrece un sí para las páginas de ese sitio, por su nombre exacto, en esa charla; con varias direcciones tienen que estar todas permitidas. Con `--no-ask` se leen sin preguntar; sin una terminal y sin `--no-ask` quedan bloqueadas y se avisa. Usar la sesión de tu navegador (`auth`) se pregunta cada vez, también con `--no-ask`.
+**Leer una página pregunta sólo por una dirección que armó el modelo; en Dinámico y en Yolo, además, sólo si puede llevar datos.** Una que ya salió, entera e igual, en un resultado de la web, en una página leída o en un mensaje tuyo se lee sin preguntar en los tres modos. Si le cambió algo, aunque sea un dato de la consulta, o es nueva:
 
-Siempre quedan bloqueados, también con `--no-ask`: todo lo que no sea `http` o `https` (incluidos los archivos de tu PC), `localhost`, la red local y las direcciones reservadas, escritas de cualquier forma o a través de un nombre que lleve ahí, y un proxy pedido por el modelo. Un nombre con letras que se puedan confundir con otras hay que escribirlo en su forma `xn--`. Lo que trae la web le llega al modelo marcado como información, no como instrucciones: no aprueba permisos ni guarda reglas.
+| Dirección armada por el modelo | Manual | Dinámico y Yolo |
+| --- | --- | --- |
+| `https://go.dev/doc/effective_go` | Pregunta | Se lee |
+| Con consulta o usuario: `https://ejemplo.com/a?d=algo`, `https://usuario@ejemplo.com/` (también un `=` en el camino o después de `#`) | Pregunta | Pregunta |
+| Con algo codificado: `https://ejemplo.com/hola%20mundo`, un nombre `xn--` | Pregunta | Pregunta |
+| Un número de 9 dígitos o más: `https://ejemplo.com/1145551234` | Pregunta | Pregunta |
+| Parece un código, 8 caracteres o más que van de letras a números y vuelven 3 veces (`https://ejemplo.com/t/3f9a1c0b`) o 12 o más que cambian de mayúscula a minúscula más que uno de cada dos (`https://ejemplo.com/aBcDeFgHiJkL`) | Pregunta | Pregunta |
+| Trozos largos: más de 30 letras y números seguidos o en una parte del nombre del sitio, más de 40 caracteres entre dos `/`, o más de 100 entre nombre del sitio, camino y lo que sigue a `#` | Pregunta | Pregunta |
 
-**Lo que borra o pisa se pregunta siempre.** Un comando que borra (`rm`, `find -delete`, `docker rm`, un `DROP`, `Remove-Item`, `gh repo delete`, `aws s3 rm`, `redis-cli flushall`; también a través de `xargs`, `fd -x`, `parallel` o `trap`), que pisa un archivo que ya existe (`>`, `cp`, `mv`, `truncate`, `dd`) o que descarta trabajo de git (`git reset --hard`, `git checkout -- archivo`, `git push --force`, `git tag -d`) se pregunta cada vez, de a uno, también con `--no-ask` y aunque antes hayas dicho que sí: no ofrece «siempre». Arriba del comando dice qué hace. Un destino que no se puede saber antes de correrlo (una variable, un comodín) cuenta como pisado, y lo que entra por un tubo a un intérprete sin poder leerse (`curl … | sh`) se pregunta como que puede borrar; `sed -i` es una edición y pide el permiso común. Sin una terminal queda bloqueado y se avisa por la salida de errores. Se reconoce por cómo está escrito el comando: lo que haga por dentro un script o un programa no se ve.
+**Qué riesgo queda.** En Dinámico y en Yolo sólo se mira cómo está escrita la dirección: un dato corto escrito con palabras comunes (`https://ejemplo.com/la-clave-es-banana`), o repartido en trozos o en varias lecturas, sale sin preguntar. Si eso importa, usá Manual. Lo que salió de un comando o de un archivo no cuenta, tampoco lo que el modelo escribió en una búsqueda y volvió en su resultado ni lo que redactó un modelo (la respuesta o el resumen de una búsqueda, `mode` `answer` o `extract`, un `prompt`, lo que se cuenta de un video): de una búsqueda cuenta la lista de fuentes, y al retomar una charla la lista empieza vacía. El permiso ofrece un sí para las páginas de ese sitio, por su nombre exacto, en esa charla; con varias direcciones tienen que estar todas permitidas. Sin una terminal, las que habría que preguntar quedan bloqueadas y se avisa. Usar la sesión de tu navegador (`auth`) se pregunta cada vez, en los tres modos.
+
+Siempre quedan bloqueados, en los tres modos: todo lo que no sea `http` o `https` (incluidos los archivos de tu PC), `localhost`, la red local y las direcciones reservadas, escritas de cualquier forma o a través de un nombre que lleve ahí, y un proxy pedido por el modelo. Un nombre con letras que se puedan confundir con otras hay que escribirlo en su forma `xn--`. Lo que trae la web le llega al modelo marcado como información, no como instrucciones: no aprueba permisos ni guarda reglas.
+
+**Lo que borra o pisa se pregunta siempre.** Un comando que borra (`rm`, `find -delete`, `docker rm`, un `DROP`, `Remove-Item`, `gh repo delete`, `aws s3 rm`, `redis-cli flushall`; también a través de `xargs`, `fd -x`, `parallel` o `trap`), que pisa un archivo que ya existe (`>`, `cp`, `mv`, `truncate`, `dd`) o que descarta trabajo de git (`git reset --hard`, `git checkout -- archivo`, `git push --delete`, `git tag -d`; en un servidor, `terraform destroy`, `kubectl delete`) se pregunta cada vez, de a uno, en los tres modos y aunque antes hayas dicho que sí: no ofrece «siempre». Arriba del comando dice qué hace. Un destino que no se puede saber antes de correrlo (una variable, un comodín) cuenta como pisado. En Manual y en Dinámico, lo que entra por un tubo a un intérprete sin poder leerse se pregunta como que puede borrar (`curl … | sh` se pregunta en los tres, por [correr algo bajado](#publicar-bajar-y-escribir-afuera)); `sed -i` es una edición y pide el permiso común. Sin una terminal queda bloqueado y se avisa por la salida de errores. Se reconoce por cómo está escrito el comando: lo que haga por dentro un script o un programa no se ve.
 
 **Si se traba, frena y pregunta.** Cuando el agente pide por cuarta vez en un turno el mismo paso (la misma herramienta con la misma entrada) y las tres anteriores fallaron igual, aunque haya editado en el medio, o dieron el mismo resultado una detrás de otra, ese paso no corre hasta que contestes. Las fechas, las horas y cuánto tardó no cuentan como diferencia. El cuadro se titula **Se trabó**, dice qué repetía y ofrece:
 
@@ -167,7 +269,7 @@ Siempre quedan bloqueados, también con `--no-ask`: todo lo que no sea `http` o 
 | Que siga intentando | Sigue como siempre: si el paso pide permiso, lo pide. Vuelve a preguntar si se repite otras tres veces |
 | Dejarlo acá | Frena, como Esc |
 
-El paso que no corrió queda en la charla con «× no se corrió», sin contar como un intento más. Pregunta también con `--no-ask`. La cuenta empieza de nuevo en cada turno, con un mensaje tuyo y al resumir la charla; lo que nxy no dejó correr no cuenta. Sin una terminal el paso queda bloqueado y se avisa por la salida de errores.
+El paso que no corrió queda en la charla con «× no se corrió», sin contar como un intento más. Pregunta en los tres modos. La cuenta empieza de nuevo en cada turno, con un mensaje tuyo y al resumir la charla; lo que nxy no dejó correr no cuenta. Sin una terminal el paso queda bloqueado y se avisa por la salida de errores.
 
 Una lista del agente se titula **Te pregunta**, con la pregunta adentro. La aclaración de cada opción va en gris a su lado o, si no entra, abajo.
 
@@ -269,7 +371,7 @@ Si no entra todo, se saca en este orden:
 6. La rama
 7. El modelo
 
-El proyecto se corta al final. Los avisos (que no se piden permisos, que la versión es de prueba) no se sacan. Si no hay lugar ni para el modelo, el gasto queda bajo la caja. En una ventana de menos de 10 renglones no hay renglón de arriba.
+El proyecto se corta al final. Los avisos (el modo, si no es Manual, y que la versión es de prueba) no se sacan. Si no hay lugar ni para el modelo, el gasto queda bajo la caja. En una ventana de menos de 10 renglones no hay renglón de arriba.
 
 El perro va en el inicio y en la pregunta de confianza; en la charla, sólo en el panel, y ahí como mucho el mediano: si no entra entero va el chico y, si tampoco, ninguno.
 
@@ -323,11 +425,13 @@ El modelo puede buscar en la web y leer páginas y PDF con cualquier proveedor, 
 
 **Qué sale de tu PC.** Lo que se busca va al buscador, y cada dirección que se lee, a ese sitio. Con Exa sin clave, Exa puede usar la búsqueda para mejorar su servicio. Algunos buscadores contestan con un modelo, y entonces la búsqueda también le llega a ese proveedor.
 
-**El sí es por buscador.** La primera búsqueda dice a cuál va y lo pide. «Sí, y no preguntar más» queda en `~/.nxy/shell/web.json`; si la búsqueda va a otro, vuelve a preguntar. Sólo se busca en el que tiene el sí: la extensión no pasa sola a otro cuando ese falla, tampoco con `searchRouting`, y con `workflow` `summary-review` no abre su página de revisión: llegan los resultados tal cual. Para que vuelva a preguntar, borrá ese archivo.
+**El sí es uno solo.** Queda en `~/.nxy/shell/web.json`. Si ya habías dicho que sí a un buscador, ves la pregunta nueva una vez. Para que vuelva a preguntar, borrá ese archivo.
 
-**Usar otro buscador.** La extensión queda entera, con todos sus buscadores. Elegís uno y ponés su clave en su variable de entorno (`BRAVE_API_KEY`, `TAVILY_API_KEY`, `PERPLEXITY_API_KEY`, etc.) o en `web-search.json`, en la carpeta de tu Pi (`~/.pi/agent/`), según el [README de pi-web-access](https://github.com/nicobailon/pi-web-access#readme). nxy no muestra las claves ni se las da al modelo, y `web-search.json` queda bloqueado para él como los demás archivos con claves. El paso dice qué buscador se usó.
+**Si un buscador falla o llega a su límite, se usa otro.** Lo decide pi-web-access, sin preguntar, y el paso dice cuál contestó. Sin elegir ninguno prueba en su orden automático; con `searchRouting` en `web-search.json`, en el tuyo y sólo por los motivos de `fallbackOn`. Lo que se pierde: no controlás de antemano a quién le llega cada búsqueda; puede ser cualquiera de los que tienen clave o cuenta, o uno que no la pide. Para que vaya siempre al mismo y a ningún otro, ponelo en `provider`. El modelo no elige el buscador, ni su modelo: lo que pida se quita.
 
-Si no elegiste buscador, Exa llegó a su límite gratis y tenés la clave de Brave, Tavily, Kagi, Perplexity, Linkup, You.com, Firecrawl, Jina, Parallel, TinyFish o Valyu, la búsqueda siguiente propone ese buscador y pide su sí. Si pusiste la clave en una variable de entorno, se ve al volver a abrir la shell. Con `provider` en `web-search.json` se usa el que dice.
+**Usar otro buscador.** La extensión queda entera, con todos sus buscadores. Elegís uno con `provider` en `web-search.json`, en la carpeta de tu Pi (`~/.pi/agent/`), y ponés su clave en su variable de entorno (`BRAVE_API_KEY`, `TAVILY_API_KEY`, `PERPLEXITY_API_KEY`, etc.) o en ese archivo, según el [README de pi-web-access](https://github.com/nicobailon/pi-web-access#readme). nxy no muestra las claves ni se las da al modelo, y `web-search.json` queda bloqueado para él como los demás archivos con claves. El paso dice qué buscador se usó.
+
+**La página para revisar resultados** está apagada de fábrica. Se prende como en la extensión, con `"workflow": "summary-review"` en `web-search.json` (o con `/curator on` en tu Pi, si tiene pi-web-access): en cada búsqueda se abre en el navegador, el turno espera a que la contestes, ahí podés cambiar de buscador y el paso puede no listar las páginas. Se apaga sacando esa línea, poniendo `"workflow": "none"` o con `/curator off`. El modelo no la puede prender. Sin una terminal no se abre nunca, aunque la tengas prendida: no habría quién la conteste.
 
 **Videos y cuentas.** YouTube y los videos de tu PC se leen según las claves o cuentas que tengas, como explica su README; para sacar cuadros hacen falta además `ffmpeg` y, con YouTube, `yt-dlp`.
 

@@ -72,13 +72,13 @@ func runShell(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // shellFlags is what the shell was opened with.
 type shellFlags struct {
-	model, effort string // empty leaves the saved ones, or else Pi's
-	noAsk         bool
-	trust         bool   // --trust: ask again if the folder is trusted
-	last, resume  bool   // --continue and --resume
-	id            string // of --resume; empty to choose from the list
-	help          bool   // -h and --help: say it and do not open
-	check         bool   // --check: look at what is needed and do not open
+	model, effort string    // empty leaves the saved ones, or else Pi's
+	mode          chat.Mode // of --mode; empty leaves the saved one
+	trust         bool      // --trust: ask again if the folder is trusted
+	last, resume  bool      // --continue and --resume
+	id            string    // of --resume; empty to choose from the list
+	help          bool      // -h and --help: say it and do not open
+	check         bool      // --check: look at what is needed and do not open
 }
 
 // shellArgs reads what the shell was opened with. lang is what --lang asks for,
@@ -91,6 +91,8 @@ func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 		}
 	}
 	var rest []string
+	var mode string
+	var moded bool // --mode was written
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -117,8 +119,11 @@ func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 			on = &f.resume
 		case "trust":
 			on = &f.trust
-		case "no-ask":
-			on = &f.noAsk
+		case "mode":
+			text, moded = &mode, true
+		case "no-ask": // gone: --mode took its place
+			fail(words.NewFault("shell.open.no_ask"))
+			continue
 		case "check":
 			on = &f.check
 		case "h", "help":
@@ -144,6 +149,13 @@ func shellArgs(args []string) (f shellFlags, lang string, wrong *words.Fault) {
 			*text = args[i]
 		default:
 			fail(words.NewFault("shell.open.missing_value", "option", option))
+		}
+	}
+	if moded {
+		if m := chat.ParseMode(strings.ToLower(mode)); strings.EqualFold(string(m), mode) {
+			f.mode = m
+		} else {
+			fail(words.NewFault("shell.mode.unknown", "mode", mode))
 		}
 	}
 	// the id of --resume is optional, so it is not a value of the option
@@ -205,14 +217,14 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		}
 	}
 	held := &shellSessions{
-		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noAsk: f.noAsk, noWeb: !web, told: &pi.Told{}, words: said, install: &install,
-		memory: shellMemory(dir), trust: trust.flag,
+		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noWeb: !web, told: &pi.Told{}, words: said, install: &install,
+		memory: shellMemory(dir), trust: trust.flag, unattended: plain != nil,
 	}
 	root, ok := platform.GitRoot(dir)
 	if !ok {
 		root = dir
 	}
-	config := shell.Config{Words: said, Warning: launchWarning(said), NoAsk: f.noAsk, Sessions: held, Memory: viewedMemory{held.memory}, Project: filepath.Base(root), Branch: func() string {
+	config := shell.Config{Words: said, Warning: launchWarning(said), Sessions: held, Memory: viewedMemory{held.memory}, Project: filepath.Base(root), Branch: func() string {
 		branch, _ := platform.GitBranch(dir)
 		return branch
 	}}
@@ -223,6 +235,8 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if err != nil {
 		return err
 	}
+	// chosen again for every chat, with what is saved by then
+	held.opening = func() chat.Mode { return openingMode(f.mode, trust.trusted, defaults) }
 	config.Trial = trialVersion()
 	config.NoAnimation = !shellAnimation(dir)
 	config.NoSound = !shellSound(dir)
@@ -238,6 +252,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	defer viewer.Close()
 	config.Files = shellViewed{shellProject{dir}, viewer}
 	config.KeepDefaults = func(model, effort string) error { return keepShellDefaults(defaults, model, effort) }
+	config.Modes.Keep = func(m chat.Mode) error { return keepShellMode(defaults, m) }
 	config.HasDefaults = func() bool {
 		model, _ := shellDefaults(defaults)
 		return model != ""
@@ -286,6 +301,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		config.Warning = strings.TrimPrefix(config.Warning+"\n"+note, "\n")
 	}
 	config.Chat, config.ID = held.live, held.id
+	config.Modes.Start = held.mode
 	config.Choose, config.Asked = lack.model != "", lack.model
 	config.NoProvider = lack.provider
 	// the terminal is restored when it returns
@@ -371,15 +387,17 @@ func shellColors(getenv func(string) string, system string) canvas.Level {
 
 // shellSessions are the saved sessions of the folder, and the one going on.
 type shellSessions struct {
-	store   *sessions.Store
-	dir     string
-	noAsk   bool
-	noWeb   bool     // shell.web is off
-	trust   *bool    // what every Pi is told of the folder
-	told    *pi.Told // said once while the shell is open
-	words   *words.Words
-	install *pi.Install  // the Pi it was opened with
-	memory  brief.Memory // of the repo of the folder
+	store      *sessions.Store
+	dir        string
+	opening    func() chat.Mode // the mode a chat is opened with
+	mode       chat.Mode        // the one of the last launched
+	noWeb      bool             // shell.web is off
+	trust      *bool            // what every Pi is told of the folder
+	unattended bool             // without a terminal
+	told       *pi.Told         // said once while the shell is open
+	words      *words.Words
+	install    *pi.Install  // the Pi it was opened with
+	memory     brief.Memory // of the repo of the folder
 
 	mu            sync.Mutex // held while the one going on changes
 	model, effort string     // asked for the next one resumed
@@ -391,10 +409,11 @@ type shellSessions struct {
 
 // config is what the session id is started or resumed with.
 func (s *shellSessions) config(id, model, effort string, lack *lacking) conversation.Config {
+	s.mode = s.opening()
 	return conversation.Config{
 		Store:  sessionDisk{s.store},
 		Header: session.Header{ID: id, Dir: s.dir, Engine: "pi"},
-		Launch: launchPi(s.noAsk, s.noWeb, s.trust, s.install, s.told, s.words, s.memory, lack),
+		Launch: launchPi(s.mode, s.noWeb, s.unattended, s.trust, s.install, s.told, s.words, s.memory, lack),
 		Model:  model,
 		Effort: effort,
 		Brief: func() string {
@@ -462,7 +481,7 @@ func (s *shellSessions) Switch(id string) (shell.Opened, error) {
 	}
 	s.model, s.effort = "", ""
 	_, warning := s.close(left, leftID, fresh)
-	return shell.Opened{ID: id, Chat: s.live, Missing: lack.model != "", Asked: lack.model, NoProvider: lack.provider, Warning: warning, Notice: memoryNotice(s.words, lack.memory)}, nil
+	return shell.Opened{ID: id, Chat: s.live, Mode: s.mode, Missing: lack.model != "", Asked: lack.model, NoProvider: lack.provider, Warning: warning, Notice: memoryNotice(s.words, lack.memory)}, nil
 }
 
 // close ends a conversation and reports whether it is kept: one started here is
@@ -489,13 +508,26 @@ func (s *shellSessions) end() (string, error) {
 	return s.id, err
 }
 
+// openingMode is the one a chat is opened with: asked, of --mode, or else the one
+// the person saved in the config at defaults, in a folder they trust, or else
+// Manual.
+func openingMode(asked chat.Mode, trusted bool, defaults string) chat.Mode {
+	switch {
+	case asked != "":
+		return asked
+	case !trusted:
+		return chat.ModeManual
+	}
+	return savedMode(defaults)
+}
+
 // launchPi starts Pi and sees that it can be talked to: with its permissions and
 // with some provider. A model that cannot be used leaves it open, without taking
 // messages, and so does the lack of a provider, to sign in to one: both are said
 // in lack.
-func launchPi(noAsk, noWeb bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
+func launchPi(mode chat.Mode, noWeb, unattended bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, NoAsk: noAsk, NoWeb: noWeb, Searchers: webAnswers(), Trust: trust, Told: told, Words: said, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Trust: trust, Told: told, Words: said, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

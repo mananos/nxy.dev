@@ -30,7 +30,12 @@ func (s *Session) webLaunch() (args, env []string) {
 	if s.opts.NoWeb {
 		return []string{"--exclude-tools", strings.Join(webTools, ",")}, []string{"NXY_WEB=off"}
 	}
-	env = []string{"NXY_WEB="}
+	review := ""
+	if s.opts.Unattended {
+		review = "off"
+	}
+	// both are always said, so that nothing inherited decides them
+	env = []string{"NXY_WEB=", "NXY_WEB_REVIEW=" + review}
 	if _, theirs := personAddon(Web, s.opts.Env); theirs {
 		return nil, env
 	}

@@ -154,6 +154,16 @@ func TestShellScreen(t *testing.T) {
 	w.showing("otra")
 	w.send("\x03")
 	w.restored()
+
+	// the mode is on the screen while it is not Manual
+	w.start("--mode", "yolo")
+	w.resize(150, 44)
+	w.showing(project, "modo Yolo")
+	w.send("/mode manual\r")
+	w.shows("no mode", func(screen string) bool {
+		return strings.Contains(screen, "Manual") && !strings.Contains(screen, "modo Yolo")
+	})
+	w.quit()
 }
 
 // dogShown is the biggest drawing of the dog that is whole on the screen, 0 the

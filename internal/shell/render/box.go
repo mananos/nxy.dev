@@ -22,6 +22,7 @@ const (
 	MenuLogin
 	MenuUpdate
 	MenuSupply
+	MenuMode
 )
 
 // askScroll is how the text of a question that does not fit whole is gone

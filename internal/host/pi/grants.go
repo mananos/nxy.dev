@@ -3,15 +3,17 @@ package pi
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 )
 
 // grants are the "yes, in this chat" of a Session. They live in memory, so they
 // outlast a Pi that is launched again and not the Session.
 type grants struct {
-	all      bool            // the Session was opened without asking
+	mode     chat.Mode       // of the Session
 	dir      string          // the folder Pi works in
 	edits    bool            // of what is in that folder
 	files    map[string]bool // edited out of it, by their real path
@@ -63,14 +65,65 @@ func (g *grants) editReach(input json.RawMessage) reach {
 	if err != nil {
 		return once
 	}
-	if within(folder, file) {
+	if inProject(folder, file) {
 		return reach{covers: chat.CoversProject, file: file}
 	}
 	return reach{covers: chat.CoversFile, key: pathKey(file), file: file}
 }
 
-// allows reports whether a call that reaches that far was already allowed.
-func (g *grants) allows(r reach) bool { return g.all || g.covered(r) }
+// inProject reports whether the real path file is of the project in the real
+// folder. The folder of nxy never is.
+func inProject(folder, file string) bool {
+	if !within(folder, file) {
+		return false
+	}
+	home, err := platform.UserDir()
+	if err != nil {
+		return false
+	}
+	if home, err = filepath.Abs(home); err != nil {
+		return false
+	}
+	if home, err = realFile(home); err != nil {
+		return false
+	}
+	return !within(home, file)
+}
+
+// outside reports whether one of those absolute paths is not of the project.
+func (g *grants) outside(paths []string) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	dir, err := chatDir(g.dir)
+	if err != nil {
+		return true
+	}
+	folder, err := realFile(dir)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(paths, func(path string) bool {
+		file, err := realFile(path)
+		return err != nil || !inProject(folder, file)
+	})
+}
+
+// allows reports whether a call that reaches that far runs without a question:
+// it was already allowed, or the mode lets it.
+func (g *grants) allows(r reach) bool {
+	switch r.covers {
+	case chat.CoversProject, chat.CoversCommand:
+		if g.mode == chat.ModeDynamic || g.mode == chat.ModeYolo {
+			return true
+		}
+	case chat.CoversCall: // a tool of another extension
+		if g.mode == chat.ModeYolo {
+			return true
+		}
+	}
+	return g.covered(r)
+}
 
 func (g *grants) covered(r reach) bool {
 	switch r.covers {

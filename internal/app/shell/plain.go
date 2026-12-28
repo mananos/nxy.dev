@@ -182,19 +182,55 @@ func (p *plainRun) refuse(id string, q *chat.Ask) {
 		no := false
 		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
 		p.tell(p.Words.Say("shell.plain.blocked_secret", "what", q.Message, "file", q.Secret))
-	case q.Harm != "": // nor does --no-ask allow these
-		no := false
-		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
-		p.tell(p.Words.Say("shell.plain.blocked_harm", "why", render.HarmWords(p.Words, q.Harm), "what", q.Message))
 	default:
 		no := false
 		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
-		p.tell(p.Words.Say("shell.plain.blocked", "tool", q.Title, "what", q.Message))
+		p.tell(p.blocked(*q))
 	}
 	// it fails only if the question is no longer open
 	if err := p.Chat.Answer(id, a); err != nil {
 		p.fail(err)
 	}
+}
+
+// blocked says why a permission was not given, and names the mode that would let
+// it run only if there is one.
+func (p *plainRun) blocked(q chat.Ask) string {
+	why := ""
+	switch {
+	case q.Harm != "":
+		why = render.HarmWords(p.Words, q.Harm)
+	case q.Risk != "":
+		why = render.RiskWords(p.Words, q)
+	}
+	switch yolo := yoloRuns(q); {
+	case why == "" && yolo:
+		return p.Words.Say("shell.plain.blocked_yolo", "tool", q.Title, "what", q.Message)
+	case why == "":
+		return p.Words.Say("shell.plain.blocked", "tool", q.Title, "what", q.Message)
+	case yolo:
+		return p.Words.Say("shell.plain.blocked_risk", "what", q.Message, "why", why)
+	}
+	return p.Words.Say("shell.plain.blocked_harm", "what", q.Message, "why", why)
+}
+
+// yoloRuns reports whether the Yolo mode runs without asking what is asked here,
+// of one that is not a search and names no keys.
+func yoloRuns(q chat.Ask) bool {
+	if q.Covers == chat.CoversSite {
+		return false // a page is asked about in Yolo too
+	}
+	switch q.Risk {
+	case chat.RiskPublish, chat.RiskDownloaded, chat.RiskOutside:
+		return false
+	}
+	switch q.Harm {
+	case chat.HarmUnknown: // in Yolo it is not taken as harm
+		return true
+	case "":
+		return q.Risk != "" || q.Covers != chat.CoversOnce
+	}
+	return false
 }
 
 func (p *plainRun) reply(text string) error {

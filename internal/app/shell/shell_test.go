@@ -172,6 +172,7 @@ func (e *engine) Models() ([]chat.ModelInfo, error)     { return nil, nil }
 func (e *engine) SetModel(string, string) error         { return nil }
 func (e *engine) Efforts() ([]string, error)            { return nil, nil }
 func (e *engine) SetEffort(string) error                { return nil }
+func (e *engine) SetMode(chat.Mode) error               { return nil }
 func (e *engine) Commands() ([]chat.CommandInfo, error) { return e.offered, nil }
 func (e *engine) Rename(string) error                   { return nil }
 func (e *engine) Title() string                         { return "" }

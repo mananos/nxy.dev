@@ -54,11 +54,8 @@ type question struct {
 	// of an AskStuck: the request of Pi that waits, and how many times it says
 	request string
 	times   int
-	// searching is a permission to search the web: a yes for good is of its
-	// searchers
+	// searching is a permission to search the web: a yes for good is of the web
 	searching bool
-	// proposed is a search nxy moved to another searcher
-	proposed bool
 }
 
 type answerRequest struct {

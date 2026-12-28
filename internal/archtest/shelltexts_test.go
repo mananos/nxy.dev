@@ -156,6 +156,7 @@ var notTexts = map[string]string{
 	"GetNumberOfConsoleInputEvents": "function of Windows",
 	"compact":                       "name of a command",
 	"copy":                          "name of a command",
+	"mode":                          "name of a command and key of the config",
 	"SSH_TTY":                       "variable of the environment",
 	"SSH_CONNECTION":                "variable of the environment",
 	"WAYLAND_DISPLAY":               "variable of the environment",

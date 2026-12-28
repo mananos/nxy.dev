@@ -64,7 +64,7 @@ func TestStuck(t *testing.T) {
 	// quiet runs the steps and expects no question
 	quiet := func(t *testing.T, steps ...fakeStep) {
 		t.Helper()
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.run(steps...)
 		c.turn()
 		if n := c.count(chat.Question); n != 0 {
@@ -73,7 +73,7 @@ func TestStuck(t *testing.T) {
 	}
 
 	t.Run("the fourth try after three equal failures asks, with edits between and with --no-ask", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.run(fail, edit, fail, edit, fail, fail)
 		q := c.stuckAsked()
 		if q.Times != 3 || !q.Failed || q.Title != "bash" || q.Message != "go test ./src/carrito/" || q.Tool != "llamada-6" {
@@ -90,7 +90,7 @@ func TestStuck(t *testing.T) {
 	})
 
 	t.Run("three equal results in a row ask", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.run(look, look, look, look)
 		if q := c.stuckAsked(); q.Times != 3 || q.Failed {
 			t.Errorf("question = %+v", q)
@@ -115,7 +115,7 @@ func TestStuck(t *testing.T) {
 			quiet(t, env, env, env, env)
 		})
 		t.Run("steps of another turn", func(t *testing.T) {
-			c := open(t, Options{NoAsk: true})
+			c := open(t, Options{Mode: chat.ModeYolo})
 			c.run(fail, fail, fail)
 			c.turn()
 			c.run(fail)
@@ -137,7 +137,7 @@ func TestStuck(t *testing.T) {
 			for _, out := range outputs {
 				steps = append(steps, step("bash", test, out, true))
 			}
-			c := open(t, Options{NoAsk: true})
+			c := open(t, Options{Mode: chat.ModeYolo})
 			c.run(append(steps, fail)...)
 			if q := c.stuckAsked(); q.Times != 3 {
 				t.Errorf("%q: question = %+v", outputs, q)
@@ -168,7 +168,7 @@ func TestStuck(t *testing.T) {
 	})
 
 	t.Run("what was written blocks it and reaches the model", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.run(fail, fail, fail, fail, fail)
 		c.stuckAsked()
 		c.answer(c.lastQuestion(), chat.Answer{Value: "probá con -v"})
@@ -184,7 +184,7 @@ func TestStuck(t *testing.T) {
 	})
 
 	t.Run("cancelled it is blocked, says it repeated and asks again", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.run(fail, fail, fail, fail, fail)
 		for range 2 {
 			// the try that was held is no try
@@ -201,7 +201,7 @@ func TestStuck(t *testing.T) {
 	})
 
 	t.Run("a stop blocks it", func(t *testing.T) {
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		c.run(fail, fail, fail, fail)
 		c.stuckAsked()
 		c.s.Stop()

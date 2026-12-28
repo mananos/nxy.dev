@@ -28,6 +28,9 @@ type folderTrust struct {
 	flag    *bool    // for Pi; nil leaves it to what Pi has decided
 	skipped []string // what will not be loaded
 	left    bool     // the person left the question: the shell does not open
+	// trusted is a yes, of now or of before: "not now", no answer and no
+	// terminal to ask on are not one
+	trusted bool
 }
 
 // trustAnswer is what the person answered of a folder. Pi is what Pi had decided
@@ -74,6 +77,7 @@ func settleTrust(stdout, stderr io.Writer, said *words.Words, dir string, asks, 
 	case decided != nil:
 		trusted = *decided
 	}
+	out.trusted = trusted
 	if !trusted {
 		out.skipped = brings
 	}

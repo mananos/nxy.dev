@@ -48,6 +48,7 @@ func (e *fakeEngine) Withdraw(text string, later bool) (bool, error) {
 func (e *fakeEngine) Answer(string, chat.Answer) error      { return nil }
 func (e *fakeEngine) Models() ([]chat.ModelInfo, error)     { return nil, nil }
 func (e *fakeEngine) SetModel(string, string) error         { return nil }
+func (e *fakeEngine) SetMode(chat.Mode) error               { return nil }
 func (e *fakeEngine) Efforts() ([]string, error)            { return nil, nil }
 func (e *fakeEngine) Commands() ([]chat.CommandInfo, error) { return nil, nil }
 func (e *fakeEngine) SetEffort(string) error                { return nil }

@@ -28,20 +28,8 @@ const (
 
 // Harm is what command does, run by bash in dir, which is absolute. exists tells
 // whether there is something at an absolute path, and whether it is a folder.
-func Harm(command, dir string, exists func(path string) (found, folder bool)) (res HarmKind) {
-	defer func() {
-		if recover() != nil {
-			res = Overwrites // what cannot be read is asked about
-		}
-	}()
-	h := &harmer{exists: exists}
-	if res = h.script(command, inBash, place{dirs: []string{filepath.Clean(dir)}}); res != "" {
-		return res
-	}
-	if h.client && h.sql {
-		return Deletes
-	}
-	return ""
+func Harm(command, dir string, exists func(path string) (found, folder bool)) HarmKind {
+	return Risks(command, dir, exists).Harm
 }
 
 // dialect is how the text of a command is read.
@@ -70,6 +58,12 @@ type harmCommand struct {
 	stdin     string       // of a heredoc or a here-string
 	from      *harmCommand // the one whose output a pipe brings in
 	subs      [][]*harmCommand
+	procs     []procSub // the <( ) among them
+	called    bool      // by the & of PowerShell
+}
+
+type procSub struct {
+	at, sub int // the words before it, and which of the subs it is
 }
 
 type heredoc struct {
@@ -91,12 +85,15 @@ type harmLexer struct {
 	pending string // the redirection that waits for its target
 	docs    []heredoc
 	from    *harmCommand // the one before a pipe, for the next
+	called  bool         // the next command follows a &
+	// unclosed reports a quote that is not closed
+	unclosed bool
 }
 
 func (l *harmLexer) current() *harmCommand {
 	if l.cmd == nil {
-		l.cmd = &harmCommand{from: l.from}
-		l.from = nil
+		l.cmd = &harmCommand{from: l.from, called: l.called}
+		l.from, l.called = nil, false
 		l.out = append(l.out, l.cmd)
 	}
 	return l.cmd
@@ -147,6 +144,7 @@ func (l *harmLexer) substitution() {
 	child := &harmLexer{src: l.src, pos: l.pos + 1, sh: l.sh}
 	child.run(true)
 	l.pos = child.pos
+	l.unclosed = l.unclosed || child.unclosed
 	c := l.current()
 	c.subs = append(c.subs, child.out)
 }
@@ -180,6 +178,7 @@ func (l *harmLexer) expansion() bool {
 		}
 		child := &harmLexer{src: l.src[l.pos+1 : min(end, len(l.src))], sh: l.sh}
 		child.run(false)
+		l.unclosed = l.unclosed || child.unclosed || end >= len(l.src)
 		c := l.current()
 		c.subs = append(c.subs, child.out)
 		l.pos = end
@@ -225,6 +224,7 @@ func (l *harmLexer) ansi() {
 			l.open = true // a code: what it stands for is not worked out
 		}
 	}
+	l.unclosed = l.unclosed || l.pos >= len(l.src)
 }
 
 func (l *harmLexer) escape() byte {
@@ -260,6 +260,7 @@ func (l *harmLexer) quote(q byte) {
 		}
 		l.add(l.src[l.pos : l.pos+1])
 	}
+	l.unclosed = l.unclosed || l.pos >= len(l.src)
 }
 
 // bodies reads the heredocs that were opened in the line that ends at l.pos.
@@ -370,6 +371,7 @@ func (l *harmLexer) run(inside bool) {
 			l.endCommand()
 		case ch == '&' || ch == ';' && l.sh != inCmd:
 			l.endCommand()
+			l.called = l.sh == inPowerShell && ch == '&'
 		case ch == '(':
 			if l.sh == inBash && !l.has && l.next(1) == '(' {
 				l.skipArithmetic()
@@ -416,7 +418,9 @@ func (l *harmLexer) redirect() {
 	if l.next(1) == '(' { // what is read from or written to a command
 		l.pos++
 		l.substitution()
-		l.current()
+		if c := l.current(); ch == '<' {
+			c.procs = append(c.procs, procSub{len(c.words), len(c.subs) - 1})
+		}
 		return
 	}
 	op := string(ch)
@@ -443,6 +447,15 @@ type harmer struct {
 	depth       int
 	client, sql bool // a client of a database, and an order that destroys in it
 	unread      bool // a pipe brings to the command what cannot be told
+
+	risk      Risk
+	around    context  // of the command about to be read
+	offset    int      // the words that were taken off before it
+	called    bool     // it follows a & of PowerShell
+	away      int      // inside another machine or a container, whose files are not these
+	fetched   int      // the downloads read so far
+	executed  int      // the orders of PowerShell to run a text
+	downloads []string // the files they leave
 }
 
 var (
@@ -456,16 +469,30 @@ const maxNested = 16
 
 func (h *harmer) script(text string, sh dialect, where place) HarmKind {
 	if h.depth++; h.depth > maxNested {
+		h.risk.Unclear = true
 		return Overwrites
 	}
 	defer func() { h.depth-- }()
 	l := &harmLexer{src: text, sh: sh}
 	l.run(false)
-	return h.commands(l.out, sh, where)
+	h.risk.Unclear = h.risk.Unclear || l.unclosed
+	fetched, executed := h.fetched, h.executed
+	found := h.commands(l.out, sh, where)
+	// in PowerShell what is downloaded reaches iex through parentheses too
+	if sh == inPowerShell {
+		lower := strings.ToLower(text)
+		runs := h.executed > executed || strings.Contains(lower, "[scriptblock]")
+		if runs && (h.fetched > fetched || strings.Contains(lower, ".downloadstring(")) {
+			h.risk.Downloaded = true
+		}
+	}
+	return found
 }
 
-func (h *harmer) commands(list []*harmCommand, sh dialect, where place) HarmKind {
+func (h *harmer) commands(list []*harmCommand, sh dialect, where place) (first HarmKind) {
 	var outer []place
+	keep := func(found HarmKind) { first = worse(first, found) }
+	earlier := false // something before downloads
 	for _, c := range list {
 		switch {
 		case c.paren > 0:
@@ -476,10 +503,10 @@ func (h *harmer) commands(list []*harmCommand, sh dialect, where place) HarmKind
 			}
 		}
 		for _, sub := range c.subs {
-			if found := h.commands(sub, sh, where); found != "" {
-				return found
-			}
+			keep(h.commands(sub, sh, where))
 		}
+		around := surroundings(c, earlier)
+		earlier = earlier || fetches([]*harmCommand{c})
 		h.sql = h.sql || sqlHarm.MatchString(c.stdin) || slices.ContainsFunc(c.words, func(w harmWord) bool { return sqlHarm.MatchString(w.text) })
 		for _, r := range c.redirects {
 			switch r.op {
@@ -488,11 +515,33 @@ func (h *harmer) commands(list []*harmCommand, sh dialect, where place) HarmKind
 				if r.target.text == "-" || allDigits.MatchString(r.target.text) {
 					continue
 				}
+			case ">>", "&>>", "<>":
+				h.write(r.target, where)
+				continue
+			case "<":
+				around.piped = around.piped || h.downloadedFile(r.target, where)
+				continue
 			default:
 				continue
 			}
+			h.write(r.target, where)
+			if around.piped || around.subbed || fetches([]*harmCommand{c}) {
+				h.download(r.target, where)
+			}
 			if h.over(r.target, where) {
-				return Overwrites
+				keep(Overwrites)
+			}
+		}
+		// what a downloaded file has, through a pipe
+		for from := c.from; from != nil; from = from.from {
+			around.piped = around.piped || slices.ContainsFunc(from.words, func(w harmWord) bool { return h.downloadedFile(w, where) })
+		}
+		if around.piped {
+			// what saves what comes through the pipe leaves a downloaded file
+			if words := unwrap(c.words); len(words) > 0 && commandName(words[0].text) == "tee" {
+				for _, w := range operands(words[1:]) {
+					h.download(w, where)
+				}
 			}
 		}
 		stdin := c.stdin
@@ -501,11 +550,19 @@ func (h *harmer) commands(list []*harmCommand, sh dialect, where place) HarmKind
 			text, ok := written(c.from)
 			stdin, h.unread = text, !ok
 		}
-		if found := h.run(c.words, stdin, sh, &where); found != "" {
-			return found
-		}
+		h.around, h.offset, h.called = around, len(c.words)-len(unwrap(c.words)), c.called
+		keep(h.run(c.words, stdin, sh, &where))
 	}
-	return ""
+	return first
+}
+
+// worse is the harm to tell of two: the first one seen, and what cannot be told
+// only if there is no other.
+func worse(a, b HarmKind) HarmKind {
+	if a == "" || a == Unknown && b != "" {
+		return b
+	}
+	return a
 }
 
 // written is what a command writes to a pipe, if it can be told from how it is
@@ -571,6 +628,7 @@ func printed(format string, args []harmWord) (string, bool) {
 // input reads what an interpreter takes from its input.
 func (h *harmer) input(stdin string, sh dialect, where place) HarmKind {
 	if h.unread {
+		h.risk.Unclear = true // also when another harm is the one told
 		return Unknown
 	}
 	return h.script(stdin, sh, where)
@@ -779,14 +837,26 @@ func joined(words []harmWord) string {
 
 // run tells the harm of one command, and follows where a cd leaves.
 func (h *harmer) run(words []harmWord, stdin string, sh dialect, where *place) HarmKind {
+	// what surrounds it is of this command, not of those it runs
+	around, offset, called := h.around, h.offset, h.called
+	h.around, h.offset, h.called = context{}, 0, false
 	words = unwrap(words)
 	if len(words) == 0 {
 		return ""
 	}
+	wrapped := h.note(words, stdin, sh, *where, around, offset, called)
+	return worse(wrapped, h.harmOf(words, stdin, sh, where))
+}
+
+// harmOf is what the program itself, already unwrapped, destroys.
+func (h *harmer) harmOf(words []harmWord, stdin string, sh dialect, where *place) HarmKind {
 	name, args := commandName(words[0].text), words[1:]
 	h.client = h.client || slices.Contains(sqlClients, name)
 	if name == "docker" || name == "podman" || name == "kubectl" || name == "ssh" || name == "docker-compose" {
 		h.client = h.client || slices.ContainsFunc(args, func(w harmWord) bool { return slices.Contains(sqlClients, commandName(w.text)) })
+	}
+	if h.serves(name, args) {
+		return Deletes
 	}
 	switch name {
 	case "cd", "chdir", "pushd", "set-location", "push-location", "sl":
@@ -817,6 +887,9 @@ func (h *harmer) run(words []harmWord, stdin string, sh dialect, where *place) H
 		return h.input(stdin, inPowerShell, *where)
 	case "gh":
 		rest := options(args, "-R", "--repo", "--hostname")
+		if len(rest) > 1 && rest[0].text == "pr" && (rest[1].text == "create" || rest[1].text == "new" || rest[1].text == "merge") {
+			h.risk.Pushes, h.risk.Requests = true, true
+		}
 		if len(rest) > 1 && (rest[0].text == "repo" || rest[0].text == "release") && rest[1].text == "delete" {
 			return Deletes
 		}
@@ -849,14 +922,6 @@ func (h *harmer) run(words []harmWord, stdin string, sh dialect, where *place) H
 		return h.docker(args, stdin, sh, *where)
 	case "docker-compose":
 		return h.compose(args, stdin, sh, *where)
-	case "kubectl":
-		if has(args, "delete") {
-			return Deletes
-		}
-	case "terraform", "tofu":
-		if has(args, "destroy", "-destroy") {
-			return Deletes
-		}
 	case "cp", "mv", "install", "ln":
 		if sh == inBash {
 			return h.copy(name, args, *where)
@@ -914,7 +979,7 @@ func (h *harmer) run(words []harmWord, stdin string, sh dialect, where *place) H
 			}
 		}
 		rest := operands(options(args, "-o", "-O", "+o", "+O"))
-		if len(rest) == 0 || rest[0].text == "-" || short(args, 's') {
+		if len(rest) == 0 || fromInput(rest[0].text) || short(args, 's') {
 			return h.input(stdin, inBash, *where)
 		}
 	case "eval":
@@ -926,6 +991,10 @@ func (h *harmer) run(words []harmWord, stdin string, sh dialect, where *place) H
 			if len(rest) > 1 {
 				text = joined(rest[1:])
 			}
+			// what comes through a pipe and is not read may be anything
+			h.risk.Server = h.risk.Server || !readsOnly(text) || len(rest) == 1 && h.unread
+			h.away++
+			defer func() { h.away-- }()
 			return h.script(text, inBash, place{lost: true})
 		}
 	case "cmd":
@@ -1114,11 +1183,11 @@ func (h *harmer) move(args []harmWord, where *place) {
 	}
 }
 
-func (h *harmer) find(args []harmWord, sh dialect, where place) HarmKind {
+func (h *harmer) find(args []harmWord, sh dialect, where place) (first HarmKind) {
 	for i := 0; i < len(args); i++ {
 		switch args[i].text {
 		case "-delete":
-			return Deletes
+			first = worse(first, Deletes)
 		case "-exec", "-execdir", "-ok", "-okdir":
 			var run []harmWord
 			for i++; i < len(args) && args[i].text != ";" && args[i].text != "+"; i++ {
@@ -1126,16 +1195,15 @@ func (h *harmer) find(args []harmWord, sh dialect, where place) HarmKind {
 				w.open = w.open || w.text == "{}"
 				run = append(run, w)
 			}
-			if found := h.run(run, "", sh, &where); found != "" {
-				return found
-			}
+			found := h.run(run, "", sh, &where)
+			first = worse(first, found)
 		}
 	}
-	return ""
+	return first
 }
 
 // fd runs what follows -x or -X on what it finds.
-func (h *harmer) fd(args []harmWord, stdin string, sh dialect, where place) HarmKind {
+func (h *harmer) fd(args []harmWord, stdin string, sh dialect, where place) (first HarmKind) {
 	for i := 0; i < len(args); i++ {
 		switch args[i].text {
 		case "-x", "-X", "--exec", "--exec-batch":
@@ -1143,12 +1211,11 @@ func (h *harmer) fd(args []harmWord, stdin string, sh dialect, where place) Harm
 			for i++; i < len(args) && args[i].text != ";"; i++ {
 				run = append(run, args[i])
 			}
-			if found := h.run(append(run, harmWord{text: "{}", open: true}), stdin, sh, &where); found != "" {
-				return found
-			}
+			found := h.run(append(run, harmWord{text: "{}", open: true}), stdin, sh, &where)
+			first = worse(first, found)
 		}
 	}
-	return ""
+	return first
 }
 
 // parallel runs its command on each argument or, without one, each argument or
@@ -1170,12 +1237,12 @@ func (h *harmer) parallel(args []harmWord, stdin string, sh dialect, where place
 	case end == len(args):
 		return h.input(stdin, inBash, where)
 	}
+	var first HarmKind
 	for _, w := range args[end+1:] {
-		if found := h.script(w.text, inBash, where); found != "" {
-			return found
-		}
+		found := h.script(w.text, inBash, where)
+		first = worse(first, found)
 	}
-	return ""
+	return first
 }
 
 // copy is cp, mv, install and ln.
@@ -1282,15 +1349,21 @@ func (h *harmer) powershell(name string, args []harmWord, sh dialect, where plac
 		if !ok {
 			dest = harmWord{text: "."}
 		}
+		h.write(dest, where)
+		if name == "move-item" {
+			h.write(target, where)
+		}
 		return h.into([]harmWord{target}, dest, false, where)
 	case "new-item":
-		if !force {
-			return ""
-		}
 		if n, ok := named["name"]; ok {
 			target = harmWord{target.text + "/" + n.text, target.open || n.open}
 		}
+		if !force {
+			h.write(target, where)
+			return ""
+		}
 	}
+	h.write(target, where)
 	return h.anyOver([]harmWord{target}, where)
 }
 
@@ -1309,7 +1382,7 @@ func (h *harmer) shellOfWindows(args []harmWord, stdin string, where place) Harm
 		case flag == "f" || flag == "file":
 			return ""
 		case strings.HasPrefix("encodedcommand", flag) || flag == "ec":
-			return Overwrites // what it runs cannot be read
+			return Unknown // what it runs cannot be read
 		case flag == "ex" || flag == "ep" || flag == "executionpolicy" || flag == "version" || flag == "windowstyle" || flag == "w" || flag == "workingdirectory" || flag == "wd":
 			i++
 		}
@@ -1318,8 +1391,13 @@ func (h *harmer) shellOfWindows(args []harmWord, stdin string, where place) Harm
 }
 
 func (h *harmer) git(args []harmWord, where place) HarmKind {
+	var config []harmWord
 	for len(args) > 0 && strings.HasPrefix(args[0].text, "-") {
 		n := 1
+		if args[0].text == "-c" && len(args) > 1 {
+			config = append(config, args[1])
+		}
+		h.risk.Unclear = h.risk.Unclear || len(args) > 1 && args[0].text == "--config-env" && strings.HasPrefix(args[1].text, "alias.")
 		switch args[0].text {
 		case "-C":
 			n = 2
@@ -1331,6 +1409,12 @@ func (h *harmer) git(args []harmWord, where place) HarmKind {
 		}
 		args = args[min(n, len(args)):]
 	}
+	wrapped := h.gitRisks(config, args, where)
+	return worse(wrapped, h.gitHarm(args, where))
+}
+
+// gitHarm is what a git command, after the options of git, destroys.
+func (h *harmer) gitHarm(args []harmWord, where place) HarmKind {
 	if len(args) == 0 {
 		return ""
 	}
@@ -1447,5 +1531,7 @@ func (h *harmer) inContainer(args []harmWord, stdin string, sh dialect) HarmKind
 	if i < 0 {
 		return ""
 	}
+	h.away++
+	defer func() { h.away-- }()
 	return h.run(args[i:], stdin, sh, &place{lost: true})
 }

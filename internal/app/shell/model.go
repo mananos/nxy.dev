@@ -329,6 +329,9 @@ func (s *shell) applier() func(option, bool) change {
 				return change{err: err}
 			}
 		}
+		if o.after != nil {
+			return o.after(keep)
+		}
 		if !o.model || save == nil {
 			return change{}
 		}

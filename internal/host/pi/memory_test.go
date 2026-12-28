@@ -119,7 +119,7 @@ func TestMemoryTools(t *testing.T) {
 	for name, noAsk := range map[string]bool{"": false, " with --no-ask": true} {
 		t.Run("a rule is saved with a yes"+name, func(t *testing.T) {
 			m := &fakeMemory{}
-			c := open(t, Options{Memory: m, NoAsk: noAsk})
+			c := open(t, Options{Memory: m, Mode: unasked(noAsk)})
 			q := c.propose(rule)
 			if q.Question.Kind != chat.AskConfirm || !strings.Contains(q.Question.Title, "regla") ||
 				!strings.HasPrefix(q.Question.Message, "los montos van en centavos\n") ||
@@ -144,7 +144,7 @@ func TestMemoryTools(t *testing.T) {
 	for name, a := range map[string]chat.Answer{"no": {Confirmed: &no}, "cancelled": {Cancelled: true}, "nothing": {}} {
 		t.Run("a rule answered "+name+" leaves nothing", func(t *testing.T) {
 			m := &fakeMemory{}
-			c := open(t, Options{Memory: m, NoAsk: true})
+			c := open(t, Options{Memory: m, Mode: chat.ModeYolo})
 			c.answer(c.propose(rule).ID, a)
 			c.turn()
 			if _, rules := m.saved(); len(rules) != 0 {

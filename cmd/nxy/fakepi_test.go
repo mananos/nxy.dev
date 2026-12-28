@@ -95,6 +95,7 @@ type fakeCall struct {
 	Dir, Config string // CLAUDE_CONFIG_DIR
 	Brief       string // NXY_BRIEF
 	Tools       string // NXY_TOOLS
+	Review      string // NXY_WEB_REVIEW
 }
 
 func fakeStore(name string) string { return filepath.Join(os.Getenv(fakeStoreVar), name) }
@@ -104,7 +105,7 @@ func fakeCalled(program string, args []string) {
 		return // nobody reads it
 	}
 	dir, _ := os.Getwd()
-	b, _ := json.Marshal(fakeCall{program, args, dir, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("NXY_BRIEF"), os.Getenv("NXY_TOOLS")})
+	b, _ := json.Marshal(fakeCall{program, args, dir, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("NXY_BRIEF"), os.Getenv("NXY_TOOLS"), os.Getenv("NXY_WEB_REVIEW")})
 	f, err := os.OpenFile(fakeStore(fakeCallsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return // the test misses the line

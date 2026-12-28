@@ -223,23 +223,24 @@ func (w *webSeen) told(message string) {
 	}
 }
 
-// fetchConsent lets pages be read if every one of them was seen or is of a site
-// with a yes, and else asks. With the session of the browser it asks every time,
-// also without asking.
+// fetchConsent lets pages be read if every one of them was seen, is of a site
+// with a yes or, out of Manual, carries no data, and else asks. With the session
+// of the browser it asks every time, in every mode.
 func (s *Session) fetchConsent(request string, p permissionRequest) {
 	var in map[string]any
 	_ = json.Unmarshal(p.Input, &in) // webBlocked already refused what is not one
 	auth := in["auth"] != nil && in["auth"] != false
+	manual := s.grants.mode != chat.ModeDynamic && s.grants.mode != chat.ModeYolo
 	var sites []string
 	for _, address := range fetched(in) {
 		site := siteOf(address)
-		if auth || !s.web.seen[canonical(address)] && !s.grants.sites[site] {
+		if auth || !s.web.seen[canonical(address)] && !s.grants.sites[site] && (manual || carries(address)) {
 			if !slices.Contains(sites, site) {
 				sites = append(sites, site)
 			}
 		}
 	}
-	if !auth && (len(sites) == 0 || s.grants.all) && s.stopping == nil {
+	if !auth && len(sites) == 0 && s.stopping == nil {
 		s.decide(request, s.letRun(p))
 		return
 	}

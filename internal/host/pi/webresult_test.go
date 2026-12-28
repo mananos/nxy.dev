@@ -186,7 +186,7 @@ func TestWebResults(t *testing.T) {
 
 	t.Run("what nxy blocked for being of the local network says so", func(t *testing.T) {
 		names(t, nil)
-		c := open(t, Options{NoAsk: true})
+		c := open(t, Options{Mode: chat.ModeYolo})
 		// ended asks to read it and returns what is told when the tool ends
 		ended := func(call, url string) chat.Event {
 			t.Helper()

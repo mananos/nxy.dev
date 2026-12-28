@@ -56,7 +56,7 @@ func TestShellLang(t *testing.T) {
 			{[]string{"--nope"}, []string{"--nope no es una opción"}},
 			{[]string{"--lang", "en", "--effort"}, []string{"--effort needs a value"}},
 			{[]string{"--model"}, []string{"a --model le falta el valor"}},
-			{[]string{"--lang", "en", "--no-ask=maybe"}, []string{`"maybe" is not a valid value for --no-ask`}},
+			{[]string{"--lang", "en", "--trust=maybe"}, []string{`"maybe" is not a valid value for --trust`}},
 			{[]string{"--lang", "en", "extra"}, []string{"usage: nxy shell"}},
 			{[]string{"--lang", "en", "--continue", "--resume"}, []string{"usage: nxy shell"}},
 		}

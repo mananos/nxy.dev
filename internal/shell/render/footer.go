@@ -26,11 +26,11 @@ type View struct {
 	Sent Sending
 	// NoRetry: a failed turn is not offered to be tried again.
 	NoRetry bool
-	Width   int    // cells of the terminal
-	Height  int    // rows of the terminal
-	NoAsk   bool   // tools run without asking
-	Hint    string // a line of whoever runs the shell, above the box
-	Trial   string // the version in use, if it is not a final one
+	Width   int       // cells of the terminal
+	Height  int       // rows of the terminal
+	Mode    chat.Mode // said if it is not chat.ModeManual; empty is that one
+	Hint    string    // a line of whoever runs the shell, above the box
+	Trial   string    // the version in use, if it is not a final one
 	Ask     *AskView
 	Menu    *Menu     // nil if there is none
 	List    *List     // of commands over the box, nil if not open
@@ -398,8 +398,8 @@ func boxRows(s string, cursor, inner int, noColor bool, marks ...mark) (out []ro
 
 // footerLines say, where there is no panel, who answers, how full the
 // conversation is and what it spent, as far as it is known: what did not come
-// with an answer is left out, never shown as 0. They also warn that permissions
-// are not asked for and that the version is one of trial, if the header does
+// with an answer is left out, never shown as 0. They also say the mode, if it is
+// not Manual, and that the version is one of trial, if the header does
 // not; the latter has its own line when both do not fit in one. There is none
 // when there is nothing to say.
 func footerLines(v View) []line {
@@ -431,12 +431,16 @@ func footerLines(v View) []line {
 		said = slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context), spentWords(v.Words, c.Usage)},
 			func(s string) bool { return s == "" })
 	}
-	var warnings []string
-	if v.NoAsk && !headed(v) {
-		warnings = append(warnings, v.Words.Say("shell.footer.no_ask"))
+	var warnings []span
+	if mode := modeSaid(v); mode != "" && !headed(v) {
+		look := plain
+		if v.Mode == chat.ModeYolo {
+			look = attention
+		}
+		warnings = append(warnings, span{mode, look})
 	}
 	if v.Trial != "" && !headed(v) {
-		warnings = append(warnings, v.Words.Say("shell.trial", "version", oneLine(v.Trial)))
+		warnings = append(warnings, span{v.Words.Say("shell.trial", "version", oneLine(v.Trial)), attention})
 	}
 	var out []line
 	room := v.Width - talkMargin
@@ -444,15 +448,15 @@ func footerLines(v View) []line {
 		_, pad := homeColumn(v.Width)
 		room = v.Width - pad
 	}
-	if len(warnings) == 2 && row(canvas.Cells(strings.Join(warnings, " · "), canvas.Style{})).width() >= room {
-		out, warnings = []line{{spans: []span{{warnings[0], attention}}}}, warnings[1:]
+	if len(warnings) == 2 && row(canvas.Cells(warnings[0].text+" · "+warnings[1].text, canvas.Style{})).width() >= room {
+		out, warnings = []line{{spans: warnings[:1]}}, warnings[1:]
 	}
 	var l line
 	for _, s := range warnings {
 		if len(l.spans) > 0 {
 			l.spans = append(l.spans, span{" · ", dim})
 		}
-		l.spans = append(l.spans, span{s, attention})
+		l.spans = append(l.spans, s)
 	}
 	if len(said) > 0 {
 		if len(l.spans) > 0 {

@@ -27,7 +27,7 @@ func shellAsks(t *testing.T, cols, rows int, panel bool) {
 	w := newShellWorld(t)
 	mustWrite(t, "viejo.txt", "algo")
 	// nothing is asked for permission but what destroys and what repeats
-	w.start("--no-ask")
+	w.start("--mode", "yolo")
 	w.resize(cols, rows)
 	w.showing("Uno")
 	// answerable waits for the question, which does not take keys at once

@@ -113,9 +113,9 @@ func TestHomeShape(t *testing.T) {
 
 	// what warns is still said, once
 	v = view()
-	v.NoAsk, v.Trial = true, "3.1.0-beta.1"
+	v.Mode, v.Trial = chat.ModeYolo, "3.1.0-beta.1"
 	got := painted(t, v).text()
-	for _, said := range []string{"no pide permisos", "3.1.0-beta.1"} {
+	for _, said := range []string{"modo Yolo", "3.1.0-beta.1"} {
 		if strings.Count(got, said) != 1 {
 			t.Errorf("%q:\n%s", said, got)
 		}
@@ -139,16 +139,16 @@ func TestTrialAligned(t *testing.T) {
 			"no list":            func(*View) {},
 			"a list":             func(v *View) { v.List = list },
 			"a menu":             func(v *View) { v.Menu = menu },
-			"both warnings":      func(v *View) { v.NoAsk = true },
-			"a menu, both warns": func(v *View) { v.Menu, v.NoAsk = menu, true },
+			"both warnings":      func(v *View) { v.Mode = chat.ModeYolo },
+			"a menu, both warns": func(v *View) { v.Menu, v.Mode = menu, chat.ModeYolo },
 		} {
 			v := homeView(width, 34)
 			v.Trial = trial
 			open(&v)
 			s := painted(t, v)
 			top, said := rowWith(s, 34, "╭"), rowWith(s, 34, trial)
-			if v.NoAsk {
-				said = rowWith(s, 34, "no pide permisos")
+			if v.Mode == chat.ModeYolo {
+				said = rowWith(s, 34, "modo Yolo")
 			}
 			if top < 0 || said < 0 || indent(s.Row(said)) != indent(s.Row(top)) {
 				t.Errorf("%d columns, %s:\n%s", width, name, s.text())
