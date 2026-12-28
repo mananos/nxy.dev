@@ -146,6 +146,7 @@ func TestDoctor(t *testing.T) {
 		noKeys(t)
 		w := newBareWorld(t)
 		t.Setenv("PI_CODING_AGENT_DIR", "")
+		mustWrite(t, filepath.Join(w.home, "config.json"), `{"shell":{"lang":"es"}}`)
 
 		code, out, errs := runCmd(t, "", "doctor")
 		if code != 1 {
