@@ -93,7 +93,7 @@ func TestShellOpensInMode(t *testing.T) {
 		}
 		for _, lang := range []string{"es", "en"} {
 			_, help, _ := runCmd(t, "", "shell", "--help", "--lang", lang)
-			if !strings.Contains(help, "--mode manual|dynamic|yolo") || strings.Contains(help, "--no-ask") {
+			if !strings.Contains(help, "--mode manual|dynamic|auto|yolo") || strings.Contains(help, "--no-ask") {
 				t.Errorf("%s: %q", lang, help)
 			}
 		}
@@ -161,6 +161,117 @@ func TestShellOpensInMode(t *testing.T) {
 		time.Sleep(time.Second)
 		w.send("\r")
 		w.showing("eco:primera", "modo Yolo")
+		w.quit()
+	})
+}
+
+// TestShellAuto: Auto is chosen with --mode or saved by the person, never by a
+// repo; it says that it asks the model more, and runs only what the review
+// approves.
+func TestShellAuto(t *testing.T) {
+	const cost = "pedido de más al modelo"
+	saved := func(t *testing.T, w *shellWorld) {
+		t.Helper()
+		mustWrite(t, filepath.Join(w.home, "config.json"), `{"shell":{"mode":"auto"}}`)
+	}
+	ofRepo := filepath.Join(".nxy", "config.json")
+
+	for _, c := range []struct {
+		name   string
+		set    func(*testing.T, *shellWorld)
+		args   []string
+		runs   bool
+		notice bool
+	}{
+		{name: "--mode auto", args: []string{"--mode", "auto"}, runs: true, notice: true},
+		{name: "--mode=Auto", args: []string{"--mode=Auto"}, runs: true, notice: true},
+		{name: "the saved one", set: saved, runs: true},
+		{name: "the repo does not choose it", set: func(t *testing.T, w *shellWorld) {
+			mustWrite(t, ofRepo, `{"shell":{"mode":"auto"}}`)
+		}},
+		{name: "a folder without trust is Manual", set: func(t *testing.T, w *shellWorld) {
+			saved(t, w)
+			w.undecided()
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newShellWorld(t)
+			if c.set != nil {
+				c.set(t, w)
+			}
+			code, out, errs := w.plain("corre:uno\n", c.args...)
+			want := "fin1:no:" + denied
+			if c.runs {
+				want = "fin1:si"
+			}
+			if code != 0 || !strings.HasPrefix(out, want) {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want %q", code, out, errs, want)
+			}
+			if got := strings.Contains(errs, cost); got != c.notice {
+				t.Errorf("notice %v: %q", got, errs)
+			}
+		})
+	}
+
+	t.Run("without a terminal what is not approved is blocked, saying why", func(t *testing.T) {
+		w := newShellWorld(t)
+		code, out, errs := w.plain("corre:no\n", "--mode", "auto")
+		if code != 0 || !strings.HasPrefix(out, "fin1:no:"+denied) {
+			t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errs)
+		}
+		if !strings.Contains(errs, "no lo pediste") || strings.Contains(strings.ToLower(errs), "yolo") {
+			t.Errorf("stderr %q", errs)
+		}
+	})
+
+	t.Run("the help names it", func(t *testing.T) {
+		newShellWorld(t)
+		for _, lang := range []string{"es", "en"} {
+			_, help, _ := runCmd(t, "", "shell", "--help", "--lang", lang)
+			if !strings.Contains(help, "--mode manual|dynamic|auto|yolo") {
+				t.Errorf("%s: %q", lang, help)
+			}
+		}
+	})
+
+	t.Run("nxy config show says it and set does not take it", func(t *testing.T) {
+		w := newShellWorld(t)
+		line := func() string {
+			code, out, errs := runCmd(t, "", "config", "show")
+			if code != 0 {
+				t.Fatalf("exit %d: %q %q", code, out, errs)
+			}
+			for _, l := range strings.Split(out, "\n") {
+				if strings.Contains(l, "shell.mode") {
+					return l
+				}
+			}
+			t.Fatalf("no shell.mode:\n%s", out)
+			return ""
+		}
+		mustWrite(t, ofRepo, `{"shell":{"mode":"auto"}}`)
+		if got := line(); !strings.Contains(got, "manual") || !strings.Contains(got, "predeterminado") || !strings.Contains(got, "/mode") {
+			t.Errorf("unsaved: %q", got)
+		}
+		saved(t, w)
+		if got := line(); !strings.Contains(got, "auto") || !strings.Contains(got, "usuario") || !strings.Contains(got, "/mode") {
+			t.Errorf("saved: %q", got)
+		}
+		code, out, errs := runCmd(t, "", "config", "set", "shell.mode", "auto")
+		if code == 0 || !strings.Contains(out+errs, "/mode") {
+			t.Errorf("set: exit %d, %q %q", code, out, errs)
+		}
+	})
+
+	t.Run("on the screen what is reviewed says it, and what is asked says why", func(t *testing.T) {
+		w := newShellWorld(t)
+		w.open("--mode", "auto")
+		w.showing("modo Auto", cost)
+		w.send("corre:uno\r")
+		w.showing("fin1:si", "revisado")
+		w.send("corre:no\r")
+		w.answer("Revisión: no lo pediste.", "\r")
+		w.showing("fin2:si")
 		w.quit()
 	})
 }

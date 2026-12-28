@@ -54,11 +54,11 @@ func TestShellMode(t *testing.T) {
 		w.sees("¿Cuánto querés que pregunte?")
 	}
 
-	t.Run("lists the three with what each does and marks the one in use", func(t *testing.T) {
+	t.Run("lists the four with what each does and marks the one in use", func(t *testing.T) {
 		w, c, _ := start(t)
 		open(w)
-		w.sees("Manual", "Dinámico", "Yolo", "Pregunta antes de editar y de correr comandos",
-			"push, rebase, PR y servidores", "antes de borrar, sí", "Ctrl+S y las nuevas")
+		w.sees("Manual", "Dinámico", "Auto", "Yolo", "Pregunta antes de editar y de correr comandos",
+			"push, rebase, PR y servidores", "antes de que corra; gasta más", "antes de borrar, sí", "Ctrl+S y las nuevas")
 		for _, l := range strings.Split(w.frame(), "\n") {
 			if strings.Contains(l, "✓ en uso") && !strings.Contains(l, "Manual") {
 				t.Errorf("marked: %q", l)
@@ -88,13 +88,22 @@ func TestShellMode(t *testing.T) {
 	t.Run("Ctrl+S keeps it for the new chats, Yolo too, and Manual shows nothing", func(t *testing.T) {
 		w, c, kept := start(t)
 		open(w)
-		w.type_(down + down + ctrlS)
+		w.type_(down + down + down + ctrlS)
 		c.chose(t, "mode yolo", nil)
 		saved(t, kept, chat.ModeYolo)
 		w.sees("modo Yolo", "Quedó en esta charla y en las nuevas: Yolo.")
 		w.type_("/mode manual\r")
 		c.chose(t, "mode manual", nil)
 		w.lacks("modo Yolo", "modo Manual", "modo Dinámico")
+		unsaved(t, kept)
+	})
+
+	t.Run("choosing Auto says that it asks the model more", func(t *testing.T) {
+		w, c, kept := start(t)
+		open(w)
+		w.type_(down + down + "\r")
+		c.chose(t, "mode auto", nil)
+		w.sees("modo Auto", "Quedó sólo en esta charla: Auto.", "pedido de más al modelo")
 		unsaved(t, kept)
 	})
 
@@ -153,7 +162,7 @@ func TestShellMode(t *testing.T) {
 	t.Run("in English too", func(t *testing.T) {
 		w, c, _ := start(t, func(c *Config, _ *catalog) { c.Words = words.New("en") })
 		w.type_("/mode\r")
-		w.sees("How much should it ask?", "Manual", "Dynamic", "Yolo", "Asks before editing and before running commands",
+		w.sees("How much should it ask?", "Manual", "Dynamic", "Auto", "Yolo", "before it runs; costs more", "Asks before editing and before running commands",
 			"Ctrl+S new ones too")
 		w.type_(down + "\r")
 		c.chose(t, "mode dynamic", nil)

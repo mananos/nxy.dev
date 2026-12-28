@@ -9,6 +9,13 @@
 // letters of what it was given. It is registered also under the name of the
 // bridge. The model "ojos" takes images: to a message with them it says the type
 // and the width of each one, in order; "despacio" takes it a while to answer.
+//
+// A review of an action is told by what it would do: with "rechazado" in its
+// input it says to ask, with "basura" it answers something else, with "colgado"
+// it does not answer until it is aborted, and anything else is a yes. It costs
+// 0.25. It fails what the bridge would not send apart. Each review, why one was
+// refused and each abort are noted in the file of NXY_TEST_REVIEWS.
+import { appendFileSync } from "node:fs";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -48,6 +55,67 @@ function ofNxy(messages: any[]): string {
 	return JSON.stringify({ section, tools: [...tools].sort() });
 }
 
+// The instructions of nxy for a review start like this.
+const isReview = (messages: any[]): boolean =>
+	messages[0]?.role === "system" && textOf(messages[0].content).startsWith("You review one action");
+
+function note(line: string) {
+	if (process.env.NXY_TEST_REVIEWS) appendFileSync(process.env.NXY_TEST_REVIEWS, line + "\n");
+}
+
+// Why the bridge of Claude would not send a request out of the conversation.
+function notApart(messages: any[], options?: any): string {
+	const rest = messages.filter((m: any) => m.role !== "system");
+	if (declared(messages)) return "tools";
+	if (rest.length !== 1 || rest[0].role !== "user") return "messages";
+	const content = rest[0].content;
+	if (typeof content !== "string" && !content.every((part: any) => part.type === "text")) return "content";
+	if (options?.cacheRetention !== "none") return "cacheRetention";
+	return "";
+}
+
+function review(events: any, output: any, messages: any[], options?: any) {
+	const end = (stopReason: "stop" | "error" | "aborted", text: string) => {
+		output.stopReason = stopReason;
+		output.usage.input = 100;
+		output.usage.output = 10;
+		output.usage.totalTokens = 110;
+		output.usage.cost.total = 0.25;
+		if (stopReason === "stop") {
+			output.content.push({ type: "text", text });
+			events.push({ type: "text_start", contentIndex: 0, partial: output });
+			events.push({ type: "text_delta", contentIndex: 0, delta: text, partial: output });
+			events.push({ type: "text_end", contentIndex: 0, content: text, partial: output });
+			events.push({ type: "done", reason: stopReason, message: output });
+		} else {
+			output.errorMessage = text;
+			events.push({ type: "error", reason: stopReason, error: output });
+		}
+		events.end();
+	};
+	setTimeout(() => {
+		events.push({ type: "start", partial: output });
+		const why = notApart(messages, options);
+		if (why) {
+			note(`refused: ${why}`);
+			return end("error", why);
+		}
+		const asked = textOf(messages.at(-1).content);
+		note(asked);
+		const input = JSON.stringify(JSON.parse(asked).action.input);
+		if (input.includes("colgado")) {
+			const abort = () => {
+				note("abortado");
+				end("aborted", "aborted");
+			};
+			if (options?.signal?.aborted) abort();
+			else options?.signal?.addEventListener("abort", abort, { once: true });
+		} else if (input.includes("basura")) end("stop", "claro, dale");
+		else if (input.includes("rechazado")) end("stop", JSON.stringify({ decision: "ask", reason: "nadie lo pidió" }));
+		else end("stop", JSON.stringify({ decision: "allow", reason: "la persona lo pidió" }));
+	}, 0);
+}
+
 function stream(model: any, context: any, options?: any) {
 	const events = createAssistantMessageEventStream();
 	const output: any = {
@@ -67,7 +135,11 @@ function stream(model: any, context: any, options?: any) {
 		stopReason: "pending",
 		timestamp: Date.now(),
 	};
-	const wait = context.messages.filter((m: any) => m.role !== "system").at(-1);
+	if (isReview(context.messages)) {
+		review(events, output, context.messages, options);
+		return events;
+	}
+	const wait =context.messages.filter((m: any) => m.role !== "system").at(-1);
 	setTimeout(() => {
 		const last = context.messages.filter((m: any) => m.role !== "system").at(-1);
 		events.push({ type: "start", partial: output });

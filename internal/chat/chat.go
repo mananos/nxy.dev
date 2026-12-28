@@ -48,6 +48,10 @@ type Item struct {
 	Question  *Ask            `json:"question,omitempty"`
 	Answer    *Answer         `json:"answer,omitempty"`
 	Images    []Picture       `json:"images,omitempty"` // see Event.Images
+	// Reviewed: a review let this tool run, at ReviewedAt, which as the times
+	// under it is not part of the JSON.
+	Reviewed   bool      `json:"reviewed,omitempty"`
+	ReviewedAt time.Time `json:"-"`
 	// Began is when the item appeared, and Ended when a tool or a question was
 	// closed, or when the last of what was thought came. Zero if not known: what
 	// was cut has no end. They come from the
@@ -70,10 +74,12 @@ type Turn struct {
 
 // Chat is the snapshot of a conversation. The zero value is an empty one.
 type Chat struct {
-	Items      []Item   `json:"items"`
-	Turn       Turn     `json:"turn"`
-	Queue      Pending  `json:"queue"`
-	Usage      Spend    `json:"usage"` // added up over the conversation
+	Items []Item  `json:"items"`
+	Turn  Turn    `json:"turn"`
+	Queue Pending `json:"queue"`
+	Usage Spend   `json:"usage"` // added up over the conversation
+	// Reviewing is the part of Usage that reviews spent; nil if none did.
+	Reviewing  *Spend   `json:"reviewing,omitempty"`
 	Model      string   `json:"model,omitempty"`
 	Effort     string   `json:"effort,omitempty"`
 	Retry      *Attempt `json:"retry,omitempty"`
@@ -137,7 +143,7 @@ func (c *Chat) apply(e Event, at time.Time) int {
 		return c.write(KindText, e, at)
 	case Thinking:
 		return c.write(KindThinking, e, at)
-	case ToolStarted, ToolOutput, ToolEnded:
+	case ToolStarted, ToolOutput, ToolReviewed, ToolEnded:
 		return c.tool(e, at)
 	case Question:
 		return c.ask(e)
@@ -242,6 +248,13 @@ func (c *Chat) tool(e Event, at time.Time) int {
 		return len(c.Items)
 	}
 	it := &c.Items[i]
+	if e.Type == ToolReviewed {
+		if !it.Open {
+			return len(c.Items)
+		}
+		it.Reviewed, it.ReviewedAt = true, at
+		return i
+	}
 	changed := it.put(e)
 	if e.Type == ToolEnded {
 		it.Open, it.Failed, it.Blocked, it.Lines = false, e.Failed, e.Blocked, e.Lines
@@ -291,7 +304,19 @@ func (c *Chat) spend(s *Spend) {
 	if s == nil {
 		return
 	}
-	u := &c.Usage
+	c.Usage.add(*s)
+	if s.Review {
+		var reviewing Spend // a new one: snapshots share the old one
+		if c.Reviewing != nil {
+			reviewing = *c.Reviewing
+		}
+		reviewing.add(*s)
+		c.Reviewing = &reviewing
+	}
+}
+
+// add adds what a call or a sum of them spent.
+func (u *Spend) add(s Spend) {
 	// what is shown as partial is the money: a count of tokens that was not
 	// reported, as that of the cache by some providers, leaves it whole
 	u.Partial = u.Partial || s.Partial || s.Cost == nil

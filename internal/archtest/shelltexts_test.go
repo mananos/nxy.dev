@@ -113,6 +113,7 @@ var notTexts = map[string]string{
 	"\n## Query: ":                         "heading of a result of web_search, matched against",
 	"**Sources:**":                         "heading of a result of web_search, matched against",
 	": Error - ":                           "line of a page that fetch_content could not read, matched against",
+	`<skill name="`:                        "start of a message Pi expanded from a skill, matched against",
 	"winget install ":                      "command that installs a program",
 	"brew install ":                        "command that installs a program",
 	"sudo apt install ":                    "command that installs a program",

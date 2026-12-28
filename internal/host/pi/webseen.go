@@ -225,12 +225,14 @@ func (w *webSeen) told(message string) {
 
 // fetchConsent lets pages be read if every one of them was seen, is of a site
 // with a yes or, out of Manual, carries no data, and else asks. With the session
-// of the browser it asks every time, in every mode.
+// of the browser it asks every time, in every mode. In Auto what would be read
+// without asking is reviewed, unless each site has its yes.
 func (s *Session) fetchConsent(request string, p permissionRequest) {
 	var in map[string]any
 	_ = json.Unmarshal(p.Input, &in) // webBlocked already refused what is not one
 	auth := in["auth"] != nil && in["auth"] != false
-	manual := s.grants.mode != chat.ModeDynamic && s.grants.mode != chat.ModeYolo
+	auto := s.grants.mode == chat.ModeAuto
+	manual := s.grants.mode != chat.ModeDynamic && s.grants.mode != chat.ModeYolo && !auto
 	var sites []string
 	for _, address := range fetched(in) {
 		site := siteOf(address)
@@ -241,6 +243,10 @@ func (s *Session) fetchConsent(request string, p permissionRequest) {
 		}
 	}
 	if !auth && len(sites) == 0 && s.stopping == nil {
+		if auto {
+			s.reviewFetch(request, p, fetched(in))
+			return
+		}
 		s.decide(request, s.letRun(p))
 		return
 	}
@@ -250,4 +256,24 @@ func (s *Session) fetchConsent(request string, p permissionRequest) {
 	}
 	q := &question{id: request, kind: chat.AskPermission, reach: covers, call: p}
 	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: string(p.Input), Covers: covers.covers, Site: strings.Join(sites, ", ")})
+}
+
+// reviewFetch is fetchConsent in Auto of what would be read without asking.
+func (s *Session) reviewFetch(request string, p permissionRequest, addresses []string) {
+	var sites []string
+	for _, address := range addresses {
+		if site := siteOf(address); !s.grants.sites[site] && !slices.Contains(sites, site) {
+			sites = append(sites, site)
+		}
+	}
+	if len(addresses) > 0 && len(sites) == 0 {
+		s.decide(request, s.letRun(p))
+		return
+	}
+	covers := reach{covers: chat.CoversSite, sites: sites}
+	if len(sites) == 0 {
+		covers = reach{covers: chat.CoversOnce}
+	}
+	s.review(request, p, covers, chat.Ask{Kind: chat.AskPermission, Tool: p.ID, Title: p.Tool,
+		Message: string(p.Input), Covers: covers.covers, Site: strings.Join(sites, ", ")})
 }

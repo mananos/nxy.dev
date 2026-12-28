@@ -58,7 +58,7 @@ func TestShellRead(t *testing.T) {
 	w.send("despues\x11") // Ctrl+Q
 	w.showing("│ despues")
 	w.send("termina\r")
-	w.showing("eco:termina", "eco:despues")
+	w.showing("eco:termina", "eco:despues", "Terminó") // a chat at work is not summed up
 
 	w.send("/compact\r")
 	w.showing("Se resumió la charla", "eco:despues")

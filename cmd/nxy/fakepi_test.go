@@ -407,6 +407,7 @@ func fakeShellPi() {
 	level := "off"
 	running := false
 	asked, failed := 0, false
+	reviewed := "" // the command whose permission was asked last
 	// deliver gives what was queued, one at a time, the follow-ups at the end
 	deliver := func() {
 		running = false
@@ -484,8 +485,21 @@ func fakeShellPi() {
 			var verdict struct {
 				Allow  bool
 				Reason string
+				Review *struct{ ID string }
 			}
 			_ = json.Unmarshal([]byte(c.Value), &verdict) // cancelled: it is a no
+			// in Auto the command is reviewed: the one "no" was not asked for
+			if verdict.Review != nil {
+				text := `{"decision":"allow","reason":"ok"}`
+				if reviewed == "no" {
+					text = `{"decision":"ask","reason":"no lo pediste"}`
+				}
+				sent, _ := json.Marshal(map[string]any{"id": verdict.Review.ID, "message": map[string]any{
+					"role": "assistant", "content": []any{map[string]string{"type": "text", "text": text}}, "stopReason": "stop"}})
+				say(map[string]any{"type": "extension_ui_request", "id": fmt.Sprintf("v%d", asked), "method": "input",
+					"title": "nxy:revision", "placeholder": string(sent)})
+				continue
+			}
 			if strings.HasPrefix(c.ID, "rep") {
 				say(map[string]any{"type": "tool_execution_end", "toolCallId": fmt.Sprintf("r%d", tries), "toolName": "bash",
 					"result": map[string]any{"content": "FALLA"}, "isError": true})
@@ -596,6 +610,7 @@ func fakeShellPi() {
 				// "corre:x" asks permission for the command x, as the extension does
 				if command, ok := strings.CutPrefix(c.Message, "corre:"); ok {
 					asked++
+					reviewed = command
 					say(map[string]any{"type": "tool_execution_start", "toolCallId": "t", "toolName": "bash",
 						"args": map[string]string{"command": command}})
 					call, _ := json.Marshal(map[string]any{"id": "t", "tool": "bash", "input": map[string]string{"command": command}})

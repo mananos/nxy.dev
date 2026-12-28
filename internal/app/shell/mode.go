@@ -31,16 +31,17 @@ func (s *shell) modes(arg string) {
 	}
 }
 
-// modeOptions are the three of them, with what each does.
+// modeOptions are the four of them, with what each does.
 func (s *shell) modeOptions() []option {
 	said, engine, keep, used := s.Words, s.Chat, s.Modes.Keep, s.mode()
 	about := map[chat.Mode]string{
 		chat.ModeManual:  said.Say("shell.mode.manual.about"),
 		chat.ModeDynamic: said.Say("shell.mode.dynamic.about"),
+		chat.ModeAuto:    said.Say("shell.mode.auto.about"),
 		chat.ModeYolo:    said.Say("shell.mode.yolo.about"),
 	}
 	var out []option
-	for _, m := range []chat.Mode{chat.ModeManual, chat.ModeDynamic, chat.ModeYolo} {
+	for _, m := range []chat.Mode{chat.ModeManual, chat.ModeDynamic, chat.ModeAuto, chat.ModeYolo} {
 		name := render.ModeName(said, m)
 		out = append(out, option{
 			entry:    render.MenuEntry{Text: name, About: about[m], Current: m == used},
@@ -60,6 +61,9 @@ func (s *shell) modeOptions() []option {
 					} else {
 						note = said.Say("shell.mode.kept", "what", name)
 					}
+				}
+				if m == chat.ModeAuto { // a line of its own: there is one hint
+					note = strings.TrimPrefix(note+"\n"+said.Say("shell.mode.auto.cost"), "\n")
 				}
 				return change{then: func(s *shell) {
 					s.picked = m

@@ -107,6 +107,12 @@ func searcherLabel(name string) string {
 func (s *Session) searchConsent(request string, p permissionRequest) {
 	known := s.opts.Searchers
 	if known != nil && known.Allowed() && s.stopping == nil {
+		if s.grants.mode == chat.ModeAuto {
+			once := reach{covers: chat.CoversOnce}
+			s.review(request, p, once, chat.Ask{Kind: chat.AskPermission, Tool: p.ID, Title: p.Tool,
+				Message: cmp.Or(searchSaid(p).Query, string(p.Input)), Covers: once.covers})
+			return
+		}
 		s.ran(p)
 		s.decide(request, verdict{Allow: true})
 		return

@@ -394,3 +394,67 @@ func TestTasks(t *testing.T) {
 		t.Errorf("a list all done stays: %+v", c.Tasks)
 	}
 }
+
+func TestReviewed(t *testing.T) {
+	at := func(s int) time.Time { return time.Date(2026, 1, 2, 3, 0, s, 0, time.UTC) }
+	call := func(id string) Event { return Event{Type: ToolStarted, ID: id, Tool: "bash", Action: ActionRun} }
+
+	t.Run("the step is marked with the time, and replays the same from what was saved", func(t *testing.T) {
+		events := []Event{
+			started(), call("a"), {Type: ToolReviewed, ID: "a"}, {Type: ToolEnded, ID: "a"},
+			call("b"), {Type: ToolEnded, ID: "b"},
+			{Type: ToolReviewed, ID: "b"}, // it is over
+			{Type: ToolReviewed, ID: "no"},
+			{Type: Usage, Usage: &Spend{Input: ptr(5), Cost: ptr(0.25), Review: true}},
+		}
+		var live, replayed Chat
+		for i, e := range events {
+			live.ApplyAt(e, at(i))
+			data, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved Event
+			if err := json.Unmarshal(data, &saved); err != nil {
+				t.Fatal(err)
+			}
+			replayed.ApplyAt(saved, at(i))
+		}
+		if a := live.Items[0]; !a.Reviewed || !a.ReviewedAt.Equal(at(2)) {
+			t.Errorf("reviewed: %+v", a)
+		}
+		if b := live.Items[1]; b.Reviewed || !b.ReviewedAt.IsZero() {
+			t.Errorf("not reviewed: %+v", b)
+		}
+		if !reflect.DeepEqual(live, replayed) {
+			t.Errorf("replayed: %+v\nlive: %+v", replayed, live)
+		}
+	})
+	t.Run("what reviewing spent is added once to the whole and also apart", func(t *testing.T) {
+		var ch Chat
+		ch.Apply(Event{Type: Usage, Usage: &Spend{Input: ptr(100), Cost: ptr(0.5)}})
+		if ch.Reviewing != nil {
+			t.Errorf("reviewing with no review: %+v", ch.Reviewing)
+		}
+		ch.Apply(Event{Type: Usage, Usage: &Spend{Input: ptr(10), Cost: ptr(0.25), Review: true}}) // outside a turn: it came late
+		before := ch.Reviewing
+		ch.Apply(Event{Type: Usage, Usage: &Spend{Input: ptr(1), Cost: ptr(0.125), Review: true}})
+		if want := (Spend{Input: ptr(111), Cost: ptr(0.875)}); !reflect.DeepEqual(ch.Usage, want) {
+			t.Errorf("usage = %+v", ch.Usage)
+		}
+		if want := (&Spend{Input: ptr(11), Cost: ptr(0.375)}); !reflect.DeepEqual(ch.Reviewing, want) {
+			t.Errorf("reviewing = %+v", ch.Reviewing)
+		}
+		if *before.Input != 10 {
+			t.Error("an earlier snapshot changed")
+		}
+	})
+	t.Run("a cost that was not reported leaves both partial, never 0", func(t *testing.T) {
+		var ch Chat
+		ch.Apply(Event{Type: Usage, Usage: &Spend{Input: ptr(7), Review: true}})
+		want := Spend{Input: ptr(7), Partial: true}
+		if !reflect.DeepEqual(ch.Usage, want) || ch.Reviewing == nil || !reflect.DeepEqual(*ch.Reviewing, want) {
+			t.Errorf("usage = %+v, reviewing = %+v", ch.Usage, ch.Reviewing)
+		}
+	})
+}

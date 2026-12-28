@@ -275,7 +275,48 @@ export default function (pi: ExtensionAPI) {
 		}
 	};
 
-	pi.on("tool_call", async (event, ctx) => {
+	// A review of an action: a request apart to the model of the chat, with no
+	// tools and out of the conversation. nxy writes it and judges what it says:
+	// here it is only sent. What cannot be told is a failure, never a yes.
+	const review = async (order: { id: string; system: string; message: string; wait?: number }, ctx: any) => {
+		const id = order.id;
+		const cut = new AbortController();
+		const stop = () => cut.abort();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		// what it spent is told apart once nobody waits for it
+		const spent = (message: unknown) => {
+			try {
+				// The key is reserved: nxy takes it as the spend of a review.
+				ctx.ui.setStatus("nxy:gasto", JSON.stringify({ id, message }));
+			} catch {
+				// the chat is gone
+			}
+		};
+		try {
+			if (!ctx.model || ctx.signal?.aborted) return { id, failed: true };
+			ctx.signal?.addEventListener("abort", stop, { once: true });
+			const given = new Promise<null>((resolve) => cut.signal.addEventListener("abort", () => resolve(null), { once: true }));
+			const context = {
+				systemPrompt: order.system,
+				messages: [{ role: "user" as const, content: [{ type: "text" as const, text: order.message }], timestamp: Date.now() }],
+			};
+			const result = ctx.modelRegistry
+				.streamSimple(ctx.model, context, { signal: cut.signal, cacheRetention: "none", maxRetries: 0 })
+				.result();
+			timer = setTimeout(stop, order.wait ?? 20_000);
+			const message = await Promise.race([result, given]);
+			if (message && !cut.signal.aborted) return { id, message };
+			result.then(spent, () => {});
+			return { id, late: true };
+		} catch {
+			return { id, failed: true };
+		} finally {
+			clearTimeout(timer);
+			ctx.signal?.removeEventListener("abort", stop);
+		}
+	};
+
+	const decided = async (event: any, ctx: any) => {
 		let search: ReturnType<typeof searcherOf>;
 		try {
 			search = searcherOf(event, ctx);
@@ -288,14 +329,27 @@ export default function (pi: ExtensionAPI) {
 		} catch {
 			web = undefined; // nxy knows the tools by their names too
 		}
-		// The title is reserved: nxy takes it as a request of permission.
-		const request = JSON.stringify({ id: event.toolCallId, tool: event.toolName, input: event.input, cwd: ctx.cwd, search, web });
-		const answer = await ctx.ui.input("nxy:permiso", request, { signal: ctx.signal });
-		let verdict: { allow?: boolean; reason?: string } | undefined;
+		let about: string | undefined;
 		try {
-			verdict = JSON.parse(answer ?? "");
+			about = pi.getAllTools?.().find((tool) => tool.name === event.toolName)?.description;
 		} catch {
-			verdict = undefined; // cancelled: it is a no
+			about = undefined;
+		}
+		const consult = async (title: string, body: string) => {
+			const answer = await ctx.ui.input(title, body, { signal: ctx.signal });
+			try {
+				return JSON.parse(answer ?? "");
+			} catch {
+				return undefined; // cancelled: it is a no
+			}
+		};
+		// The titles are reserved: nxy takes them as a request of permission and
+		// as what a review said.
+		const request = JSON.stringify({ id: event.toolCallId, tool: event.toolName, input: event.input, cwd: ctx.cwd, search, web, about });
+		let verdict = await consult("nxy:permiso", request);
+		// nxy may send it to be reviewed, and again if things changed meanwhile
+		while (verdict?.allow !== true && verdict?.review) {
+			verdict = await consult("nxy:revision", JSON.stringify(await review(verdict.review, ctx)));
 		}
 		if (verdict?.allow === true) {
 			if (web === "search" || event.toolName === "web_search" || event.toolName === "source_check") {
@@ -323,6 +377,14 @@ export default function (pi: ExtensionAPI) {
 		}
 		// the reason of nxy is the whole sentence
 		return { block: true, reason: verdict?.reason || say("denied") };
+	};
+
+	pi.on("tool_call", async (event, ctx) => {
+		try {
+			return await decided(event, ctx);
+		} catch {
+			return { block: true, reason: say("denied") }; // never run on a failure
+		}
 	});
 
 	pi.on("tool_result", async (event, ctx) => {

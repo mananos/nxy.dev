@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,11 +88,15 @@ func (s step) card() bool {
 	return s.Action == chat.ActionEdit && len(s.Changes) > 0 && !s.Open && !s.Failed && s.ran()
 }
 
-// began is when it started to run: not while the permission was waited for.
+// began is when it started to run: not while the permission or the review was
+// waited for.
 func (s step) began() time.Time {
 	from := s.Began
 	if s.letRun.After(from) {
 		from = s.letRun
+	}
+	if s.ReviewedAt.After(from) {
+		from = s.ReviewedAt
 	}
 	if s.permission != nil && s.permission.Ended.After(from) {
 		return s.permission.Ended
@@ -152,7 +157,7 @@ func joined(c chat.Chat, i, dir, from int) (int, bool) {
 			break
 		}
 		b := stepOf(c, k)
-		return k, b.joins() && b.Action == a.Action
+		return k, b.joins() && b.Action == a.Action && b.Reviewed == a.Reviewed
 	}
 	return 0, false
 }
@@ -217,6 +222,9 @@ func (s step) results(w *words.Words) []string {
 	if s.ofWeb() {
 		out = s.webResults(w)
 	}
+	if s.Reviewed {
+		out = slices.Insert(out, 0, w.Say("shell.step.reviewed"))
+	}
 	if d, ok := s.took(); ok {
 		out = append(out, elapsed(w, d, false))
 	}
@@ -257,9 +265,14 @@ func stepLines(s scene, i int) []line {
 			total, known = total+d, known && ok
 		}
 		row := line{spans: []span{{lead, dim}, {strings.Join(names, "  "), plain}}, hang: col}
-		if known {
-			row.right = right([]string{elapsed(w, total, false)})
+		var told []string
+		if first.Reviewed {
+			told = append(told, w.Say("shell.step.reviewed"))
 		}
+		if known {
+			told = append(told, elapsed(w, total, false))
+		}
+		row.right = right(told)
 		return []line{row}
 	}
 	var out []line

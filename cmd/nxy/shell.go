@@ -209,8 +209,13 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	untrusted := trustNotice(said, trust)
 	web := shellWeb(dir)
 	noWeb := webNotice(said, web)
+	// asked with --mode, so it is said on opening, as choosing it with /mode does
+	var costs string
+	if f.mode == chat.ModeAuto {
+		costs = said.Say("shell.mode.auto.cost")
+	}
 	if plain != nil {
-		for _, note := range []string{untrusted, noWeb} {
+		for _, note := range []string{untrusted, noWeb, costs} {
 			if note != "" {
 				fmt.Fprintln(stderr, note)
 			}
@@ -292,7 +297,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 	if plain != nil {
 		return plain.talk(held, lack, config.Resumed, said)
 	}
-	for _, note := range []string{untrusted, noWeb} {
+	for _, note := range []string{untrusted, noWeb, costs} {
 		if note != "" {
 			config.Warning = strings.TrimPrefix(config.Warning+"\n"+note, "\n")
 		}
@@ -527,7 +532,7 @@ func openingMode(asked chat.Mode, trusted bool, defaults string) chat.Mode {
 // in lack.
 func launchPi(mode chat.Mode, noWeb, unattended bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Trust: trust, Told: told, Words: said, Brief: o.Brief, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Trust: trust, Told: told, Words: said, Brief: o.Brief, Said: o.Said, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
 		if err != nil {
 			return nil, err
 		}

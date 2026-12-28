@@ -520,6 +520,7 @@ func (h *harmer) commands(list []*harmCommand, sh dialect, where place) (first H
 				continue
 			case "<":
 				around.piped = around.piped || h.downloadedFile(r.target, where)
+				around.input = &r.target
 				continue
 			default:
 				continue

@@ -122,36 +122,37 @@ Mientras conversás, el modelo puede usar la memoria, sin el permiso de las dem�
 | Qué | Cuándo pregunta | Cómo se ve |
 | --- | --- | --- |
 | Guardar un aprendizaje: algo cierto del repo que costó averiguar | No pregunta | `Anotó` y lo anotado |
-| Guardar una regla: cómo se hacen las cosas de ahora en más | Siempre, en los tres modos: muestra el texto exacto y la pregunta que resuelve, y sólo un sí la guarda | `Anotó` y la regla. Con no o Esc, `Anota … × no se guardó` |
+| Guardar una regla: cómo se hacen las cosas de ahora en más | Siempre, en los cuatro modos: muestra el texto exacto y la pregunta que resuelve, y sólo un sí la guarda | `Anotó` y la regla. Con no o Esc, `Anota … × no se guardó` |
 | Buscar en la memoria | No pregunta | `Buscó` y lo buscado |
 
 Sin una terminal los aprendizajes se guardan igual y ninguna regla. Si la base falla, el modelo se entera de que no se guardó. Sin memoria (una base que la shell no puede usar) el modelo no tiene estas herramientas.
 
 ## Modos
 
-El modo dice cuánto pregunta la charla. Son tres, y los pasos se ven igual en todos. «Pregunta» es que no corre sin tu sí; «cada vez», que además no ofrece el sí para toda la charla y viene marcado en no.
+El modo dice cuánto pregunta la charla. Son cuatro, y los pasos se ven igual en todos. «Pregunta» es que no corre sin tu sí; «cada vez», que además no ofrece el sí para toda la charla y viene marcado en no; «se revisa», que antes de correr lo mira el modelo y, si no lo aprueba, te pregunta ([qué revisa Auto](#qué-revisa-auto)).
 
-| Acción | Manual | Dinámico | Yolo |
-| --- | --- | --- | --- |
-| Leer y buscar en archivos | Corre | Corre | Corre |
-| Editar archivos del proyecto | Pregunta | Corre | Corre |
-| Comandos comunes | Pregunta | Corre | Corre |
-| Programas que nxy no conoce, también un `./deploy.sh` tuyo | Pregunta | Corre | Corre |
-| Herramientas de otras extensiones | Pregunta | Pregunta | Corre |
-| `git push` y `git pull --rebase` | Pregunta | Pregunta | Corre |
-| `git rebase` | Pregunta | Pregunta | Corre |
-| Abrir o mergear un PR | Pregunta | Pregunta | Corre |
-| Servidores: lo que cambia algo ([la lista](#servidores-y-producción)) | Pregunta | Pregunta | Corre |
-| Servidores: lo que sólo lee | Pregunta | Corre | Corre |
-| Servidores: lo que borra | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
-| Comandos que no se pueden entender | Pregunta | Pregunta | Corre |
-| Borrar, pisar o descartar trabajo | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
-| Un comando que nombra un archivo con claves | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
-| Publicar un paquete | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
-| Correr algo bajado de internet (`curl … \| sh`) | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
-| Escribir fuera del proyecto o instalar para todo el sistema | Pregunta | Pregunta | Pregunta |
-| Leer, buscar o editar un archivo con claves | Queda bloqueado | Queda bloqueado | Queda bloqueado |
-| `git push --force`, en cualquiera de sus formas | Queda bloqueado | Queda bloqueado | Queda bloqueado |
+| Acción | Manual | Dinámico | Auto | Yolo |
+| --- | --- | --- | --- | --- |
+| Leer y buscar en archivos del proyecto | Corre | Corre | Corre | Corre |
+| Leer y buscar fuera del proyecto | Corre | Corre | Se revisa | Corre |
+| Editar archivos del proyecto | Pregunta | Corre | Se revisa | Corre |
+| Comandos comunes | Pregunta | Corre | Se revisa | Corre |
+| Programas que nxy no conoce, también un `./deploy.sh` tuyo | Pregunta | Corre | Se revisa | Corre |
+| Herramientas de otras extensiones | Pregunta | Pregunta | Se revisa | Corre |
+| `git push` y `git pull --rebase` | Pregunta | Pregunta | Se revisa | Corre |
+| `git rebase` | Pregunta | Pregunta | Se revisa | Corre |
+| Abrir o mergear un PR | Pregunta | Pregunta | Se revisa | Corre |
+| Servidores: lo que cambia algo ([la lista](#servidores-y-producción)) | Pregunta | Pregunta | Se revisa | Corre |
+| Servidores: lo que sólo lee | Pregunta | Corre | Se revisa | Corre |
+| Servidores: lo que borra | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Comandos que no se pueden entender | Pregunta | Pregunta | Pregunta | Corre |
+| Borrar, pisar o descartar trabajo | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Un comando que nombra un archivo con claves | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Publicar un paquete | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Correr algo bajado de internet (`curl … \| sh`) | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez | Pregunta, cada vez |
+| Escribir fuera del proyecto o instalar para todo el sistema | Pregunta | Pregunta | Pregunta | Pregunta |
+| Leer, buscar o editar un archivo con claves | Queda bloqueado | Queda bloqueado | Queda bloqueado | Queda bloqueado |
+| `git push --force`, en cualquiera de sus formas | Queda bloqueado | Queda bloqueado | Queda bloqueado | Queda bloqueado |
 
 **Comandos comunes** son los que no caen en ninguna otra fila: `ls`, `cat`, `git status`, `git diff`, `git add`, `git commit`, `go test ./...`, `npm install`, `npm test`, `make`, `mkdir`. No hay una lista de permitidos: un programa que nxy no conoce corre si el comando se lee bien. En Manual, el sí para toda la charla vale para las ediciones de la carpeta o para ese comando exacto.
 
@@ -159,15 +160,16 @@ El modo dice cuánto pregunta la charla. Son tres, y los pasos se ven igual en t
 
 - **Manual**, el de fábrica: para ver cada paso antes de que pase, en un repo que no conocés o cerca de producción.
 - **Dinámico** (`dynamic`): para el trabajo de todos los días. Edita y corre lo común, y frena antes de lo que sale de tu PC o no se entiende.
+- **Auto**: para que avance sin preguntarte por cada paso, con el modelo mirando cada acción antes de que corra. Hace un pedido de más al modelo por cada una, así que gasta más y tarda más.
 - **Yolo**: para dejarlo trabajando en un repo tuyo donde un push o un despliegue de más no te preocupa. Igual pregunta antes de borrar, publicar o escribir afuera.
 
 ### Cambiarlo
 
-`/mode` muestra los tres, con lo que hace cada uno y `✓ en uso` en el de la charla. Enter elige el modo sólo para esta charla, también a mitad de un turno: vale desde el paso siguiente. `Ctrl+S` lo guarda además para las charlas nuevas (`shell.mode` en tu config), Yolo incluido; con Enter nunca se guarda. `/mode yolo` (o `manual`, `dynamic`) lo elige directo, sin la lista y sólo para esta charla.
+`/mode` muestra los cuatro, con lo que hace cada uno y `✓ en uso` en el de la charla. Enter elige el modo sólo para esta charla, también a mitad de un turno: vale desde el paso siguiente. `Ctrl+S` lo guarda además para las charlas nuevas (`shell.mode` en tu config), Yolo incluido; con Enter nunca se guarda. `/mode yolo` (o `manual`, `dynamic`, `auto`) lo elige directo, sin la lista y sólo para esta charla. Ninguno viene elegido salvo Manual, y al elegir Auto avisa que hace pedidos de más al modelo.
 
-Al abrir, `nxy shell --mode dynamic` (o `manual`, `yolo`) elige para esa vez. La opción `--no-ask` ya no existe: la reemplaza `--mode yolo`. Sin `--mode` vale `shell.mode`, y sin él, Manual. El modo no se guarda con la charla: al pasar a otra con `/sessions` se elige de nuevo así.
+Al abrir, `nxy shell --mode dynamic` (o `manual`, `auto`, `yolo`) elige para esa vez. La opción `--no-ask` ya no existe: la reemplaza `--mode yolo`. Sin `--mode` vale `shell.mode`, y sin él, Manual. El modo no se guarda con la charla: al pasar a otra con `/sessions` se elige de nuevo así.
 
-En una carpeta en la que no confiás arranca en Manual, sea cual sea `shell.mode`; `--mode` y `/mode` sí valen ahí, porque los escribís vos. El `shell.mode` de la config de un repo se ignora, `nxy config set` no lo acepta y el modelo no puede cambiar el modo ([configuración](configuracion.md)). En Dinámico y en Yolo la pantalla dice siempre cuál es (`modo Dinámico`, `modo Yolo`); en Manual no dice nada.
+En una carpeta en la que no confiás arranca en Manual, sea cual sea `shell.mode`; `--mode` y `/mode` sí valen ahí, porque los escribís vos. El `shell.mode` de la config de un repo se ignora, `nxy config set` no lo acepta y el modelo no puede cambiar el modo ([configuración](configuracion.md)). En Dinámico, Auto y Yolo la pantalla dice siempre cuál es (`modo Dinámico`, `modo Auto`, `modo Yolo`); en Manual no dice nada.
 
 ### Publicar, bajar y escribir afuera
 
@@ -178,7 +180,7 @@ En una carpeta en la que no confiás arranca en Manual, sea cual sea `shell.mode
 
 ### Servidores y producción
 
-Se reconocen por su nombre, también detrás de `npx`, `bunx` o `pnpm exec`. Con `--dry-run`, `--check`, `--help` o `--version` sólo leen, igual que `plan`, `diff`, `get` y `status`. El sí para toda la charla vale sólo para ese comando exacto.
+Se reconocen por su nombre, también detrás de `npx`, `bunx` o `pnpm exec`. Con `--dry-run`, `--check`, `--help` o `--version` sólo leen, igual que `plan`, `diff`, `get` y `status`. El sí para toda la charla vale sólo para ese comando exacto. En Auto, lo que cambia algo se revisa y lo que borra lo decidís vos.
 
 | Programa | Cambia: Manual y Dinámico preguntan | Borra: se pregunta siempre |
 | --- | --- | --- |
@@ -207,14 +209,44 @@ Se reconocen por su nombre, también detrás de `npx`, `bunx` o `pnpm exec`. Con
 | `ssh` | Con un comando, salvo que allá sólo lea (`ls`, `cat`, `tail`, `df` y parecidos) | Lo que borre allá |
 | `scp`, `rsync` | Hacia otra máquina | `rsync --delete` |
 
+### Qué revisa Auto
+
+En Auto, antes de que corran, el modelo de la charla revisa cada comando, cada edición, las herramientas de otras extensiones, leer o buscar fuera del proyecto, buscar en la web y leer páginas. No se revisa leer ni buscar dentro del proyecto, ni las herramientas de nxy (memoria, preguntas y tareas). Es un pedido aparte, sin herramientas y fuera de la charla, con el proveedor que estés usando.
+
+- **Si lo pediste y es seguro**, corre sin preguntar y el paso dice `revisado`.
+- **Si no**, te pregunta, con el motivo en `Revisión: …`.
+- **Si la revisión falla, no contesta en 20 segundos o contesta mal**, te pregunta (`No se pudo revisar: … Decidís vos.`). No se reintenta y nunca corre por las dudas. Sin una terminal queda bloqueado y el motivo sale por la salida de errores.
+
+**Lo decidís siempre vos**, sin pasar por la revisión: borrar, pisar o descartar, lo que nombra archivos con claves, publicar paquetes, correr algo bajado de internet, escribir fuera del proyecto, un comando que no se entiende, un paso que se trabó y la primera búsqueda en la web. `git push --force` sigue bloqueado. Tampoco se mandan a revisar, y van directo a vos con el motivo, una acción en la que se reconoce una clave o demasiado larga, un comando cuyo script no se ve entero o está por cambiar, y uno que corre un script de PowerShell o de cmd (`.ps1`, `.bat`, `.cmd`).
+
+El sí para toda la charla se ofrece para un comando, una herramienta o un sitio exactos, y lo que ya tiene ese sí, también si lo diste en otro modo, no se vuelve a revisar. Para las ediciones no se ofrece ni vale: cada edición se revisa.
+
+**Qué se le manda:**
+
+- Lo que escribiste o elegiste en nxy: tus mensajes (si son muchos, el primero y los últimos), los que todavía esperan y lo que contestaste que no, con el motivo. Sólo esto autoriza, y al retomar una charla vuelve con ella.
+- La acción exacta y la carpeta. En una edición, eso incluye el texto que se escribiría.
+- Marcado como información, que no autoriza nada: lo último que dijo el modelo, la descripción de la herramienta, las preguntas que contestaste y los scripts que corre el comando.
+
+Los archivos, la salida de los comandos y las páginas web no se le mandan aparte: sólo lo que de ellos quede en la acción, en un script o en lo que dijo el modelo, y va como información.
+
+**Los scripts.** Si el comando corre un script (un archivo, un módulo de Python del proyecto con `python -m`, uno de `package.json`, una receta de `Makefile` o de `justfile`), va con el pedido, junto con los que un shell script, `package.json` o una receta llaman. Con `npm install` y sus pares de pnpm, yarn y bun van los scripts de instalación de tu `package.json` (`preinstall`, `install`, `postinstall`, `prepare` y parecidos). De un programa compilado no se le manda el contenido; un script que no es texto UTF-8 lo decidís vos.
+
+Lo que un script de shell, de `package.json` o una receta borre, pise, descarte, publique, baje, escriba afuera o nombre de claves se decide como si estuviera en el comando, y un push forzado queda bloqueado. De un `Makefile` o `justfile` se leen la receta que corre y las de los objetivos de los que depende. Si no se puede saber con certeza qué correrían (un `include`, otro `SHELL`, `PATH` cambiado, un programa que sale de una variable, `$(call …)` y parecidos), decidís vos. Un `.ps1`, `.bat` o `.cmd` lo decidís siempre vos: nxy lee lo que puede para avisarte y bloquear un push forzado, pero no lo ve todo.
+
+**Las claves.** Una acción en la que nxy reconoce una clave no se manda, y en el resto del pedido tapa las que reconoce: claves privadas, las que empiezan con el prefijo de un proveedor (`sk-`, `ghp_`, `AKIA` y parecidos), JWT, `Bearer` y `Basic`, la contraseña de `usuario:clave@` en una dirección, `nombre=valor` cuando el nombre es de clave, y los valores de las variables de entorno con nombre de clave. **No las reconoce todas**: por ejemplo, una contraseña sin comillas y sólo con letras en `password = palabra` puede pasar, lo mismo que una clave de un formato que nxy no conoce.
+
+**Lo que gasta.** Cada revisión es un pedido de más al modelo. Se suma al gasto de la charla y se ve aparte: en el renglón de estado, `gasto … (… de revisar)`, y en el panel, `revisar costó … del gasto`.
+
 ### Qué riesgo queda
 
 nxy lee el comando como está escrito; no lo corre antes para ver qué hace.
 
 - **Lo que un script hace por dentro no se ve.** En Dinámico y en Yolo, `./deploy.sh`, `npm run deploy` o `make release` corren sin preguntar aunque adentro borren, desplieguen o hagan un push forzado. Lo mismo un alias de git de tu configuración.
 - **Un programa de servidores que no está en la lista** se toma como uno cualquiera.
+- **En Auto el que revisa es un modelo y se puede equivocar**: aprobar algo que no querías o preguntar de más. Lo que lee (la acción, los scripts, lo que dijo el modelo) puede estar escrito para engañarlo.
+- **En Auto no se ve todo.** Un programa compilado no se le muestra, y un script de Python, de Node o de otro lenguaje que llame a otro se manda sin el segundo. Lo que ahí pase adentro no lo mira nadie.
 - **En Yolo lo que no se puede entender corre.** Lo que ahí quede escondido (un programa que sale de una variable, PowerShell codificado) no se frena, tampoco un push forzado.
-- **En la web, en Dinámico y en Yolo, una dirección corta** armada por el modelo se lee sin preguntar aunque lleve un dato ([detalle](#contestar)).
+- **En la web, en Dinámico y en Yolo, una dirección corta** armada por el modelo se lee sin preguntar aunque lleve un dato ([detalle](#contestar)); en Auto antes la revisa el modelo.
 
 Si algo de esto importa, usá Manual.
 
@@ -242,11 +274,11 @@ Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí 
 | Sí o no del agente, también guardar una regla | Sí · No | No |
 | Lista del agente | Sus opciones, cada una con su aclaración · Contestar con mis palabras | La primera |
 
-**La primera búsqueda pide un sí, y es el único.** El cuadro dice qué se busca, a qué buscador va, si usa tu cuenta o tu clave, con Exa sin clave que Exa puede usar la búsqueda para mejorar su servicio, y que si ese buscador falla puede ir a otro. «Sí, y no preguntar más» vale desde entonces para buscar en la web, vaya a donde vaya, en los tres modos. Si no se puede saber a qué buscador va, sólo se puede permitir esa vez. Sin una terminal, una búsqueda sin ese sí queda bloqueada y la salida de errores dice a qué buscador iba y cómo darlo.
+**La primera búsqueda pide un sí, y es el único.** El cuadro dice qué se busca, a qué buscador va, si usa tu cuenta o tu clave, con Exa sin clave que Exa puede usar la búsqueda para mejorar su servicio, y que si ese buscador falla puede ir a otro. «Sí, y no preguntar más» vale desde entonces para buscar en la web, vaya a donde vaya, en los cuatro modos; en Auto cada búsqueda además se revisa. Si no se puede saber a qué buscador va, sólo se puede permitir esa vez. Sin una terminal, una búsqueda sin ese sí queda bloqueada y la salida de errores dice a qué buscador iba y cómo darlo.
 
-**Leer una página pregunta sólo por una dirección que armó el modelo; en Dinámico y en Yolo, además, sólo si puede llevar datos.** Una que ya salió, entera e igual, en un resultado de la web, en una página leída o en un mensaje tuyo se lee sin preguntar en los tres modos. Si le cambió algo, aunque sea un dato de la consulta, o es nueva:
+**Leer una página pregunta sólo por una dirección que armó el modelo; en Dinámico, Auto y Yolo, además, sólo si puede llevar datos.** En Auto, lo que se leería sin preguntar se revisa antes, salvo que todos sus sitios ya tengan tu sí. Una que ya salió, entera e igual, en un resultado de la web, en una página leída o en un mensaje tuyo se lee sin preguntar en los cuatro modos. Si le cambió algo, aunque sea un dato de la consulta, o es nueva:
 
-| Dirección armada por el modelo | Manual | Dinámico y Yolo |
+| Dirección armada por el modelo | Manual | Dinámico, Auto y Yolo |
 | --- | --- | --- |
 | `https://go.dev/doc/effective_go` | Pregunta | Se lee |
 | Con consulta o usuario: `https://ejemplo.com/a?d=algo`, `https://usuario@ejemplo.com/` (también un `=` en el camino o después de `#`) | Pregunta | Pregunta |
@@ -255,11 +287,11 @@ Las listas (`/model`, `/effort`, `/sessions`, `/login`, cómo entrar) y los sí 
 | Parece un código, 8 caracteres o más que van de letras a números y vuelven 3 veces (`https://ejemplo.com/t/3f9a1c0b`) o 12 o más que cambian de mayúscula a minúscula más que uno de cada dos (`https://ejemplo.com/aBcDeFgHiJkL`) | Pregunta | Pregunta |
 | Trozos largos: más de 30 letras y números seguidos o en una parte del nombre del sitio, más de 40 caracteres entre dos `/`, o más de 100 entre nombre del sitio, camino y lo que sigue a `#` | Pregunta | Pregunta |
 
-**Qué riesgo queda.** En Dinámico y en Yolo sólo se mira cómo está escrita la dirección: un dato corto escrito con palabras comunes (`https://ejemplo.com/la-clave-es-banana`), o repartido en trozos o en varias lecturas, sale sin preguntar. Si eso importa, usá Manual. Lo que salió de un comando o de un archivo no cuenta, tampoco lo que el modelo escribió en una búsqueda y volvió en su resultado ni lo que redactó un modelo (la respuesta o el resumen de una búsqueda, `mode` `answer` o `extract`, un `prompt`, lo que se cuenta de un video): de una búsqueda cuenta la lista de fuentes, y al retomar una charla la lista empieza vacía. El permiso ofrece un sí para las páginas de ese sitio, por su nombre exacto, en esa charla; con varias direcciones tienen que estar todas permitidas. Sin una terminal, las que habría que preguntar quedan bloqueadas y se avisa. Usar la sesión de tu navegador (`auth`) se pregunta cada vez, en los tres modos.
+**Qué riesgo queda.** En Dinámico y en Yolo sólo se mira cómo está escrita la dirección: un dato corto escrito con palabras comunes (`https://ejemplo.com/la-clave-es-banana`), o repartido en trozos o en varias lecturas, sale sin preguntar. Si eso importa, usá Manual. Lo que salió de un comando o de un archivo no cuenta, tampoco lo que el modelo escribió en una búsqueda y volvió en su resultado ni lo que redactó un modelo (la respuesta o el resumen de una búsqueda, `mode` `answer` o `extract`, un `prompt`, lo que se cuenta de un video): de una búsqueda cuenta la lista de fuentes, y al retomar una charla la lista empieza vacía. El permiso ofrece un sí para las páginas de ese sitio, por su nombre exacto, en esa charla; con varias direcciones tienen que estar todas permitidas. Sin una terminal, las que habría que preguntar quedan bloqueadas y se avisa. Usar la sesión de tu navegador (`auth`) se pregunta cada vez, en los cuatro modos.
 
-Siempre quedan bloqueados, en los tres modos: todo lo que no sea `http` o `https` (incluidos los archivos de tu PC), `localhost`, la red local y las direcciones reservadas, escritas de cualquier forma o a través de un nombre que lleve ahí, y un proxy pedido por el modelo. Un nombre con letras que se puedan confundir con otras hay que escribirlo en su forma `xn--`. Lo que trae la web le llega al modelo marcado como información, no como instrucciones: no aprueba permisos ni guarda reglas.
+Siempre quedan bloqueados, en los cuatro modos: todo lo que no sea `http` o `https` (incluidos los archivos de tu PC), `localhost`, la red local y las direcciones reservadas, escritas de cualquier forma o a través de un nombre que lleve ahí, y un proxy pedido por el modelo. Un nombre con letras que se puedan confundir con otras hay que escribirlo en su forma `xn--`. Lo que trae la web le llega al modelo marcado como información, no como instrucciones: no aprueba permisos ni guarda reglas.
 
-**Lo que borra o pisa se pregunta siempre.** Un comando que borra (`rm`, `find -delete`, `docker rm`, un `DROP`, `Remove-Item`, `gh repo delete`, `aws s3 rm`, `redis-cli flushall`; también a través de `xargs`, `fd -x`, `parallel` o `trap`), que pisa un archivo que ya existe (`>`, `cp`, `mv`, `truncate`, `dd`) o que descarta trabajo de git (`git reset --hard`, `git checkout -- archivo`, `git push --delete`, `git tag -d`; en un servidor, `terraform destroy`, `kubectl delete`) se pregunta cada vez, de a uno, en los tres modos y aunque antes hayas dicho que sí: no ofrece «siempre». Arriba del comando dice qué hace. Un destino que no se puede saber antes de correrlo (una variable, un comodín) cuenta como pisado. En Manual y en Dinámico, lo que entra por un tubo a un intérprete sin poder leerse se pregunta como que puede borrar (`curl … | sh` se pregunta en los tres, por [correr algo bajado](#publicar-bajar-y-escribir-afuera)); `sed -i` es una edición y pide el permiso común. Sin una terminal queda bloqueado y se avisa por la salida de errores. Se reconoce por cómo está escrito el comando: lo que haga por dentro un script o un programa no se ve.
+**Lo que borra o pisa se pregunta siempre.** Un comando que borra (`rm`, `find -delete`, `docker rm`, un `DROP`, `Remove-Item`, `gh repo delete`, `aws s3 rm`, `redis-cli flushall`; también a través de `xargs`, `fd -x`, `parallel` o `trap`), que pisa un archivo que ya existe (`>`, `cp`, `mv`, `truncate`, `dd`) o que descarta trabajo de git (`git reset --hard`, `git checkout -- archivo`, `git push --delete`, `git tag -d`; en un servidor, `terraform destroy`, `kubectl delete`) se pregunta cada vez, de a uno, en los cuatro modos (en Auto sin pasar por la revisión) y aunque antes hayas dicho que sí: no ofrece «siempre». Arriba del comando dice qué hace. Un destino que no se puede saber antes de correrlo (una variable, un comodín) cuenta como pisado. En Manual, Dinámico y Auto, lo que entra por un tubo a un intérprete sin poder leerse se pregunta como que puede borrar (`curl … | sh` se pregunta en los cuatro, por [correr algo bajado](#publicar-bajar-y-escribir-afuera)); `sed -i` es una edición y pide el permiso común. Sin una terminal queda bloqueado y se avisa por la salida de errores. Se reconoce por cómo está escrito el comando: lo que haga por dentro un script o un programa no se ve.
 
 **Si se traba, frena y pregunta.** Cuando el agente pide por cuarta vez en un turno el mismo paso (la misma herramienta con la misma entrada) y las tres anteriores fallaron igual, aunque haya editado en el medio, o dieron el mismo resultado una detrás de otra, ese paso no corre hasta que contestes. Las fechas, las horas y cuánto tardó no cuentan como diferencia. El cuadro se titula **Se trabó**, dice qué repetía y ofrece:
 
@@ -269,7 +301,7 @@ Siempre quedan bloqueados, en los tres modos: todo lo que no sea `http` o `https
 | Que siga intentando | Sigue como siempre: si el paso pide permiso, lo pide. Vuelve a preguntar si se repite otras tres veces |
 | Dejarlo acá | Frena, como Esc |
 
-El paso que no corrió queda en la charla con «× no se corrió», sin contar como un intento más. Pregunta en los tres modos. La cuenta empieza de nuevo en cada turno, con un mensaje tuyo y al resumir la charla; lo que nxy no dejó correr no cuenta. Sin una terminal el paso queda bloqueado y se avisa por la salida de errores.
+El paso que no corrió queda en la charla con «× no se corrió», sin contar como un intento más. Pregunta en los cuatro modos. La cuenta empieza de nuevo en cada turno, con un mensaje tuyo y al resumir la charla; lo que nxy no dejó correr no cuenta. Sin una terminal el paso queda bloqueado y se avisa por la salida de errores.
 
 Una lista del agente se titula **Te pregunta**, con la pregunta adentro. La aclaración de cada opción va en gris a su lado o, si no entra, abajo.
 

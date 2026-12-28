@@ -81,7 +81,8 @@ func Choices(w *words.Words, q chat.Ask) []Choice {
 		switch {
 		case q.Covers != chat.CoversOnce:
 			out = []Choice{once, {Text: forTheChat(w, q), Role: RoleAlways}}
-		case q.Secret != "", q.Site != "": // or the one of the browser
+		// or the one of the browser, or one left by a review
+		case q.Secret != "", q.Site != "", q.Review != nil:
 			out = []Choice{once}
 		default: // the yes says why there is none for the chat
 			out = []Choice{{Text: forTheChat(w, q), Role: RoleYes}}
@@ -186,8 +187,11 @@ func readLines(w *words.Words, q chat.Ask, indent string, head style) []line {
 		out = append(out, line{spans: []span{{indent + l, how}}, hang: len(indent)})
 	}
 	why := w.Say("shell.web.ask.read.unseen")
-	if q.Covers == chat.CoversOnce {
+	switch {
+	case q.Covers == chat.CoversOnce:
 		why = w.Say("shell.web.ask.read.session")
+	case q.Review != nil: // the review says why it asks
+		return out
 	}
 	return append(out, text("", plain), line{spans: []span{{indent + why, dim}}, hang: len(indent)})
 }
@@ -246,6 +250,36 @@ func riskLine(w *words.Words, q chat.Ask) line {
 	}
 	return text(RiskWords(w, q), how)
 }
+
+// reviewReasonMost is the most runes shown of the reason of a review.
+const reviewReasonMost = 200
+
+// ReviewReason is the reason of a review as a sentence: a model wrote it, so it
+// goes on one line, without orders to the terminal and not too long.
+func ReviewReason(w *words.Words, r chat.Review) string {
+	said := oneLine(r.Reason)
+	if said == "" {
+		said = w.Say("shell.review.no_reason")
+	}
+	if runes := []rune(said); len(runes) > reviewReasonMost {
+		return string(runes[:reviewReasonMost]) + "…"
+	}
+	if strings.HasSuffix(said, "…") || strings.HasSuffix(said, "?") || strings.HasSuffix(said, "!") {
+		return said
+	}
+	return strings.TrimRight(said, ".") + "."
+}
+
+// ReviewWords says why a review leaves a permission to the person.
+func ReviewWords(w *words.Words, r chat.Review) string {
+	if r.Failed {
+		return w.Say("shell.review.failed", "reason", ReviewReason(w, r))
+	}
+	return w.Say("shell.review.said", "reason", ReviewReason(w, r))
+}
+
+// reviewLine is ReviewWords as it is drawn.
+func reviewLine(w *words.Words, r chat.Review) line { return text(ReviewWords(w, r), attention) }
 
 // shownFile is a path as it is said inside a text.
 func shownFile(path string) string {

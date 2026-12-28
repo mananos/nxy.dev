@@ -15,18 +15,20 @@ const (
 	ToolStarted Type = "tool_started" // Tool, Input
 	ToolOutput  Type = "tool_output"  // Delta appends, Text replaces
 	ToolEnded   Type = "tool_ended"   // Failed, and Text with the final output
-	Question    Type = "question"
-	Answered    Type = "answered"
-	Queue       Type = "queue"
-	Usage       Type = "usage"
-	Retry       Type = "retry" // a nil Retry means the retrying is over
-	Compacting  Type = "compacting"
-	Compacted   Type = "compacted" // Text with the summary; Failed if there is none
-	Notice      Type = "notice"
-	Model       Type = "model"
-	Effort      Type = "effort"
-	Session     Type = "session" // Session
-	Context     Type = "context" // Context
+	// ToolReviewed: a review let the tool of that ID run.
+	ToolReviewed Type = "tool_reviewed"
+	Question     Type = "question"
+	Answered     Type = "answered"
+	Queue        Type = "queue"
+	Usage        Type = "usage"
+	Retry        Type = "retry" // a nil Retry means the retrying is over
+	Compacting   Type = "compacting"
+	Compacted    Type = "compacted" // Text with the summary; Failed if there is none
+	Notice       Type = "notice"
+	Model        Type = "model"
+	Effort       Type = "effort"
+	Session      Type = "session" // Session
+	Context      Type = "context" // Context
 	// Briefed says with what text the engine was launched, in Text: what the
 	// chat knows from the start.
 	Briefed Type = "briefed"
@@ -208,7 +210,10 @@ type Event struct {
 	Context *ContextUse `json:"context,omitempty"`
 	// Images are those of a message of the person, in the order of their tags.
 	Images []Picture `json:"images,omitempty"`
-	Tasks  []Task    `json:"tasks,omitempty"` // the list as it is now
+	// Person is, of a message that left nxy, what the person wrote: the Text may
+	// be what the engine made of it. It is empty in one an extension put in.
+	Person string `json:"person,omitempty"`
+	Tasks  []Task `json:"tasks,omitempty"` // the list as it is now
 }
 
 // ContextUse is how full the conversation is, in tokens. A nil field is not
@@ -314,6 +319,16 @@ type Ask struct {
 	// Search is of a permission to search the web. With a Covers of once it
 	// cannot be told where the search goes, and there is no yes for good.
 	Search *Search `json:"search,omitempty"`
+	// Review is why the review of an action leaves it to the person, nil for a
+	// permission no review asked about.
+	Review *Review `json:"review,omitempty"`
+}
+
+// Review is what the review of an action said instead of a yes.
+type Review struct {
+	Reason string `json:"reason,omitempty"`
+	// Failed says the action could not be reviewed, and Reason why.
+	Failed bool `json:"failed,omitempty"`
 }
 
 // Search is what a search of the web would do. It never holds a key.
@@ -376,6 +391,15 @@ type Answer struct {
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
 
+// Said is one thing the person said in a conversation: a message, an answer to a
+// question or a no.
+type Said struct {
+	Text string // written or chosen by them; "" for a no without a reason
+	// About is what they answered or refused; "" for a message.
+	About   string
+	Refused bool
+}
+
 // Pending is what waits in the engine's queue.
 type Pending struct {
 	Steering []string `json:"steering,omitempty"`
@@ -393,6 +417,8 @@ type Spend struct {
 	// Partial: it is a sum and some part did not report its cost, so the Cost
 	// there is at least that much.
 	Partial bool `json:"partial,omitempty"`
+	// Review: a review spent it.
+	Review bool `json:"review,omitempty"`
 	// Model is the one that was chosen and Responded the one that answered. A
 	// sum has neither.
 	Model     string `json:"model,omitempty"`

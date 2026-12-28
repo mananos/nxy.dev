@@ -135,6 +135,8 @@ type permissionRequest struct {
 	Search *searcherFound `json:"search"`
 	// Web is what a tool of the web does; empty for any other.
 	Web string `json:"web"`
+	// About is the description of the tool.
+	About string `json:"about"`
 }
 
 // verdict is what the extension gets back.
@@ -142,6 +144,8 @@ type verdict struct {
 	Allow bool `json:"allow"`
 	// Reason is the whole of what the model gets of a no.
 	Reason string `json:"reason,omitempty"`
+	// Review is, instead of a verdict, what is to be asked to the model first.
+	Review *reviewOrder `json:"review,omitempty"`
 }
 
 // permission blocks the files with keys, answers what is free or the person
@@ -152,6 +156,7 @@ func (s *Session) permission(r uiRequest) {
 	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil && p.Tool != ""
 	if read {
 		s.web.call(p)
+		delete(s.underway, p.ID) // Pi repeats the ids of calls
 	}
 	// the tools of nxy open no file and run nothing: a rule and nxy_ask ask by
 	// themselves
@@ -233,6 +238,9 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 		s.decide(request, verdict{Allow: true})
 		return
 	}
+	auto := s.grants.mode == chat.ModeAuto
+	// of a call that in Auto is reviewed if nothing else decides it
+	reviewable := auto && read
 	covers := reach{covers: chat.CoversOnce}
 	secret := ""
 	var harm chat.Harm
@@ -252,6 +260,19 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 			}
 			outside := found.Global || found.Unplaced || s.grants.outside(found.Writes)
 			risk, onlyOnce = riskOf(s.grants.mode, found, outside)
+			// what a script does is decided as if it was written in the command
+			if auto {
+				in := s.scriptRisks(dir, found)
+				// also when the command itself already goes to the person
+				if in.forced {
+					s.decide(request, s.block(p.ID, s.opts.Words.Say("pi.blocked.forced"), nil))
+					return
+				}
+				if secret == "" && harm == "" && risk == "" {
+					secret, harm, risk = in.secret, in.harm, in.risk
+					onlyOnce = secret != "" || harm != "" || risk != ""
+				}
+			}
 		}
 		// a command that names keys or destroys something is asked about every time
 		if secret == "" && harm == "" && !onlyOnce {
@@ -259,6 +280,12 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 		}
 		if covers.covers == chat.CoversFile {
 			risk = chat.RiskOutside
+		}
+		// an edit is only of this time, and one out of the folder or that cannot
+		// be told is not left to the review
+		if auto && editing(p.Tool) {
+			reviewable = covers.covers == chat.CoversProject
+			covers = reach{covers: chat.CoversOnce}
 		}
 	}
 	// not during a stop: the question is cancelled and the tool does not run
@@ -268,20 +295,25 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 	}
 	// with a risk the mode lets nothing run: only a yes already given does
 	allows := s.grants.allows
-	if risk != "" {
+	if risk != "" || auto {
 		allows = s.grants.covered
 	}
-	if read && s.stopping == nil && secret == "" && harm == "" && (reads(p.Tool) || allows(covers)) {
+	free := reads(p.Tool) && !(auto && s.readsOutside(p))
+	if read && s.stopping == nil && secret == "" && harm == "" && (free || allows(covers)) {
 		s.ran(p)
 		s.decide(request, verdict{Allow: true})
 		return
 	}
-	q := &question{id: request, kind: chat.AskPermission, reach: covers, call: p}
 	message := string(p.Input)
 	if command, ok := commandOf(p.Tool, p.Input); ok {
 		message = command
 	}
-	s.open(q, chat.Ask{Kind: q.kind, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret, Harm: harm, Risk: risk})
+	ask := chat.Ask{Kind: chat.AskPermission, Tool: p.ID, Title: p.Tool, Message: message, Covers: covers.covers, File: covers.file, Secret: secret, Harm: harm, Risk: risk}
+	if reviewable && s.stopping == nil && secret == "" && harm == "" && risk == "" {
+		s.review(request, p, covers, ask)
+		return
+	}
+	s.open(&question{id: request, kind: ask.Kind, reach: covers, call: p}, ask)
 }
 
 // riskOf is why a command is asked about in that mode, "" if no risk makes it,
@@ -294,6 +326,11 @@ func riskOf(mode chat.Mode, found filter.Risk, outside bool) (chat.Risk, bool) {
 		return chat.RiskDownloaded, true
 	case outside:
 		return chat.RiskOutside, false
+	case mode == chat.ModeAuto: // the rest is reviewed
+		if found.Unclear {
+			return chat.RiskUnclear, false
+		}
+		return "", false
 	case mode == chat.ModeYolo:
 		return "", false
 	case found.Server:
@@ -314,6 +351,12 @@ func riskOf(mode chat.Mode, found filter.Risk, outside bool) (chat.Risk, bool) {
 func (s *Session) ran(p permissionRequest) {
 	s.count(p)
 	s.stuck.start(p)
+	if p.Tool == "bash" || editing(p.Tool) {
+		if s.underway == nil {
+			s.underway = map[string]permissionRequest{}
+		}
+		s.underway[p.ID] = p
+	}
 }
 
 // statPath looks at the disk; a test sees what is asked of it.

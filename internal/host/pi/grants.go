@@ -112,6 +112,9 @@ func (g *grants) outside(paths []string) bool {
 // allows reports whether a call that reaches that far runs without a question:
 // it was already allowed, or the mode lets it.
 func (g *grants) allows(r reach) bool {
+	if g.mode == chat.ModeAuto {
+		return false // the review or the person decides; see covered
+	}
 	switch r.covers {
 	case chat.CoversProject, chat.CoversCommand:
 		if g.mode == chat.ModeDynamic || g.mode == chat.ModeYolo {
@@ -127,10 +130,11 @@ func (g *grants) allows(r reach) bool {
 
 func (g *grants) covered(r reach) bool {
 	switch r.covers {
+	// in Auto every edit is reviewed, also with the yes of another mode
 	case chat.CoversProject:
-		return g.edits
+		return g.edits && g.mode != chat.ModeAuto
 	case chat.CoversFile:
-		return g.files[r.key]
+		return g.files[r.key] && g.mode != chat.ModeAuto
 	case chat.CoversCommand:
 		return g.commands[r.key]
 	case chat.CoversCall:

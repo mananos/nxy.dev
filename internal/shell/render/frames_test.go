@@ -211,6 +211,29 @@ func askedShot(c chat.Chat, ask AskView) shot {
 	return shot{view: v}
 }
 
+// modeMenu is the list of /mode with Auto chosen, the one of box 1 of p-21.
+func modeMenu(said *words.Words) *Menu {
+	var entries []MenuEntry
+	for _, m := range []string{"manual", "dynamic", "auto", "yolo"} {
+		entries = append(entries, MenuEntry{Text: said.Say("shell.mode." + m), About: said.Say("shell.mode." + m + ".about"), Current: m == "manual"})
+	}
+	return &Menu{Kind: MenuMode, Title: said.Say("shell.menu.mode"), Entries: entries, All: entries, Selected: 2,
+		Note: said.Say("shell.menu.in_use"), Help: said.Say("shell.menu.help_mode")}
+}
+
+// reviewShot is the question a review leaves to the person: the one of box 3,
+// and that of box 4 for a review that failed.
+func reviewShot(w *words.Words, failed bool) shot {
+	command, review := "terraform apply -auto-approve", chat.Review{Reason: "cambia producción y sólo pediste corregir el total."}
+	if failed {
+		command, review = "npm install zod", chat.Review{Reason: "el modelo no contestó en 20 s", Failed: true}
+	}
+	c := permissionFor("bash", `{"command":"`+command+`"}`, chat.Ask{Message: command, Covers: chat.CoversCommand, Review: &review})
+	s := askedShot(c, AskView{Selected: 1})
+	s.words = w
+	return s
+}
+
 // webShot is the question of the first search, the one of box 1.
 func webShot(w *words.Words) shot {
 	const query = "go context WithCancelCause"
@@ -402,6 +425,26 @@ var shots = map[string]func() shot{
 	"steps": func() shot {
 		return shot{view: chatView(chatted(append([]chat.Event{turnStarted}, stepEvents()...)...))}
 	},
+	"steps-auto": func() shot {
+		reviewed := func(id, name string, action chat.Action, input string, end chat.Event) []chat.Event {
+			return []chat.Event{called(id, name, action, input), {Type: chat.ToolReviewed, ID: id}, ended(id, end)}
+		}
+		events := []chat.Event{turnStarted, userSaid("Corregí el total del carrito y subilo")}
+		events = append(events, reviewed("e", "edit", chat.ActionEdit, `{"path":"carrito/total.go"}`, chat.Event{
+			Lines: &chat.Lines{Added: 2, Removed: 2}, Changes: []chat.Change{
+				{Sign: chat.ChangeRemoved, Number: 43, Text: "\tfor _, it := range c.items {"},
+				{Sign: chat.ChangeRemoved, Number: 44, Text: "\t\ttotal += it.Precio"},
+				{Sign: chat.ChangeAdded, Number: 43, Text: "\tfor _, item := range c.items {"},
+				{Sign: chat.ChangeAdded, Number: 44, Text: "\t\ttotal += item.Precio * Precio(item.Cantidad)"},
+			}})...)
+		events = append(events, reviewed("t", "bash", chat.ActionRun, `{"command":"go test ./carrito/"}`, chat.Event{Text: "ok"})...)
+		events = append(events, reviewed("p", "bash", chat.ActionRun, `{"command":"git push origin fix/total"}`, chat.Event{Text: "fix/total -> fix/total"})...)
+		c := chatted(append(events, answerSaid("1.0", "Listo: el total ya multiplica por la cantidad, y está subido a fix/total."), turnDone)...)
+		c.Model, c.Effort = "anthropic/grande", "high"
+		c.Context = &chat.ContextUse{Used: ptr(36000), Window: ptr(200000), Limit: ptr(172000)}
+		c.Usage, c.Reviewing = chat.Spend{Cost: ptr(0.29)}, &chat.Spend{Cost: ptr(0.04)}
+		return shot{view: chatView(c)}
+	},
 	"steps-forced": func() shot {
 		return shot{view: chatView(chatted(turnStarted,
 			called("b1", "bash", chat.ActionRun, `{"command":"git push --force origin main"}`),
@@ -439,13 +482,17 @@ var shots = map[string]func() shot{
 		c := permissionFor("bash", `{"command":"`+command+`"}`, chat.Ask{Message: command, Covers: chat.CoversCommand, Risk: chat.RiskServer})
 		return askedShot(c, AskView{Selected: 1})
 	},
-	"ask-web":             func() shot { return webShot(nil) },
-	"ask-web-en":          func() shot { return webShot(words.New("en")) },
-	"steps-web":           func() shot { return webSteps(nil, webEvents()) },
-	"steps-web-en":        func() shot { return webSteps(words.New("en"), webEvents()) },
-	"steps-web-failed":    func() shot { return webSteps(nil, webFailedEvents()) },
-	"steps-web-failed-en": func() shot { return webSteps(words.New("en"), webFailedEvents()) },
-	"ask-select":          func() shot { return askedShot(question(manyOptions()), AskView{Selected: 29, Number: 2, Total: 2}) },
+	"ask-review":           func() shot { return reviewShot(nil, false) },
+	"ask-review-en":        func() shot { return reviewShot(words.New("en"), false) },
+	"ask-review-failed":    func() shot { return reviewShot(nil, true) },
+	"ask-review-failed-en": func() shot { return reviewShot(words.New("en"), true) },
+	"ask-web":              func() shot { return webShot(nil) },
+	"ask-web-en":           func() shot { return webShot(words.New("en")) },
+	"steps-web":            func() shot { return webSteps(nil, webEvents()) },
+	"steps-web-en":         func() shot { return webSteps(words.New("en"), webEvents()) },
+	"steps-web-failed":     func() shot { return webSteps(nil, webFailedEvents()) },
+	"steps-web-failed-en":  func() shot { return webSteps(words.New("en"), webFailedEvents()) },
+	"ask-select":           func() shot { return askedShot(question(manyOptions()), AskView{Selected: 29, Number: 2, Total: 2}) },
 	"ask-own": func() shot {
 		c := question(chat.Ask{Kind: chat.AskSelect, Title: "¿Cuál?", Options: []string{"alfa", "beta"}})
 		return askedShot(c, AskView{Selected: 3, Writing: true})
@@ -465,6 +512,11 @@ var shots = map[string]func() shot{
 	"menu-models": func() shot {
 		v := chatView(talkOf(turnDone))
 		v.Menu, v.Hint = modelMenu(2), "una pista dentro de la ventana"
+		return shot{view: v}
+	},
+	"menu-modes": func() shot {
+		v := startView()
+		v.Menu = modeMenu(es)
 		return shot{view: v}
 	},
 	"menu-filtered": func() shot {

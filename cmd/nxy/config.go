@@ -133,6 +133,13 @@ func configShow(cwd string, w io.Writer) int {
 		}
 		fmt.Fprintf(w, "  %-32s %-8s (%s)\n", f.ID, displayValue(lookupPath(cfg, f.Path)), sourceLabel(configedit.SourcesOf(f.ID, files, os.Getenv)))
 	}
+	// no field: only the person changes it, so set does not take it. A repo does
+	// not choose it either.
+	source := configedit.SourceDefault
+	if lookupPath(userObj, []string{"shell", "mode"}) != nil {
+		source = configedit.SourceUser
+	}
+	fmt.Fprintf(w, "  %-32s %-8s (%s; se cambia con /mode en nxy shell)\n", "shell.mode", savedMode(userPath), sourceLabel(source))
 	if bad := configedit.Invalid(cfg); len(bad) > 0 {
 		fmt.Fprintln(w, "\nAvisos")
 		for _, p := range bad {
@@ -150,6 +157,10 @@ func configSet(cwd, key, raw string, repo bool, w io.Writer) int {
 		value = nil
 	} else if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		value = raw
+	}
+	if key == "shell.mode" {
+		fmt.Fprintln(w, "shell.mode no se cambia con config set: elegilo con /mode en nxy shell (Ctrl+S lo guarda) o con nxy shell --mode")
+		return 1
 	}
 	if ok, reason := configedit.Validate(key, value); !ok {
 		fmt.Fprintln(w, reason)
