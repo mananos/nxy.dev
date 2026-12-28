@@ -411,7 +411,7 @@ func footerLines(v View) []line {
 		// the spend goes there, or nowhere if it does not fit; only a header
 		// without a place even for the model leaves it here
 		if _, answers := header(v, false); !answers {
-			if spent := spentWords(v.Words, c.Usage); spent != "" {
+			if spent := spentSaid(v.Words, c); spent != "" {
 				said = []string{spent}
 			}
 		}
@@ -428,7 +428,7 @@ func footerLines(v View) []line {
 		if c.Effort != "" {
 			effort = v.Words.Say("shell.footer.effort", "effort", oneLine(c.Effort))
 		}
-		said = slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context), spentWords(v.Words, c.Usage)},
+		said = slices.DeleteFunc([]string{who, effort, contextWords(v.Words, c.Context), spentSaid(v.Words, c)},
 			func(s string) bool { return s == "" })
 	}
 	var warnings []span
@@ -503,15 +503,41 @@ func tokens(w *words.Words, n int) string {
 	return strconv.Itoa(n)
 }
 
+// money says an amount of dollars, with more decimals under a cent.
+func money(cost float64) string {
+	decimals := 2
+	if cost > 0 && cost < 0.01 {
+		decimals = 4
+	}
+	return "$" + strconv.FormatFloat(cost, 'f', decimals, 64)
+}
+
+// spentSaid is what was spent as it is said where there is no panel: with how
+// much of it was of reviewing, if any was.
+func spentSaid(w *words.Words, c chat.Chat) string {
+	spent, r := spentWords(w, c.Usage), c.Reviewing
+	if spent == "" || r == nil {
+		return spent
+	}
+	var review string
+	switch n, known := spentTokens(*r); {
+	case r.Cost != nil && r.Partial:
+		review = w.Say("shell.footer.at_least", "cost", money(*r.Cost))
+	case r.Cost != nil:
+		review = money(*r.Cost)
+	case known:
+		review = w.Say("shell.footer.tokens", "tokens", tokens(w, n))
+	default:
+		return spent
+	}
+	return w.Say("shell.footer.spent_reviewing", "spent", spent, "review", review)
+}
+
 func spentWords(w *words.Words, s chat.Spend) string {
 	if s.Cost == nil {
 		return ""
 	}
-	decimals := 2
-	if *s.Cost > 0 && *s.Cost < 0.01 {
-		decimals = 4
-	}
-	cost := "$" + strconv.FormatFloat(*s.Cost, 'f', decimals, 64)
+	cost := money(*s.Cost)
 	if s.Partial {
 		return w.Say("shell.footer.spent_at_least", "cost", cost)
 	}

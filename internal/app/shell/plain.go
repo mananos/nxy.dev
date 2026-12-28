@@ -170,6 +170,10 @@ func (p *plainRun) refuse(id string, q *chat.Ask) {
 		p.tell(p.Words.Say("shell.stuck.blocked", "what", q.Message, "why", render.StuckWords(p.Words, *q)))
 	case q.Kind != chat.AskPermission:
 		p.tell(p.Words.Say("shell.plain.unanswered", "question", strings.TrimSpace(q.Title+" "+q.Message)))
+	case q.Review != nil: // Yolo is not offered to skip a review
+		no := false
+		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
+		p.tell(p.unapproved(*q))
 	case q.Search != nil: // nor does --no-ask say yes to a searcher
 		no := false
 		a = chat.Answer{Confirmed: &no, Value: p.Words.Say("shell.plain.reason")}
@@ -212,6 +216,15 @@ func (p *plainRun) blocked(q chat.Ask) string {
 		return p.Words.Say("shell.plain.blocked_risk", "what", q.Message, "why", why)
 	}
 	return p.Words.Say("shell.plain.blocked_harm", "what", q.Message, "why", why)
+}
+
+// unapproved says that a review did not let an action run, and why.
+func (p *plainRun) unapproved(q chat.Ask) string {
+	reason := render.ReviewReason(p.Words, *q.Review)
+	if q.Review.Failed {
+		return p.Words.Say("shell.plain.blocked_unreviewed", "tool", q.Title, "what", q.Message, "reason", reason)
+	}
+	return p.Words.Say("shell.plain.blocked_review", "tool", q.Title, "what", q.Message, "reason", reason)
 }
 
 // yoloRuns reports whether the Yolo mode runs without asking what is asked here,

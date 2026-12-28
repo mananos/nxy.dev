@@ -54,6 +54,9 @@ type Options struct {
 	Session string // what the engine goes on by (chat.Event.Session); empty starts one
 	// Brief is what the chat knows from the start; empty is nothing.
 	Brief string
+	// Said is what the person said in the saved conversation, in order: their
+	// messages, their answers and what they refused.
+	Said []chat.Said
 }
 
 // Launch starts an engine.

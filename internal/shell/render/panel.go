@@ -156,7 +156,7 @@ func chatSection(v View, width int, noColor bool) section {
 	if window != nil && *window <= 0 {
 		window = nil
 	}
-	if title == "" && used == nil && window == nil {
+	if title == "" && used == nil && window == nil && v.Chat.Reviewing == nil {
 		return nil
 	}
 
@@ -197,7 +197,37 @@ func chatSection(v View, width int, noColor bool) section {
 	if len(since) > 0 || len(rest) > 0 {
 		out = append(out, ends(since, rest, width)...)
 	}
+	if said := reviewingWords(v.Words, v.Chat.Reviewing); said != "" {
+		out = append(out, canvas.Truncate(canvas.Cells(said, faint), width))
+	}
 	return out
+}
+
+// reviewingWords says what reviewing cost, of all that was spent: in tokens if
+// no cost was reported. It is "" if nothing was reviewed.
+func reviewingWords(w *words.Words, s *chat.Spend) string {
+	switch {
+	case s == nil:
+		return ""
+	case s.Cost != nil && s.Partial:
+		return w.Say("shell.panel.reviewing_at_least", "cost", money(*s.Cost))
+	case s.Cost != nil:
+		return w.Say("shell.panel.reviewing", "cost", money(*s.Cost))
+	}
+	if n, known := spentTokens(*s); known {
+		return w.Say("shell.panel.reviewing_tokens", "tokens", tokens(w, n))
+	}
+	return w.Say("shell.panel.reviewing_unknown")
+}
+
+// spentTokens are all the tokens that were reported, and whether any was.
+func spentTokens(s chat.Spend) (n int, known bool) {
+	for _, part := range []*int{s.Input, s.Output, s.CacheRead, s.CacheWrite} {
+		if part != nil {
+			n, known = n+*part, true
+		}
+	}
+	return n, known
 }
 
 // leftWords says how much is left until the engine sums up the conversation or,

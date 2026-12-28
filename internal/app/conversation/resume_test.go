@@ -3,6 +3,7 @@ package conversation
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,6 +105,45 @@ func TestResume(t *testing.T) {
 		}
 		if got := store.log.replay(t); got.Last != before.Last+1 || got.Skipped != 0 || len(store.created) != 1 {
 			t.Fatalf("saved %+v", got)
+		}
+	})
+
+	t.Run("gives the engine only the messages of the person, in order", func(t *testing.T) {
+		mine := func(text, written string) chat.Event { return chat.Event{Type: chat.User, Text: text, Person: written} }
+		store, n := saved(t, engine, turn, mine("uno", "uno"), mine("de una extensión", ""),
+			mine("texto de la plantilla", "/plantilla"), hello, ended), &launcher{}
+		l, err := Resume(n.config(store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		if got, want := n.got[0].Said, []chat.Said{{Text: "uno"}, {Text: "/plantilla"}}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("said = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("gives the engine the answers and the noes of the person", func(t *testing.T) {
+		no, yes := false, true
+		ask := func(id string, q chat.Ask, a chat.Answer) []chat.Event {
+			return []chat.Event{{Type: chat.Question, ID: id, Question: &q}, {Type: chat.Answered, ID: id, Answer: &a}}
+		}
+		push := chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "git push"}
+		events := slices.Concat([]chat.Event{engine, turn},
+			ask("a", push, chat.Answer{Confirmed: &no, Value: "todavía no"}),
+			ask("b", push, chat.Answer{Confirmed: &yes}),
+			ask("c", push, chat.Answer{Cancelled: true}),
+			ask("d", chat.Ask{Kind: chat.AskSelect, Title: "¿Qué cola?", Own: true}, chat.Answer{Value: "en disco"}),
+			ask("e", chat.Ask{Kind: chat.AskSelect, Title: "de una extensión"}, chat.Answer{Value: "x"}),
+			[]chat.Event{hello, ended})
+		store, n := saved(t, events...), &launcher{}
+		l, err := Resume(n.config(store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		want := []chat.Said{{Text: "todavía no", About: "bash git push", Refused: true}, {Text: "en disco", About: "¿Qué cola?"}}
+		if got := n.got[0].Said; !reflect.DeepEqual(got, want) {
+			t.Fatalf("said = %+v, want %+v", got, want)
 		}
 	})
 

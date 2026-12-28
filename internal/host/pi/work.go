@@ -113,7 +113,7 @@ func (s *Session) work(r uiRequest) {
 		s.tell(r.ID, memoryReply{Text: s.opts.Words.Say("pi.ask.invalid"), Failed: true})
 		return
 	}
-	s.open(&question{id: r.ID, kind: chat.AskSelect, options: ask.Options}, ask)
+	s.open(&question{id: r.ID, kind: chat.AskSelect, options: ask.Options, about: ask.Title}, ask)
 }
 
 // picked closes a question of nxy_ask: the model gets the option chosen or what

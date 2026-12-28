@@ -127,10 +127,12 @@ func (s *Session) withdrawResponse(r envelope) {
 	switch {
 	case !r.Success: // lost: it is said, with why
 		s.proc.tr.forget(w.flight.sent)
+		s.said.drop(w.flight.text)
 		s.emit(chat.Event{Type: chat.Notice, Level: "error", Trouble: trouble(r.Error),
 			Text: s.opts.Words.Error(words.NewFault("pi.rejected", "why", r.Error))})
 	case r.Data.Disposition == "handled":
 		s.proc.tr.forget(w.flight.sent)
+		s.said.drop(w.flight.text)
 	case r.Data.Disposition == "started" && s.turns == w.turns:
 		s.emit(chat.Event{Type: chat.TurnStarted})
 	}
@@ -168,6 +170,7 @@ func (s *Session) split(had chat.Pending) {
 		w.used = true
 	} else {
 		s.proc.tr.forget(all[found].sent)
+		s.said.drop(all[found].text)
 		all = slices.Delete(all, found, found+1)
 	}
 	w.rest = all

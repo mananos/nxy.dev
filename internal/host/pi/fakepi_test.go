@@ -36,7 +36,68 @@ const (
 	fakeProbeVar = "NXY_FAKE_PI_PROBE"
 	probed       = "sonda"
 	plantedMark  = "rg-ejecutado"
+	// fakeReviewVar names a file with the fakeReview the fake answers each review
+	// with; no file, a yes.
+	fakeReviewVar = "NXY_FAKE_PI_REVIEW"
 )
+
+// fakeReview is what the model that reviews answers. With Hold the answer waits
+// for a set_thinking_level "revisa".
+type fakeReview struct {
+	Text   string   `json:"text"`
+	Stop   string   `json:"stop"`
+	Cost   *float64 `json:"cost"`
+	Late   bool     `json:"late"` // cut at the deadline: what it spent comes after
+	Failed bool     `json:"failed"`
+	Hold   bool     `json:"hold"`
+}
+
+func readReview() fakeReview {
+	cost := 0.25
+	r := fakeReview{Text: `{"decision":"allow","reason":"ok"}`, Stop: "stop", Cost: &cost}
+	if b, err := os.ReadFile(os.Getenv(fakeReviewVar)); err == nil {
+		r = fakeReview{}
+		if err := json.Unmarshal(b, &r); err != nil {
+			panic(err)
+		}
+	}
+	return r
+}
+
+// answerReview does what the extension does with an order of review: the request
+// of number n that carries what the model said.
+func answerReview(n int, order string) {
+	r := readReview()
+	usage := map[string]any{"input": 10, "output": 5}
+	if r.Cost != nil {
+		usage["cost"] = map[string]any{"total": *r.Cost}
+	}
+	message := map[string]any{
+		"role": "assistant", "content": []any{map[string]string{"type": "text", "text": r.Text}},
+		"stopReason": r.Stop, "provider": "anthropic", "model": "opus", "api": "anthropic-messages", "usage": usage,
+	}
+	reply := map[string]any{"id": order, "message": message}
+	if r.Late {
+		reply = map[string]any{"id": order, "late": true}
+	}
+	if r.Failed {
+		reply = map[string]any{"id": order, "failed": true}
+	}
+	placeholder, _ := json.Marshal(reply)
+	request, _ := json.Marshal(map[string]any{
+		"type": "extension_ui_request", "id": "v" + strconv.Itoa(n), "method": "input",
+		"title": "nxy:revision", "placeholder": string(placeholder),
+	})
+	if r.Late { // twice: it counts only once
+		spent, _ := json.Marshal(map[string]any{"id": order, "message": message})
+		status, _ := json.Marshal(map[string]any{
+			"type": "extension_ui_request", "id": "g" + strconv.Itoa(n), "method": "setStatus",
+			"statusKey": "nxy:gasto", "statusText": string(spent),
+		})
+		say(string(status), string(status))
+	}
+	say(string(request))
+}
 
 func TestMain(m *testing.M) {
 	// a copy of the test binary planted in a folder as rg.exe leaves a mark
@@ -325,6 +386,9 @@ func fakePi() {
 	runningCall := ""                // tool call that ends once its permission is answered
 	memoryCall, memoryName := "", "" // tool call that ends with what nxy answers of a tool of its own
 	var steps []fakeStep             // those of "pasos" that did not end
+	var next []fakeStep              // those of "seguidas" still to be asked for
+	var held []string                // the reviews that wait to be answered
+	reviews := 0
 	stepID := func() string { return "llamada-" + strconv.Itoa(asks) }
 	// nextStep starts the first of steps and asks permission for it
 	nextStep := func() {
@@ -333,6 +397,19 @@ func fakePi() {
 			"type": "tool_execution_start", "toolCallId": stepID(), "toolName": steps[0].Tool, "args": steps[0].Input,
 		})
 		placeholder, _ := json.Marshal(map[string]any{"id": stepID(), "tool": steps[0].Tool, "input": steps[0].Input})
+		request, _ := json.Marshal(map[string]any{
+			"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
+			"title": "nxy:permiso", "placeholder": string(placeholder),
+		})
+		say(string(begin), string(request))
+	}
+	// startStep asks for a step that does not end
+	startStep := func(step fakeStep) {
+		asks++
+		begin, _ := json.Marshal(map[string]any{
+			"type": "tool_execution_start", "toolCallId": stepID(), "toolName": step.Tool, "args": step.Input,
+		})
+		placeholder, _ := json.Marshal(map[string]any{"id": stepID(), "tool": step.Tool, "input": step.Input})
 		request, _ := json.Marshal(map[string]any{
 			"type": "extension_ui_request", "id": "p" + strconv.Itoa(asks), "method": "input",
 			"title": "nxy:permiso", "placeholder": string(placeholder),
@@ -383,6 +460,35 @@ func fakePi() {
 			return // stdin closed
 		}
 		fakeLog(c)
+		if c.Type == "extension_ui_response" && c.Value != nil {
+			var v struct {
+				Review *struct {
+					ID string `json:"id"`
+				} `json:"review"`
+			}
+			if json.Unmarshal([]byte(*c.Value), &v) == nil && v.Review != nil {
+				if readReview().Hold {
+					held = append(held, v.Review.ID)
+				} else {
+					reviews++
+					answerReview(reviews, v.Review.ID)
+				}
+				continue
+			}
+		}
+		if c.Type == "set_thinking_level" && c.Level == "revisa" {
+			respond(c.ID, nil)
+			for _, order := range slices.Backward(held) {
+				reviews++
+				answerReview(reviews, order)
+			}
+			held = nil
+			continue
+		}
+		if len(held) > 0 && (c.Type == "prompt" || c.Type == "steer") {
+			disposition(c.ID, "queued")
+			continue
+		}
 		if queue != nil && queue.take(c) {
 			continue
 		}
@@ -515,6 +621,10 @@ func fakePi() {
 				say(string(end))
 				runningCall = ""
 			}
+			if len(next) > 0 {
+				startStep(next[0])
+				next = next[1:]
+			}
 			if unanswered > 0 {
 				if unanswered--; unanswered == 0 {
 					say(settled)
@@ -576,6 +686,21 @@ func fakePi() {
 			say(start)
 			nextStep()
 			stopping = "obediente"
+		// calls of one turn that do not end: asked all at once, or each one after
+		// the verdict of the one before
+		case strings.HasPrefix(text, "juntas "), strings.HasPrefix(text, "seguidas "):
+			verb, list, _ := strings.Cut(text, " ")
+			var all []fakeStep
+			_ = json.Unmarshal([]byte(list), &all)
+			disposition(c.ID, "started")
+			say(start)
+			unanswered, stopping = len(all), "obediente"
+			if verb == "seguidas" {
+				next, all = all[1:], all[:1]
+			}
+			for _, step := range all {
+				startStep(step)
+			}
 		case strings.HasPrefix(text, "salida "): // the output of a grep to be checked
 			asks++
 			placeholder, _ := json.Marshal(map[string]any{
@@ -690,6 +815,13 @@ func fakePi() {
 				continue
 			}
 			disposition(c.ID, "handled")
+		case strings.HasPrefix(text, "/expande "): // as a template of Pi
+			disposition(c.ID, "started")
+			say(start, userMessage("texto de "+strings.TrimPrefix(text, "/expande ")), settled)
+		case strings.HasPrefix(text, "/skill:"): // as Pi expands a skill
+			name, args, _ := strings.Cut(strings.TrimPrefix(text, "/skill:"), " ")
+			disposition(c.ID, "started")
+			say(start, userMessage("<skill name=\""+name+"\" location=\"l\">\ncuerpo\n</skill>\n\n"+args), settled)
 		case strings.HasPrefix(text, "/"):
 			disposition(c.ID, "handled")
 		case text == "sin cuenta":
@@ -794,6 +926,9 @@ func (q *fakeQueue) take(c fakeEntry) bool {
 	const tool = `{"type":"tool_execution_start","toolCallId":"q1","toolName":"bash","args":{"command":"ls"}}`
 	switch c.Type {
 	case "prompt", "steer", "follow_up":
+		if of, ok := strings.CutPrefix(c.Message, "/expande "); ok {
+			c.Message = "texto de " + of // as Pi holds it once expanded
+		}
 		if c.Type == "prompt" && !q.running {
 			q.running = true
 			disposition(c.ID, "started")

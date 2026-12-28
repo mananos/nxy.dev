@@ -17,13 +17,15 @@ func ModeName(w *words.Words, m chat.Mode) string {
 		return w.Say("shell.mode.dynamic")
 	case chat.ModeYolo:
 		return w.Say("shell.mode.yolo")
+	case chat.ModeAuto:
+		return w.Say("shell.mode.auto")
 	}
 	return w.Say("shell.mode.manual")
 }
 
 // modeSaid is what the screen says of the mode of v, empty in Manual.
 func modeSaid(v View) string {
-	if v.Mode != chat.ModeDynamic && v.Mode != chat.ModeYolo {
+	if v.Mode != chat.ModeDynamic && v.Mode != chat.ModeYolo && v.Mode != chat.ModeAuto {
 		return ""
 	}
 	return v.Words.Say("shell.footer.mode", "mode", ModeName(v.Words, v.Mode))
@@ -36,7 +38,12 @@ func headed(v View) bool { return !v.home && v.Project != "" && v.Height >= comp
 // answering is who answers and how full the conversation is, part by part, as the
 // end of the header says it: left is what is left until it sums up. A part that
 // is not known is empty.
-type answering struct{ model, effort, context, spent, left row }
+type answering struct {
+	model, effort, context, spent, left row
+	// total is the spend without what of it was of reviewing: it takes the
+	// place of spent when that one does not fit.
+	total row
+}
 
 // headerModel are those parts, for where there is no panel to say them: none if
 // the model is not known or does not fit beside the project.
@@ -65,7 +72,10 @@ func headerModel(v View, noColor bool) (parts answering) {
 	parts.model = canvas.Cells(model, look(canvas.Text, 0, true))
 	parts.effort = after("  ", oneLine(v.Chat.Effort), second)
 	parts.context = after("   ", full, look(canvas.Text, 0, false))
-	parts.spent = after("   ", spentWords(v.Words, v.Chat.Usage), second)
+	parts.spent = after("   ", spentSaid(v.Words, v.Chat), second)
+	if v.Chat.Reviewing != nil {
+		parts.total = after("   ", spentWords(v.Words, v.Chat.Usage), second)
+	}
 	parts.left = after("   ", leftWords(v.Words, v.Chat.Context), second)
 	return parts
 }
@@ -134,6 +144,10 @@ func header(v View, noColor bool) (rows []row, answers bool) {
 	drop := []*row{&parts.left, &parts.spent, &parts.effort, &parts.context, &mark, &branch, &parts.model}
 	left, right := ends()
 	for ; len(drop) > 0 && apart(left, right) > v.Width; left, right = ends() {
+		if drop[0] == &parts.spent && parts.total != nil {
+			parts.spent, parts.total = parts.total, nil
+			continue
+		}
 		*drop[0], drop = nil, drop[1:]
 	}
 	if apart(left, right) > v.Width { // only the project and the warnings are left

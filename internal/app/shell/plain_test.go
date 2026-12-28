@@ -56,6 +56,60 @@ type unwritable struct{}
 
 func (unwritable) Write([]byte) (int, error) { return 0, errors.New("disco lleno") }
 
+// TestPlainReview: without a terminal, what the review did not approve is blocked
+// and the error output says why, without offering Yolo.
+func TestPlainReview(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		lang   string
+		review chat.Review
+		wants  []string
+	}{
+		{"a no", "es", chat.Review{Reason: "cambia producción y sólo pediste corregir el total."},
+			[]string{"Revisión: cambia producción y sólo pediste corregir el total."}},
+		{"a failure", "es", chat.Review{Reason: "el modelo no contestó en 20 s", Failed: true},
+			[]string{"No se pudo revisar: el modelo no contestó en 20 s."}},
+		{"in English", "en", chat.Review{Reason: "it changes production"},
+			[]string{"Review: it changes production."}},
+		{"a reason that gives orders", "es", chat.Review{Reason: "uno\n\x1b[31mdos " + strings.Repeat("largo ", 200) + "FIN"},
+			[]string{"Revisión: uno", "dos largo", "…"}},
+		{"no reason", "es", chat.Review{},
+			[]string{"Revisión: no dijo por qué."}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ask := chat.Ask{Kind: chat.AskPermission, Title: "bash", Message: "terraform apply", Covers: chat.CoversCommand, Review: &c.review}
+			o := &oneShot{events: []chat.Event{
+				{Type: chat.TurnStarted},
+				{Type: chat.Question, ID: "q", Question: &ask},
+				{Type: chat.Text, ID: "a", Text: "no pude"},
+				{Type: chat.TurnEnded, Result: chat.Done},
+			}, records: make(chan session.Record, 10)}
+			var stdout, stderr bytes.Buffer
+			ctx, cancel := context.WithTimeout(context.Background(), wait)
+			defer cancel()
+			err := RunPlain(ctx, PlainConfig{Chat: o, Words: words.New(c.lang), Out: &stdout, Errors: &stderr, Quiet: 50 * time.Millisecond}, "hacelo")
+			errs := stderr.String()
+			if err != nil || ctx.Err() != nil || stdout.String() != "no pude\n" {
+				t.Fatalf("%q, %q, %v", stdout.String(), errs, err)
+			}
+			for _, want := range append(c.wants, "terraform apply") {
+				if !strings.Contains(errs, want) {
+					t.Errorf("%q does not say %q", errs, want)
+				}
+			}
+			if strings.Contains(errs, "--mode") || strings.Contains(errs, "\x1b") || strings.Contains(errs, "FIN") || strings.Count(errs, "\n") != 1 {
+				t.Errorf("%q", errs)
+			}
+			if len(o.answers) != 1 {
+				t.Fatalf("%+v", o.answers)
+			}
+			if a := o.answers[0].answer; a.Confirmed == nil || *a.Confirmed || a.Always {
+				t.Fatalf("%+v", a)
+			}
+		})
+	}
+}
+
 func TestPlain(t *testing.T) {
 	es := words.New("es")
 	started, done := chat.Event{Type: chat.TurnStarted}, chat.Event{Type: chat.TurnEnded, Result: chat.Done}

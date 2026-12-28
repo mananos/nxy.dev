@@ -211,13 +211,20 @@ Más en [La configuración](configuracion.md).
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
-| `«<valor>» no es un modo: manual, dynamic o yolo.` | `--mode` o `/mode` con otra cosa | Usá uno de los tres |
+| `«<valor>» no es un modo: manual, dynamic, auto o yolo.` | `--mode` o `/mode` con otra cosa | Usá uno de los cuatro |
 | `--no-ask ya no existe: …` | La opción se sacó | `nxy shell --mode yolo` |
-| `nxy bloqueó este comando: un git push forzado puede borrar commits del servidor. …` | El push forzado queda bloqueado en los tres modos, sin opción de permitirlo | Si lo querés, corrélo vos en tu terminal |
+| `nxy bloqueó este comando: un git push forzado puede borrar commits del servidor. …` | El push forzado queda bloqueado en los cuatro modos, sin opción de permitirlo | Si lo querés, corrélo vos en tu terminal |
 | `Este comando cambia un servidor o producción` | El comando toca un servidor: en Manual y Dinámico se pregunta, en Yolo corre salvo que borre | Leé el comando antes de decir que sí |
 | `Bloqueado, sin una terminal no hay a quién pedirle permiso: …` | Sin una terminal, lo que pide permiso no corre | Abrí `nxy shell` en una terminal |
 | `Bloqueado, sin una terminal no hay a quién preguntarle: … Con --mode yolo corre.` · `Bloqueado: … Sin terminal no se confirma; con --mode yolo corre.` | Lo mismo, con algo que Yolo corre sin preguntar | `--mode yolo`, si querés que corra |
 | `Bloqueado: … sin una terminal no se puede confirmar, en ningún modo.` | Borra, pisa o descarta trabajo, publica, corre algo bajado o escribe fuera del proyecto | Abrí `nxy shell` en una terminal |
+| `En Auto se hace un pedido de más al modelo por cada acción que revisa.` | Elegiste Auto: cada revisión gasta, y se suma al gasto de la charla | Si no querés pagarlo, elegí otro modo con `/mode` |
+| `revisado`, en un paso | El modelo lo revisó y corrió sin preguntarte. La revisión se puede equivocar | Leé qué corrió |
+| `Revisión: <motivo>` | La revisión no lo aprobó; el motivo lo escribe el modelo | Leé la acción y decidí vos |
+| `No se pudo revisar: <motivo> Decidís vos.` | No hubo un sí válido: el pedido falló, tardó demasiado o contestó mal, o la acción no se puede mandar (lleva una clave, es muy larga, no se entiende o corre un script que no se ve entero o está por cambiar) | Leé la acción y decidí vos |
+| `Bloqueado, sin una terminal no hay a quién pedirle permiso: … Revisión: <motivo>` · `… No se pudo revisar: <motivo>` | Sin una terminal, lo que la revisión no aprueba no corre | Abrí `nxy shell` en una terminal |
+| `revisar costó <costo> del gasto` · `(<costo> de revisar)` | La parte del gasto de la charla que fue de revisar | Nada |
+| `shell.mode no se cambia con config set: …` | El modo sólo lo cambia la persona desde `nxy shell` | `/mode` y Ctrl+S, o `--mode` |
 
 ### `nxy shell`: la confianza en la carpeta
 

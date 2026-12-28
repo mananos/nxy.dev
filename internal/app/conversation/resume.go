@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
@@ -72,6 +73,7 @@ func relaunch(c Config, saved session.Replayed) (Engine, string, error) {
 		}
 		o.Session = saved.Chat.Session
 	}
+	o.Said = said(saved.Records)
 	now := time.Now
 	if c.Now != nil {
 		now = c.Now
@@ -87,6 +89,49 @@ func relaunch(c Config, saved session.Replayed) (Engine, string, error) {
 	}
 	engine, err := c.Launch(o)
 	return engine, made, err
+}
+
+// said is what the person said in the saved events. A question that was
+// cancelled says nothing: nxy cancels them too.
+func said(records []session.Record) []chat.Said {
+	var out []chat.Said
+	asked := map[string]chat.Ask{}
+	for _, r := range records {
+		e := r.Event
+		if e == nil {
+			continue
+		}
+		switch e.Type {
+		case chat.User:
+			// those saved before they were marked say nothing
+			if e.Person != "" {
+				out = append(out, chat.Said{Text: e.Person})
+			}
+		case chat.Question:
+			if e.Question != nil {
+				asked[e.ID] = *e.Question
+			}
+		case chat.Answered:
+			q, ok := asked[e.ID]
+			delete(asked, e.ID)
+			a := e.Answer
+			if !ok || a == nil || a.Cancelled {
+				continue
+			}
+			no := a.Confirmed != nil && !*a.Confirmed
+			switch {
+			// only a question of the model takes an answer of one's own
+			case q.Kind == chat.AskSelect && q.Own:
+				if strings.TrimSpace(a.Value) != "" {
+					out = append(out, chat.Said{Text: a.Value, About: q.Title})
+				}
+			// a step that repeats is refused by writing what to try
+			case q.Kind == chat.AskPermission && no, q.Kind == chat.AskStuck && (no || a.Confirmed == nil && a.Value != ""):
+				out = append(out, chat.Said{Text: a.Value, About: q.Title + " " + q.Message, Refused: true})
+			}
+		}
+	}
+	return out
 }
 
 // lastUse is when the last event of a turn was saved. What opening the chat

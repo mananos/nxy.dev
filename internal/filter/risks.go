@@ -24,11 +24,43 @@ type Risk struct {
 	Unplaced   bool     // writes somewhere that cannot be told
 	Server     bool     // changes a server or production, or deletes there
 	Writes     []string // the absolute paths it writes to, existing or not
+	// Scripts are the files it runs, existing or not: all the ones it may be.
+	Scripts []Script
+	Unseen  bool // it runs a file that cannot be told
+	// Installs are the package.json whose install scripts it runs.
+	Installs []string
+	// Assigned are the NAME=value given to make or just, and Params what follows
+	// the recipe of just.
+	Assigned, Params []string
 }
 
 // Risks is what command may do, run by bash in dir, which is absolute. exists is
 // the one of Harm.
-func Risks(command, dir string, exists func(path string) (found, folder bool)) (res Risk) {
+func Risks(command, dir string, exists func(path string) (found, folder bool)) Risk {
+	return risksIn(command, inBash, dir, exists)
+}
+
+var (
+	blockComment = regexp.MustCompile(`(?s)<#.*?#>`)
+	// what of a line of cmd is before the command it runs
+	cmdPrefix = regexp.MustCompile(`(?im)^[ \t]*@|^[ \t]*if[ \t]+(/i[ \t]+)?(not[ \t]+)?(exist|defined|errorlevel)[ \t]+("[^"\n]*"|\S+)[ \t]+`)
+	cmdDo     = regexp.MustCompile(`(?i)\)[ \t]+do[ \t]+`)
+)
+
+// RisksOfFile is Risks of the text of a script, read as what runs the file at
+// that path: PowerShell, cmd or else bash. Of the first two not all is seen.
+func RisksOfFile(path, content, dir string, exists func(path string) (found, folder bool)) Risk {
+	sh := inBash
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".ps1":
+		sh, content = inPowerShell, blockComment.ReplaceAllString(content, "")
+	case ".bat", ".cmd":
+		sh, content = inCmd, cmdDo.ReplaceAllString(cmdPrefix.ReplaceAllString(content, ""), ")\n")
+	}
+	return risksIn(content, sh, dir, exists)
+}
+
+func risksIn(command string, sh dialect, dir string, exists func(path string) (found, folder bool)) (res Risk) {
 	h := &harmer{exists: exists}
 	defer func() {
 		if recover() != nil {
@@ -36,7 +68,7 @@ func Risks(command, dir string, exists func(path string) (found, folder bool)) (
 			res.Harm, res.Unclear = Overwrites, true // what cannot be read is asked about
 		}
 	}()
-	harm := h.script(command, inBash, place{dirs: []string{filepath.Clean(dir)}})
+	harm := h.script(command, sh, place{dirs: []string{filepath.Clean(dir)}})
 	if (harm == "" || harm == Unknown) && h.client && h.sql {
 		harm = Deletes
 	}
@@ -48,9 +80,11 @@ func Risks(command, dir string, exists func(path string) (found, folder bool)) (
 
 // context is what surrounds the command being read.
 type context struct {
-	piped  bool  // what comes through a pipe was downloaded
-	subbed bool  // one of its substitutions downloads
-	feeds  []int // the words that come before each <( ) that downloads
+	piped  bool      // what comes through a pipe was downloaded
+	subbed bool      // one of its substitutions downloads
+	feeds  []int     // the words that come before each <( ) that downloads
+	procs  []int     // the same of every <( )
+	input  *harmWord // the file its input comes from
 }
 
 var (
@@ -83,6 +117,7 @@ func surroundings(c *harmCommand, earlier bool) context {
 	var around context
 	around.subbed = slices.ContainsFunc(c.subs, fetches)
 	for _, p := range c.procs {
+		around.procs = append(around.procs, p.at)
 		if p.sub < len(c.subs) && fetches(c.subs[p.sub]) {
 			around.feeds = append(around.feeds, p.at)
 		}
@@ -243,6 +278,9 @@ func (h *harmer) note(words []harmWord, stdin string, sh dialect, where place, a
 	h.fetch(name, args, sh, where, around)
 	h.runsDownload(name, args, sh, where)
 	h.written(name, args, sh, where)
+	if h.away == 0 {
+		h.scripts(first, args, stdin, sh, where, around, offset)
+	}
 	return h.wrapper(name, args, stdin, sh, where)
 }
 

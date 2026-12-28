@@ -64,8 +64,10 @@ func TestShellModesGuide(t *testing.T) {
 	section, _, _ = strings.Cut(section, "\n## ")
 
 	wanted := []string{"Manual", "Dinámico", "`dynamic`", "Yolo", "shell.mode", "--mode",
-		"| Acción | Manual | Dinámico | Yolo |", "| Servidores", "| Programas que nxy no conoce",
-		"Comandos comunes", "Para quién", "bloqueado", "Qué riesgo queda", "./deploy.sh", "npm run deploy"}
+		"| Acción | Manual | Dinámico | Auto | Yolo |", "| Servidores", "| Programas que nxy no conoce",
+		"Comandos comunes", "Para quién", "bloqueado", "Qué riesgo queda", "./deploy.sh", "npm run deploy",
+		"Se revisa", "### Qué revisa Auto", "Qué se le manda", "Lo decidís siempre vos", "20 segundos",
+		"**Lo que gasta.**", "de revisar", "se puede equivocar", "No las reconoce todas"}
 	for _, name := range serverPrograms(t) {
 		wanted = append(wanted, "`"+name+"`")
 	}

@@ -38,6 +38,7 @@ func (s *Session) Stop() chat.Pending {
 }
 
 func (s *Session) stop(reply chan chat.Pending) {
+	s.reviews = nil              // nothing that waits for its review runs
 	s.cancelAsked()              // before the abort: an extension that waits would hold it back
 	for _, req := range s.held { // Pi never had them
 		req.reply <- ErrStopped
@@ -119,6 +120,7 @@ func (s *Session) destroy() {
 func (s *Session) finishStop() {
 	st := s.stopping
 	s.stopping = nil
+	s.said.waiting = nil // the queue went back to the person
 	for _, reply := range st.replies {
 		reply <- chat.Pending{Steering: slices.Clone(st.queue.Steering), FollowUp: slices.Clone(st.queue.FollowUp)}
 	}

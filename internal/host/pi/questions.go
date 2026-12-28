@@ -51,6 +51,7 @@ type question struct {
 	rule *draft
 	// options are those of nxy_ask; nil if the question is of another kind
 	options []string
+	about   string // the question of nxy_ask
 	// of an AskStuck: the request of Pi that waits, and how many times it says
 	request string
 	times   int
@@ -95,6 +96,10 @@ func (s *Session) extensionUI(line []byte) {
 		s.webFailed(r.StatusText)
 	case r.Method == "setStatus" && r.StatusKey == compactionStatus:
 		s.summing(r.StatusText)
+	case r.Method == "setStatus" && r.StatusKey == spendStatus:
+		s.spentLate(r.StatusText)
+	case kind == chat.AskInput && r.Title == reviewTitle:
+		s.reviewAnswered(r)
 	case kind == chat.AskInput && r.Title == permissionsTitle:
 		s.permission(r)
 	case kind == chat.AskInput && r.Title == searchTitle:
@@ -149,6 +154,7 @@ func (s *Session) answer(req answerRequest) {
 		req.reply <- ErrNoQuestion
 		return
 	}
+	s.said.answered(s.asked[i], req.answer) // only here does the person answer
 	s.reply(s.asked[i], req.answer)
 	req.reply <- nil
 }

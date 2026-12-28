@@ -69,6 +69,9 @@ type Options struct {
 	Trust *bool
 	// Memory is what the tools of the memory work on; nil leaves Pi without them.
 	Memory Memory
+	// Said is what the person said in the conversation that is gone on with: their
+	// messages as they wrote them, their answers and what they refused.
+	Said []chat.Said
 	// Words are of the language of what the events say; nil is English.
 	Words *words.Words
 	// Told is shared by the Sessions that say a thing only once among them; nil
@@ -148,6 +151,15 @@ type Session struct {
 	calls  map[string]*call
 	web    webSeen
 	grants grants // what was allowed for the whole Session
+	said   said   // what the person wrote or chose
+	// Of the review of Auto. modelSaid is the last text of the model, reviews
+	// those that wait by their id, unpaid those whose spend did not come yet, and
+	// underway the edits and commands let run that did not end.
+	modelSaid   string
+	reviews     map[string]*underReview
+	reviewsSent int
+	unpaid      map[string]bool
+	underway    map[string]permissionRequest
 	// blocked are the calls nxy blocked and that did not end yet, with what is
 	// told of those of the web
 	blocked map[string]*chat.Web
@@ -210,6 +222,8 @@ type pending struct {
 	turns int // turns opened when it was sent
 	// sent is its entry in the translator of the process, if it has images.
 	sent *sentMessage
+	// said is the same message among those that wait to be delivered.
+	said *sentWords
 }
 
 type command struct {
@@ -319,6 +333,9 @@ func Open(o Options) (*Session, error) {
 		out:       newOutbox[chat.Event](),
 		pending:   map[string]*pending{},
 		sees:      map[string]bool{},
+	}
+	for _, h := range o.Said {
+		s.said.heard = append(s.said.heard, heard{text: h.Text, about: h.About, refused: h.Refused})
 	}
 	if err := s.launch(); err != nil {
 		return nil, err
@@ -537,6 +554,8 @@ func (s *Session) launch() error {
 	p := &process{tree: tree, in: writeLines(tree.Stdin), extension: extension}
 	p.tr.words = s.opts.Words
 	s.proc = p
+	s.said.waiting = nil // what an earlier one held is lost
+	s.reviews, s.unpaid, s.underway = nil, nil, nil
 	s.prepare()
 	go s.read(p)
 	return nil
@@ -607,8 +626,9 @@ func (s *Session) send(req sendRequest) {
 	if len(req.images) > 0 {
 		sent = s.proc.tr.expect(req.text, req.images)
 	}
+	words := s.said.expect(req.text)
 	id := s.write(messageCommand(req.text, req.later, s.compacting, req.images))
-	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id), sent: sent}
+	s.pending[id] = &pending{reply: req.reply, turns: s.turns, timer: s.deadline(id), sent: sent, said: words}
 }
 
 // messageCommand is the one that gives Pi a message: it starts a turn or is
@@ -707,6 +727,7 @@ func (s *Session) receive(in incoming, closing bool) {
 					delete(s.written, e.ID)
 					s.web.ended(e.ID, e.Text, e.Failed)
 					s.stuck.end(e.ID, e.Failed, e.Text)
+					delete(s.underway, e.ID)
 					// what fails while stopping was cut short: it stays open, and
 					// the end of the turn cancels it
 					if s.stopping != nil && e.Failed && !e.Blocked {
@@ -781,6 +802,7 @@ func (s *Session) response(r envelope) {
 	// no message of the person will come of one Pi rejected or took for itself
 	if !r.Success || r.Data.Disposition == "handled" {
 		s.proc.tr.forget(p.sent)
+		s.said.forget(p.said)
 	}
 	if !r.Success {
 		kind, why := trouble(r.Error), r.Error
@@ -818,12 +840,14 @@ func (s *Session) emit(e chat.Event) {
 		s.running = true
 		s.turns++
 		s.stuck = stuck{}
+		s.underway = nil
 	case chat.TurnEnded:
 		if !s.running {
 			return
 		}
 		s.cancelAsked() // the snapshot closes them: Pi has to know too
 		s.running, s.compacting = false, false
+		s.reviews = nil        // no call of the turn is left to run
 		if s.stopping != nil { // however Pi ended it, it was stopped
 			e.Result, e.Text, e.Trouble = chat.Stopped, "", ""
 		}
@@ -844,6 +868,7 @@ func (s *Session) emit(e chat.Event) {
 		if e.Queue != nil {
 			s.queue = *e.Queue
 		}
+		s.said.queued(s.queue)
 		// emptied by clear_queue itself: the stop keeps what there was
 		if s.stopping != nil && !s.stopping.kept && queuedAny(s.queue) {
 			s.stopping.queue = s.queue
@@ -853,11 +878,16 @@ func (s *Session) emit(e chat.Event) {
 		}
 	case chat.User:
 		s.stuck = stuck{} // with something new from the person
+		e.Person = s.said.delivered(e.Text)
 		if w := s.withdrawing; w != nil && w.cleared {
 			s.delivered(e.Text)
 		}
 	case chat.Effort:
 		s.opts.Effort = e.Effort
+	case chat.Text:
+		if e.Text != "" {
+			s.modelSaid = e.Text
+		}
 	}
 	if e.Trouble == chat.TroubleLogin {
 		e.Text = withLogin(s.opts.Words, e.Text, s.opts.Model)
