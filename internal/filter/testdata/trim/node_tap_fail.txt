@@ -1,0 +1,310 @@
+TAP version 13
+# Subtest: cart total case 1
+ok 1 - cart total case 1
+  ---
+  duration_ms: 0.8878
+  type: 'test'
+  ...
+# Subtest: cart total case 2
+ok 2 - cart total case 2
+  ---
+  duration_ms: 0.053
+  type: 'test'
+  ...
+# Subtest: cart total case 3
+not ok 3 - cart total case 3
+  ---
+  duration_ms: 0.3899
+  type: 'test'
+  location: 'C:\\work\\shop\\test\\fail.test.js:4:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    6 !== 7
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 7
+  actual: 6
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\work\shop\test\fail.test.js:5:12)
+    Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+    Test.run (node:internal/test_runner/test:1447:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+    Test.postRun (node:internal/test_runner/test:1587:19)
+    Test.run (node:internal/test_runner/test:1512:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1019:7)
+  ...
+# Subtest: cart total case 4
+ok 4 - cart total case 4
+  ---
+  duration_ms: 0.0347
+  type: 'test'
+  ...
+# Subtest: cart total case 5
+ok 5 - cart total case 5
+  ---
+  duration_ms: 0.0228
+  type: 'test'
+  ...
+# Subtest: cart total case 6
+ok 6 - cart total case 6
+  ---
+  duration_ms: 0.0189
+  type: 'test'
+  ...
+# Subtest: cart total case 7
+ok 7 - cart total case 7
+  ---
+  duration_ms: 0.0182
+  type: 'test'
+  ...
+# Subtest: cart total case 8
+ok 8 - cart total case 8
+  ---
+  duration_ms: 0.0215
+  type: 'test'
+  ...
+# Subtest: cart total case 9
+ok 9 - cart total case 9
+  ---
+  duration_ms: 0.0281
+  type: 'test'
+  ...
+# Subtest: cart total case 10
+ok 10 - cart total case 10
+  ---
+  duration_ms: 0.0508
+  type: 'test'
+  ...
+# Subtest: cart total case 11
+ok 11 - cart total case 11
+  ---
+  duration_ms: 0.029
+  type: 'test'
+  ...
+# Subtest: cart total case 12
+ok 12 - cart total case 12
+  ---
+  duration_ms: 0.0398
+  type: 'test'
+  ...
+# Subtest: cart total case 13
+ok 13 - cart total case 13
+  ---
+  duration_ms: 0.0225
+  type: 'test'
+  ...
+# Subtest: cart total case 14
+ok 14 - cart total case 14
+  ---
+  duration_ms: 0.0173
+  type: 'test'
+  ...
+# Subtest: cart total case 15
+ok 15 - cart total case 15
+  ---
+  duration_ms: 0.0083
+  type: 'test'
+  ...
+# Subtest: cart total case 16
+ok 16 - cart total case 16
+  ---
+  duration_ms: 0.0088
+  type: 'test'
+  ...
+# Subtest: cart total case 17
+ok 17 - cart total case 17
+  ---
+  duration_ms: 0.0083
+  type: 'test'
+  ...
+# Subtest: cart total case 18
+ok 18 - cart total case 18
+  ---
+  duration_ms: 0.0047
+  type: 'test'
+  ...
+# Subtest: cart total case 19
+ok 19 - cart total case 19
+  ---
+  duration_ms: 0.0049
+  type: 'test'
+  ...
+# Subtest: cart total case 20
+ok 20 - cart total case 20
+  ---
+  duration_ms: 0.0044
+  type: 'test'
+  ...
+# Subtest: cart total case 21
+not ok 21 - cart total case 21
+  ---
+  duration_ms: 0.0708
+  type: 'test'
+  location: 'C:\\work\\shop\\test\\fail.test.js:4:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    42 !== 43
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 43
+  actual: 42
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\work\shop\test\fail.test.js:5:12)
+    Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+    Test.run (node:internal/test_runner/test:1447:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+    Test.postRun (node:internal/test_runner/test:1587:19)
+    Test.run (node:internal/test_runner/test:1512:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1019:7)
+  ...
+# Subtest: cart total case 22
+ok 22 - cart total case 22
+  ---
+  duration_ms: 0.0083
+  type: 'test'
+  ...
+# Subtest: cart total case 23
+ok 23 - cart total case 23
+  ---
+  duration_ms: 0.0048
+  type: 'test'
+  ...
+# Subtest: cart total case 24
+ok 24 - cart total case 24
+  ---
+  duration_ms: 0.0043
+  type: 'test'
+  ...
+# Subtest: cart total case 25
+ok 25 - cart total case 25
+  ---
+  duration_ms: 0.0045
+  type: 'test'
+  ...
+# Subtest: cart total case 26
+ok 26 - cart total case 26
+  ---
+  duration_ms: 0.0045
+  type: 'test'
+  ...
+# Subtest: cart total case 27
+ok 27 - cart total case 27
+  ---
+  duration_ms: 0.0044
+  type: 'test'
+  ...
+# Subtest: cart total case 28
+ok 28 - cart total case 28
+  ---
+  duration_ms: 0.0046
+  type: 'test'
+  ...
+# Subtest: cart total case 29
+ok 29 - cart total case 29
+  ---
+  duration_ms: 0.0045
+  type: 'test'
+  ...
+# Subtest: cart total case 30
+ok 30 - cart total case 30
+  ---
+  duration_ms: 0.2842
+  type: 'test'
+  ...
+# Subtest: cart total case 31
+ok 31 - cart total case 31
+  ---
+  duration_ms: 0.0064
+  type: 'test'
+  ...
+# Subtest: cart total case 32
+ok 32 - cart total case 32
+  ---
+  duration_ms: 0.0044
+  type: 'test'
+  ...
+# Subtest: cart total case 33
+ok 33 - cart total case 33
+  ---
+  duration_ms: 0.004
+  type: 'test'
+  ...
+# Subtest: cart total case 34
+ok 34 - cart total case 34
+  ---
+  duration_ms: 0.0041
+  type: 'test'
+  ...
+# Subtest: cart total case 35
+ok 35 - cart total case 35
+  ---
+  duration_ms: 0.0041
+  type: 'test'
+  ...
+# Subtest: cart total case 36
+ok 36 - cart total case 36
+  ---
+  duration_ms: 0.0042
+  type: 'test'
+  ...
+# Subtest: cart total case 37
+ok 37 - cart total case 37
+  ---
+  duration_ms: 0.0041
+  type: 'test'
+  ...
+# Subtest: cart total case 38
+not ok 38 - cart total case 38
+  ---
+  duration_ms: 0.0481
+  type: 'test'
+  location: 'C:\\work\\shop\\test\\fail.test.js:4:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    76 !== 77
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 77
+  actual: 76
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\work\shop\test\fail.test.js:5:12)
+    Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+    Test.run (node:internal/test_runner/test:1447:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+    Test.postRun (node:internal/test_runner/test:1587:19)
+    Test.run (node:internal/test_runner/test:1512:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:1019:7)
+  ...
+# Subtest: cart total case 39
+ok 39 - cart total case 39
+  ---
+  duration_ms: 0.0052
+  type: 'test'
+  ...
+# Subtest: cart total case 40
+ok 40 - cart total case 40
+  ---
+  duration_ms: 0.0042
+  type: 'test'
+  ...
+1..40
+# tests 40
+# suites 0
+# pass 37
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 39.7364

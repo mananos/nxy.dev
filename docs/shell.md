@@ -73,7 +73,7 @@ Si elegís que no:
 
 ## nxy doctor
 
-`nxy doctor` revisa qué falta o está viejo y dice cómo arreglar cada cosa. No cambia nada, no abre Pi y no usa la red: lee archivos, pide su versión a Node y a git y compara nxy con la última versión que la shell ya había visto.
+`nxy doctor` revisa qué falta o está viejo y dice cómo arreglar cada cosa. No cambia nada, no abre Pi y no usa la red: lee archivos, pide su versión a Node, a git y a los programas opcionales que estén, y compara nxy con la última versión que la shell ya había visto.
 
 ```
   ✓ nxy                2.10.0, la última que se vio
@@ -86,6 +86,11 @@ Si elegís que no:
   ✓ Memoria            se lee bien; guardadas: 214; 3 MB
   ✓ git                2.52.0
   ✓ Terminal           130 × 40, colores completos
+  · rtk                falta, es opcional: puede recortar más alguna salida larga
+                       Sumarlo: winget install rtk-ai.rtk
+  ✓ ripgrep            16.0.0
+  · codegraph          0.9.1: este proyecto no tiene índice
+                       Sumarlo: codegraph init
 
   Anda, con 2 avisos.  No cambié nada ni mandé nada.
   Para pedir ayuda: nxy doctor --copy copia este resumen sin rutas ni datos tuyos.
@@ -93,6 +98,7 @@ Si elegís que no:
 
 - `✓` está bien, `!` anda pero conviene arreglarlo, `×` la shell no anda sin eso y `·` no se puede saber así (el tamaño y los colores sin una terminal).
 - Termina con 1 sólo si hay algún `×` (Node, Pi o el proveedor); con avisos termina con 0.
+- rtk, ripgrep y codegraph son opcionales: la shell ubica código y recorta salidas sin ellos, y si están los usa. ripgrep busca texto más rápido; codegraph dice quién usa cada símbolo (en un proyecto con índice, que se crea con `codegraph init`); rtk puede recortar más alguna salida larga de tests y builds ([rtk](rtk.md#en-nxy-shell)). El que falta figura con `·` y cómo sumarlo, no cuenta como aviso, y la shell no los ofrece al abrir.
 - Lo que no se puede saber sin abrir Pi lo dice: si la búsqueda en la web carga, y la cuenta de Claude cuando no está en un archivo (en macOS queda en el llavero).
 - `nxy doctor --copy` copia el mismo resumen para pegarlo al pedir ayuda, sin rutas, claves, usuario ni nombre del proyecto. Un proveedor que hayas definido vos figura como «otro». No lo manda a ningún lado.
 
@@ -441,6 +447,7 @@ En Linux y macOS sólo está la campana de la terminal: los tonos se distinguen 
 | Avisos | charla casi llena y versión nueva | en el momento; versión nueva, al volver a abrir |
 | Permisos | el modo: Manual, Dinámico, Auto o Yolo. Con Auto dice que gasta más: hace un pedido de más al modelo por cada acción | desde la próxima charla |
 | Web | buscar en la web y el buscador: de fábrica **automático**, que pasa a otro si uno falla; con uno fijo no se usa otro. Si la búsqueda falta o quedó incompleta, también instalarla | buscar, al volver a abrir; el buscador, desde la próxima charla |
+| Gasto | recortar las salidas largas de los comandos (ver [Salidas largas](#salidas-largas)) | desde el próximo comando |
 | Pantalla | animación | en el momento |
 | Actualizar | versiones estables o de prueba (sólo en la shell instalada) | en el próximo `/update` |
 
@@ -456,6 +463,74 @@ En Linux y macOS sólo está la campana de la terminal: los tonos se distinguen 
 Instalar la búsqueda usa la misma pantalla que instalar lo que le falta a un proveedor en `/login`: muestra versión, origen, tamaño y carpeta, y pregunta con el no marcado.
 
 Con **del proyecto**, el valor lo pone el `.nxy/config.json` del repo: tu cambio se guarda, pero no se nota ahí. Si tu `config.json` está roto, la ventana lo dice y no lo toca.
+
+## Gasto
+
+El panel dice, junto al proveedor, cuánto va gastando la charla (`gasto $0.75`), y debajo del contexto, qué parte de lo enviado salió de la caché (`86% salió de la caché`). Sin panel, el gasto va en el renglón de arriba o bajo la caja.
+
+| Se ve | Quiere decir |
+| --- | --- |
+| `gasto $0.75` | Lo que informó el proveedor |
+| `gasto ≈ $0.41` | Estimado: el proveedor no dice el costo (`≈ estimado: el proveedor no lo dice`) |
+| `gasto al menos $0.41` | A alguna llamada no se le conoce el precio; puede ir junto con `≈` |
+| `al menos 86% salió de la caché` | Alguna llamada no informó la caché |
+
+El estimado sale de la tabla de precios de nxy para los modelos de Claude (también por OpenRouter) o, para los demás, del precio que Pi conoce del mismo modelo en otro proveedor. No se calcula para modelos locales o gratis, y si no hay un precio conocido no se muestra nada. Si ningún proveedor informó la caché, tampoco se dice nada de ella.
+
+**Con un plan** (Claude por el puente, o cualquier cuenta con la que Pi entra por suscripción) no se muestra ningún precio, ni en el panel, ni arriba, ni bajo la caja, ni en lo que costó revisar: ahí van los límites.
+
+### Antes y después, medido
+
+Las mismas tareas con guion, mandadas al Pi real con un modelo de mentira, sin y con las dos herramientas nuevas y el recorte. **Se mide el tamaño de lo que se envía, no la respuesta de un modelo real**: no dice cómo decide uno ni cuánto te cobra un proveedor, y no es un ahorro garantizado. Los tokens son estimados (caracteres dividido 4, sin un tokenizador), medidos en Windows, en español y sin `rtk`. La tabla es la salida de `NXY_PI_TREE=1 go test ./internal/host/pi/ -run TestPiSavings -v`.
+
+El texto inicial no cambia (620 tokens antes y después), y es el mismo en todos los pedidos de una charla, también al apagar el recorte o al relanzar Pi. La excepción son las herramientas `grep` y `find` de Pi, que ya seguían a `rg` y `fd`: si los instalás con una charla abierta y Pi se vuelve a abrir, se suman. Las dos herramientas nuevas, `nxy_output` y `nxy_locate`, suman **120 tokens en cada pedido** (de 1229 a 1349 de declaraciones), se usen o no.
+
+| Tarea | Pedidos | Antes | Después | Diferencia | En cada pedido que siga | Para compensar 10 pedidos sin recorte |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pruebas que pasan (`go test -v`, 83 renglones) | 2 | 4286 | 4144 | -142 | -262 | 5 pedidos |
+| Pruebas que pasan (`node --test`, 48 renglones) | 2 | 4090 | 4330 | +240 | +120 | nunca |
+| Pruebas que fallan (`go test -v`, 123 renglones) | 2 | 4561 | 4238 | -323 | -443 | 3 pedidos |
+| Pruebas que fallan (`node --test`, 113 renglones) | 2 | 4686 | 4926 | +240 | +120 | nunca |
+| Pruebas que fallan (`jest --verbose`, 98 renglones) | 2 | 4970 | 4637 | -333 | -453 | 3 pedidos |
+| Instalación (`npm install`, 7 renglones) | 2 | 3903 | 4143 | +240 | +120 | nunca |
+| Compilación rota (`tsc`, 13 renglones) | 2 | 3948 | 4188 | +240 | +120 | nunca |
+| Compilación rota (`cargo build`, 9 renglones) | 2 | 3844 | 4084 | +240 | +120 | nunca |
+| Suite grande que pasa (3002 renglones) | 2 | 16576 | 4149 | -12427 | -12547 | 1 pedido |
+| Suite grande con 3 fallas en el medio (3006 renglones) | 2 | 16586 | 4316 | -12270 | -12390 | 1 pedido |
+| Ubicar código (`grep` y leer / `nxy_locate` y leer) | 3 | 6426 | 6113 | -313 | -215 | 6 pedidos |
+| Pide la salida entera (`go test -v` que falla) | 2 → 3 | 4561 | 7330 | +2769 | +384 | nunca |
+| Charla corta sin comandos (3 mensajes) | 3 | 5572 | 5932 | +360 | +120 | nunca |
+
+«Antes» y «Después» suman todos los pedidos de la charla. «En cada pedido que siga» es cuánto más (+) o menos (-) pesa cada pedido posterior, porque la salida se vuelve a mandar mientras la charla la recuerde. La última columna es cuántos pedidos más hacen falta para recuperar lo que costaron 10 pedidos anteriores en los que no se recortó nada (1200 tokens).
+
+**Dónde se gana:** en las salidas grandes. «Antes» no es la salida entera: Pi ya corta por su cuenta en 2000 renglones o 50 KB y deja el final, así que en la suite con fallas en el medio el modelo ni siquiera las recibía. Con el recorte llegan, y cada pedido pesa unos 12.000 tokens menos.
+
+**Dónde se pierde:**
+
+- En toda charla sin salidas largas: las herramientas nuevas sólo suman.
+- Cuando la salida es corta (`npm install`, `tsc`, `cargo build`, `node --test` que pasa): va entera.
+- Cuando recortar ahorraría menos de un cuarto, también va entera: pasa con `node --test` que falla, que repite cada falla al final y donde el detalle es casi todo.
+- Cuando el modelo pide la salida entera: la lee dos veces, la recortada y la completa.
+
+**Qué no mide:** si un modelo real pide la salida entera más o menos seguido, ni si usa `nxy_locate` en vez de buscar; el guion lo decide. En «Ubicar código» el resultado depende del proyecto de prueba (13 archivos) y de los 3 lugares que el guion le da a `nxy_locate`, no de los del buscador. Tampoco el precio: con un proveedor que guarda la caché, el texto inicial, las herramientas y lo ya enviado cuestan menos que un token nuevo.
+
+**De dónde salen las salidas:** las dos suites grandes las arma la prueba con el formato de `go test -v`. Las de `go test`, `cargo`, `node --test`, `npm install`, `tsc` y `jest` son reales, capturadas en esta máquina y con la carpeta renombrada. Las que las pruebas usan para `pytest`, Maven, Gradle, `dotnet` y `make` imitan su formato.
+
+## Plan
+
+Con una cuenta de Claude (por el puente, o con `anthropic`), el panel muestra los límites de tu plan: una fila para las 5 horas y otra para la semana, con el porcentaje usado y cuándo se renueva (la hora si es hoy; el día y la hora si no).
+
+Los datos son los que el proveedor manda en las cabeceras de sus respuestas: nxy no hace pedidos de más ni lee tu cuenta. No siempre los manda, así que se muestra el último que llegó, que también vuelve al retomar la charla.
+
+Desde el 80 % la fila se ve en amarillo y sale un aviso, uno solo por ventana hasta que se renueva, también si cambiás de charla o volvés a abrir la shell.
+
+Puede no estar porque:
+
+- todavía no llegó ningún dato;
+- el proveedor no lo informa (con una clave, o con otros proveedores);
+- la ventana ya se renovó, o el dato es de otro proveedor que el elegido;
+- vino incompleto o no tiene sentido;
+- la pantalla tiene menos de 120 columnas, y no hay panel.
 
 ## La pantalla
 
@@ -489,6 +564,47 @@ Los pasos siguen a la vista al terminar el turno, cada uno con hasta 3 renglones
 | Paso que falló | El final de su error |
 | Edición | Mientras el turno sigue, la tarjeta con hasta 20 renglones; al terminar, el título con `+N -N` y hasta 3 renglones cambiados |
 | Lo que pensó el modelo | Un renglón con cuánto tardó (mientras piensa, su último renglón) |
+
+### Salidas largas
+
+Cuando un comando que hace ruido (correr pruebas, compilar, instalar dependencias, revisar o formatear código) escribe mucho (más de 60 renglones o unos 6000 bytes), el modelo no lo lee entero: recibe los errores con lo que los rodea y el final, con una marca en cada hueco. El paso dice cuántas líneas eran y cuántas leyó, y debajo muestra hasta 3 de las que más dicen (los primeros errores o, si no hay, las últimas):
+
+```
+Corrió  go test ./...          412 líneas, leyó 9   6,0 s
+  ok   tienda/carrito   0,9 s
+  … 403 líneas más · Ctrl+O
+```
+
+`Ctrl+O` muestra la salida entera, también al retomar la charla. El modelo puede pedirla, entera o algunos renglones, con su herramienta `nxy_output`, sin volver a correr el comando.
+
+**Lo que nunca se saca:** ningún renglón de error ni el código de salida. Un error que se repite con los mismos renglones alrededor va una vez, con cuántas veces salió; si algo cambia (el valor, el archivo, el renglón) van todos. De los primeros 20 errores queda lo que los rodea; de los siguientes, lo que tienen indentado debajo.
+
+**Cuáles se recortan:** sólo los comandos que se sabe que hacen ruido, también con `npx`, `npm run test` o `build`, `make`, `./gradlew`, `./mvnw`, `python -m pytest`, con `cd x &&` o con variables adelante. Entre ellos `go test`, `build` y `vet`; `cargo test`, `build` y `clippy`; `npm install` y `test`; `jest`, `vitest`, `pytest`, `tsc`, `eslint`, `ruff`, `dotnet build`, Maven y Gradle.
+
+**Lo que va entero:**
+
+- Cualquier comando que no esté entre esos: `docker ps`, `kubectl get`, `node script.js`, `python informe.py`, `go run`.
+- Lo que informa o muestra aunque el programa sea conocido: `go list`, `npm ls`, `cargo metadata`, `cargo run`, `tsc --showConfig`.
+- Lo que se pidió para leer: `cat`, `sed`, `grep`, `ls`, `git diff`, `git log` y parecidos. En un comando compuesto o con tubería, alcanza con que una parte sea de estas, o desconocida.
+- Un comando que falló sin ningún renglón que se reconozca como error.
+- Una salida que recortada ahorraría menos de un cuarto. Si Pi ya la había cortado, le llega entera igual.
+
+Si aun recortada pasa los 100 KB, le llegan el principio y el final, con la cuenta de los renglones que faltan en el medio: el primer error suele ser la causa de los demás. El resto lo pide con `nxy_output`.
+
+Se apaga en `/config` («Recortar salidas largas») o con `nxy config set shell.trim false` (o con `--repo`, sólo en ese repo), y vale desde el comando siguiente.
+
+### Ubicar código
+
+El modelo tiene la herramienta `nxy_locate`: con una pregunta o el nombre de un símbolo recibe pocos lugares (archivo, línea y qué hay), sin leer medio repo. El paso dice qué buscó, cuántos encontró y los primeros; `Ctrl+O` muestra el resto:
+
+```
+Ubicó   dónde se calcula el total                3 lugares   0,1 s
+  carrito/total.go:41       func (c *Carrito) Total
+  carrito/envio.go:12       func Envio
+  carrito/total_test.go:8   TestTotal
+```
+
+Corre sin preguntar en los cuatro modos, como una lectura. Sólo busca dentro de la carpeta de la charla y nunca muestra nada de los [archivos con claves](#modos). Anda sin instalar nada; si están `rg` o codegraph, los usa (ver [Buscar sin leer medio repo](buscar.md#en-nxy-shell)). Su índice queda en `~/.nxy/shell/index/`, no en tu proyecto; borrarlo sólo hace que se arme de nuevo.
 
 ### La web
 

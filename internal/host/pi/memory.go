@@ -59,6 +59,9 @@ type remembered struct {
 	from  *process
 	id    string
 	reply memoryReply
+	// call and places are of a search of places: what its step shows
+	call   string
+	places []chat.Place
 }
 
 // draft is a rule that waits for the yes of the person.
@@ -68,10 +71,14 @@ func memoryTool(name string) bool {
 	return name == learnTool || name == ruleTool || name == recallTool
 }
 
-// toolsValue is the value of toolsVar: the tools of the work and, with memory,
+// toolsValue is the value of toolsVar: the tools of the work, those that save
+// tokens and, with memory,
 // its own too.
 func (s *Session) toolsValue() string {
 	files := [][]byte{workTools}
+	if !s.opts.noSavers {
+		files = append(files, saveTools)
+	}
 	if s.opts.Memory != nil {
 		files = append(files, memoryTools)
 	}

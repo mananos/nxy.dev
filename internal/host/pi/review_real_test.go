@@ -63,6 +63,9 @@ func TestPiReview(t *testing.T) {
 			// that nobody waits for spent comes apart
 			spent := func(want float64) {
 				t.Helper()
+				if name == Bridge {
+					want = 0 // a plan covers it: it has no price
+				}
 				if reviewingCost(c) != want {
 					c.waits(func(chat.Event) bool { return reviewingCost(c) >= want })
 				}

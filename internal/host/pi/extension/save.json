@@ -1,0 +1,23 @@
+[
+  {
+    "name": "nxy_output",
+    "description": "Rest of a trimmed command output, without rerunning",
+    "parameters": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "from": { "type": "integer" }, "to": { "type": "integer", "description": "Line" } },
+      "required": ["id"]
+    }
+  },
+  {
+    "name": "nxy_locate",
+    "description": "Find where something is in the code: files and lines. Use before searching",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": { "type": "string", "description": "Words or a symbol" },
+        "users": { "type": "boolean", "description": "Also its users" }
+      },
+      "required": ["query"]
+    }
+  }
+]

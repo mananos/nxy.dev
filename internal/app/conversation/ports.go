@@ -57,6 +57,9 @@ type Options struct {
 	// Said is what the person said in the saved conversation, in order: their
 	// messages, their answers and what they refused.
 	Said []chat.Said
+	// Outputs are the whole of those the model got trimmed in the saved
+	// conversation, from the oldest.
+	Outputs []chat.Kept
 }
 
 // Launch starts an engine.

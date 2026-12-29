@@ -6,7 +6,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"strings"
+	"time"
 )
 
 type answer struct {
@@ -26,6 +29,27 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Print(string(data))
+		return
+	}
+	// `pipe -f <filter>` keeps the lines of the input with FAIL, after the name of
+	// the filter; the filter "sleep" never answers in time, "none" says nothing
+	// and "unknown" fails.
+	if len(args) == 3 && args[0] == "pipe" && args[1] == "-f" {
+		switch args[2] {
+		case "sleep":
+			time.Sleep(10 * time.Second)
+		case "none":
+			return
+		case "unknown":
+			os.Exit(1)
+		}
+		in, _ := io.ReadAll(os.Stdin)
+		fmt.Println("stub " + args[2])
+		for _, line := range strings.Split(string(in), "\n") {
+			if strings.Contains(line, "FAIL") {
+				fmt.Println(line)
+			}
+		}
 		return
 	}
 	if len(args) == 2 && args[0] == "rewrite" {

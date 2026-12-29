@@ -667,6 +667,32 @@ func (d *drive) resize(width, height int) {
 
 // sequences are what is done on one Painter, screen after screen.
 var sequences = map[string]func(d *drive){
+	"trimmed": func(d *drive) {
+		out := &chat.Output{Total: 412, Read: 9, Shown: []string{"ok   tienda/carrito   0,9 s"}}
+		d.v = chatView(chatted(turnStarted, userSaid("corré las pruebas"),
+			called("b1", "bash", chat.ActionRun, `{"command":"go test ./..."}`),
+			ended("b1", chat.Event{Text: numbered(412, "salida %d"), Output: out}), turnDone))
+		d.v.Width, d.v.Height, d.v.Words = 80, 24, es
+		d.paint("folded")
+		d.p.ToggleLong()
+		d.paint("long")
+	},
+	"located": func(d *drive) {
+		places := []chat.Place{
+			{Path: "carrito/total.go", Line: 41, What: "func (c *Carrito) Total"},
+			{Path: "carrito/envio.go", Line: 12, What: "func Envio"},
+			{Path: "carrito/total_test.go", Line: 8, What: "TestTotal"},
+			{Path: "carrito/descuento.go", Line: 30, What: "func (c *Carrito) Descuento, que se aplica después del envío y antes de los impuestos de cada país"},
+			{Path: "web/carrito.ts", Line: 7, What: "uso"},
+		}
+		d.v = chatView(chatted(turnStarted, userSaid("corregí el total"),
+			called("l1", "nxy_locate", chat.ActionLocate, `{"query":"dónde se calcula el total"}`),
+			ended("l1", chat.Event{Count: ptr(5), Places: places}), turnDone))
+		d.v.Width, d.v.Height, d.v.Words = 80, 24, es
+		d.paint("folded")
+		d.p.ToggleLong()
+		d.paint("long")
+	},
 	"scroll": func(d *drive) {
 		c := talkOf(append(stepEvents(), turnDone)...)
 		d.v = chatView(c)
@@ -836,6 +862,23 @@ var closes = map[string]func() chat.Chat{
 	"failed": func() chat.Chat { return shots["chat-status"]().view.Chat },
 }
 
+// planShot is a conversation with a plan that has used so much of each window.
+func planShot(fiveHours, week int) shot {
+	today, monday := time.Date(2026, 5, 20, 18, 40, 0, 0, time.Local), time.Date(2026, 5, 25, 9, 0, 0, 0, time.Local)
+	events := []chat.Event{turnStarted, userSaid("corregí el total"), answerSaid("a", "Listo. El total ya multiplica por la cantidad."), turnDone,
+		{Type: chat.Limits, Limits: &chat.PlanLimits{Provider: "claude-bridge", Windows: []chat.LimitWindow{
+			{Window: chat.WindowFiveHours, Percent: &fiveHours, Resets: &today},
+			{Window: chat.WindowWeek, Percent: &week, Resets: &monday},
+		}}}}
+	if fiveHours >= chat.NearLimit {
+		events = append(events, chat.Event{Type: chat.Notice, Level: "warning", Text: es.Say("pi.limit.near",
+			"percent", fiveHours, "window", es.Say("pi.limit.window.five_hour"), "when", es.At(pinnedNow, today))})
+	}
+	v := chatView(chatted(events...))
+	v.Chat.Model, v.Chat.Effort, v.Title = "claude-bridge/claude-opus", "high", "Corrige el total"
+	return shot{view: v}
+}
+
 // frameCases are all that is pinned, by name.
 func frameCases() map[string]func(t *testing.T) []pinned {
 	out := map[string]func(t *testing.T) []pinned{}
@@ -861,6 +904,38 @@ func frameCases() map[string]func(t *testing.T) []pinned {
 		}{{130, 40, "full"}, {80, 24, "full"}, {80, 24, "none"}} {
 			out[fmt.Sprintf("%s/%dx%d/%s", name, z.width, z.height, z.color)] = func(t *testing.T) []pinned {
 				return drawShot(t, build, z.width, z.height, z.color)
+			}
+		}
+	}
+	// the limits of the plan, far from them and close to one
+	for name, percents := range map[string][2]int{"plan": {31, 42}, "plan-near": {91, 55}} {
+		for _, color := range []string{"full", "none"} {
+			out[name+"/150x44/"+color] = func(t *testing.T) []pinned {
+				return drawShot(t, func() shot { return planShot(percents[0], percents[1]) }, 150, 44, color)
+			}
+		}
+	}
+	// the spend of who pays by use, told by the provider or estimated
+	for name, of := range map[string]struct {
+		model        string
+		cost         float64
+		input, cache int
+		estimated    bool
+	}{
+		"spend":           {"anthropic/claude-opus", 0.75, 140, 860, false},
+		"spend-estimated": {"openrouter/anthropic/claude-opus", 0.41, 390, 610, true},
+	} {
+		build := func() shot {
+			v := chatView(chatted(turnStarted, userSaid("corregí el total"), answerSaid("a", "Listo. El total ya multiplica por la cantidad."),
+				chat.Event{Type: chat.Usage, Usage: &chat.Spend{Input: ptr(of.input), Output: ptr(50), CacheRead: ptr(of.cache),
+					CacheWrite: ptr(0), Cost: ptr(of.cost), Estimated: of.estimated}}, turnDone))
+			v.Chat.Model, v.Chat.Effort, v.Title = of.model, "high", "Corrige el total"
+			v.Chat.Context = &chat.ContextUse{Used: ptr(48000), Window: ptr(200000), Limit: ptr(184000)}
+			return shot{view: v}
+		}
+		for _, color := range []string{"full", "none"} {
+			out[name+"/150x44/"+color] = func(t *testing.T) []pinned {
+				return drawShot(t, build, 150, 44, color)
 			}
 		}
 	}

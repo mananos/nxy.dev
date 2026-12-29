@@ -10,7 +10,12 @@
 // bridge. The model "ojos" takes images: to a message with them it says the type
 // and the width of each one, in order; "despacio" takes it a while to answer.
 //
-// A review of an action is told by what it would do: with "rechazado" in its
+// A message "guion [[tool, input], ...]" asks for those tools one by one and
+// ends with "listo."; "$id" in an input is the name the last trimmed output gave,
+// and a step that needs it is skipped if there is none. With NXY_TEST_SIZES,
+// what each request sends is noted in that file.
+//
+// A review of an action is told by what it would do:with "rechazado" in its
 // input it says to ask, with "basura" it answers something else, with "colgado"
 // it does not answer until it is aborted, and anything else is a yes. It costs
 // 0.25. It fails what the bridge would not send apart. Each review, why one was
@@ -53,6 +58,50 @@ function ofNxy(messages: any[]): string {
 		}
 	}
 	return JSON.stringify({ section, tools: [...tools].sort() });
+}
+
+// What a request sends: the text the chat starts with, the declarations of the
+// tools, and the text of the messages, with the calls and their results.
+function sizes(messages: any[]) {
+	const system: string[] = [];
+	const tools = new Map<string, unknown>();
+	let said = 0;
+	for (const message of messages) {
+		if (message.role === "system") {
+			system.push(textOf(message.content ?? []), ...Object.values(message.sections ?? {}).map((s) => String(s ?? "")));
+			for (const tool of message.toolsRemoved ?? []) tools.delete(tool.name);
+			for (const tool of message.toolsAdded ?? []) tools.set(tool.name, [tool.name, tool.description, tool.parameters]);
+			continue;
+		}
+		if (typeof message.content === "string") said += message.content.length;
+		else {
+			for (const part of message.content) {
+				if (part.type === "text") said += part.text.length;
+				if (part.type === "toolCall") said += part.name.length + JSON.stringify(part.arguments).length;
+			}
+		}
+	}
+	const start = system.join("");
+	const declarations = JSON.stringify([...tools].sort().map(([, tool]) => tool));
+	return { system: start.length, tools: declarations.length, messages: said, start: start + declarations };
+}
+
+// The next step of a script, or nothing when it is done.
+function scripted(messages: any[]): { name: string; arguments: any; done: number } | string | undefined {
+	const rest = messages.filter((m: any) => m.role !== "system");
+	const from = rest.findLastIndex((m: any) => m.role === "user");
+	const asked = from < 0 ? "" : textOf(rest[from].content);
+	if (!asked.startsWith("guion ")) return undefined;
+	const results = rest.slice(from).filter((m: any) => m.role === "toolResult");
+	const step = JSON.parse(asked.slice("guion ".length))[results.length];
+	if (!step) return "listo.";
+	let input = JSON.stringify(step[1]);
+	if (input.includes("$id")) {
+		const id = /nxy_output[^"]*"([0-9a-f]+)"/.exec(textOf(results.at(-1)?.content ?? []))?.[1];
+		if (!id) return "listo.";
+		input = input.replaceAll("$id", id);
+	}
+	return { name: step[0], arguments: JSON.parse(input), done: rest.filter((m: any) => m.role === "toolResult").length };
 }
 
 // The instructions of nxy for a review start like this.
@@ -147,7 +196,19 @@ function stream(model: any, context: any, options?: any) {
 		output.usage.output = 10;
 		output.usage.totalTokens = output.usage.input + output.usage.output;
 		let reply = "";
-		if (last.role !== "toolResult") {
+		if (process.env.NXY_TEST_SIZES) appendFileSync(process.env.NXY_TEST_SIZES, JSON.stringify(sizes(context.messages)) + "\n");
+		const next = scripted(context.messages);
+		if (typeof next === "object") {
+			const call = { type: "toolCall" as const, id: `guion-${next.done + 1}`, name: next.name, arguments: next.arguments };
+			output.content.push(call);
+			events.push({ type: "toolcall_start", contentIndex: 0, partial: output });
+			events.push({ type: "toolcall_end", contentIndex: 0, toolCall: call as any, partial: output });
+			output.stopReason = "toolUse";
+			events.push({ type: "done", reason: output.stopReason, message: output });
+			return events.end();
+		}
+		if (next) reply = next;
+		else if (last.role !== "toolResult") {
 			const asked = textOf(last.content);
 			// Pi sends the whole of it, or the start of a turn that it cuts in two
 			if (asked.startsWith("<conversation>") || asked.startsWith("# Conversation")) {

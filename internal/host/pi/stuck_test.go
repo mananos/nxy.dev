@@ -16,10 +16,12 @@ type fakeStep struct {
 	Input  json.RawMessage `json:"input"`
 	Out    string          `json:"out"`
 	Failed bool            `json:"failed"`
+	// File is where Pi left the whole output of a command it cut.
+	File string `json:"file,omitempty"`
 }
 
 func step(tool, input, out string, failed bool) fakeStep {
-	return fakeStep{tool, json.RawMessage(input), out, failed}
+	return fakeStep{Tool: tool, Input: json.RawMessage(input), Out: out, Failed: failed}
 }
 
 // run sends the steps, which the fake runs in one turn.

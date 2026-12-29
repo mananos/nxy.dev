@@ -65,6 +65,10 @@ nxy locate --index
 - Una consulta entre barras (`/regex/i`) se toma como expresión regular.
 - Para sumar los buscadores: `rg` y codegraph se instalan con `/nxy:setup` ([Instalación](instalacion.md)). Para apagar codegraph, escribí `"scout": { "codegraph": false }` en tu `~/.nxy/config.json` (o en el `.nxy/config.json` del repo): `nxy config set` no tiene esa clave ([Configuración](configuracion.md)).
 
+## En nxy shell
+
+En [nxy shell](shell.md#ubicar-código) el modelo usa este mismo buscador con su herramienta `nxy_locate`. Ahí no hay que instalar nada: sin `rg` busca el texto con uno propio, el índice queda en `~/.nxy/shell/index/` y no en el proyecto, y nunca muestra archivos con claves. `"scout": { "codegraph": false }` también lo apaga ahí.
+
 ## Comandos y config
 
 | Comando | Qué hace |

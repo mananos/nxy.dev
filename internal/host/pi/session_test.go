@@ -112,7 +112,9 @@ func (c *client) received() []fakeEntry {
 	}
 	defer f.Close()
 	var out []fakeEntry
-	for sc := bufio.NewScanner(f); sc.Scan(); {
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, maxWhole)
+	for sc.Scan() {
 		var e fakeEntry
 		if json.Unmarshal(sc.Bytes(), &e) == nil {
 			out = append(out, e)

@@ -67,6 +67,8 @@ var notTexts = map[string]string{
 	"Claude":        "name of a provider, the same in every language",
 	"Exa":           "name of a searcher, the same in every language",
 	"bash":          "name of a tool",
+	"no-index":      "why codegraph cannot answer, a code",
+	"index":         "name of a folder",
 	"node_modules":  "name of a folder",
 	"bin":           "name of a folder",
 	"Accept":        "header of a request",
@@ -167,6 +169,7 @@ var notTexts = map[string]string{
 	"h":                             "name of an option",
 	"shell":                         "section of the config",
 	"animation":                     "key of the config",
+	"trim":                          "key of the config",
 	"sound":                         "key of the config",
 	"updates":                       "key of the config",
 	"web":                           "key of the config",
@@ -483,7 +486,8 @@ func TestShellTexts(t *testing.T) {
 	}
 	used := map[string]bool{}
 	written := map[string]bool{}
-	patterns := []string{shellFiles}
+	// of the catalog itself, what it says of when something happens
+	patterns := []string{shellFiles, "internal/words/when.go"}
 	for _, pkg := range shellPackages {
 		patterns = append(patterns, pkg+"/*.go")
 	}

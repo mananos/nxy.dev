@@ -386,6 +386,7 @@ func fakePi() {
 	runningCall := ""                // tool call that ends once its permission is answered
 	memoryCall, memoryName := "", "" // tool call that ends with what nxy answers of a tool of its own
 	var steps []fakeStep             // those of "pasos" that did not end
+	trimming := false                // the first of them waits for its output to be trimmed
 	var next []fakeStep              // those of "seguidas" still to be asked for
 	var held []string                // the reviews that wait to be answered
 	reviews := 0
@@ -577,8 +578,28 @@ func fakePi() {
 					_ = json.Unmarshal([]byte(*c.Value), &v)
 				}
 				out, failed := v.Reason, true
-				if v.Allow {
+				if trimming { // without a value the output stays as it is
+					var reply struct {
+						Text string `json:"text"`
+					}
+					out, failed, trimming = steps[0].Out, steps[0].Failed, false
+					if c.Value != nil && json.Unmarshal([]byte(*c.Value), &reply) == nil {
+						out = reply.Text
+					}
+				} else if v.Allow {
 					out, failed = steps[0].Out, steps[0].Failed
+					if steps[0].Tool == "bash" { // as the extension, before the step ends
+						placeholder, _ := json.Marshal(map[string]any{
+							"id": stepID(), "input": steps[0].Input, "output": out, "failed": failed, "file": steps[0].File,
+						})
+						request, _ := json.Marshal(map[string]any{
+							"type": "extension_ui_request", "id": "r" + strconv.Itoa(asks), "method": "input",
+							"title": "nxy:recorte", "placeholder": string(placeholder),
+						})
+						say(string(request))
+						trimming = true
+						continue
+					}
 				}
 				end, _ := json.Marshal(map[string]any{
 					"type": "tool_execution_end", "toolCallId": stepID(), "toolName": steps[0].Tool,

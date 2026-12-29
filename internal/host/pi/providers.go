@@ -40,6 +40,23 @@ type providerTraits struct {
 	// limit reads what the provider says of its limits of use, in a notification
 	// or in a failure.
 	limit func(text string) (limitNote, bool)
+	// limits are the headers of its responses with the limits of the plan.
+	limits []limitHeader
+	// plan says that it is only used with a plan: there is no price.
+	plan bool
+}
+
+// limitsVar carries to the extension the names of those headers.
+const limitsVar = "NXY_LIMITS"
+
+// limitHeader are the headers of a window: the used part, from 0 to 1, and when
+// it renews, in seconds of Unix.
+type limitHeader struct{ window, used, resets string }
+
+// unifiedLimits are those of an account of Claude.
+var unifiedLimits = []limitHeader{
+	{chat.WindowFiveHours, "anthropic-ratelimit-unified-5h-utilization", "anthropic-ratelimit-unified-5h-reset"},
+	{chat.WindowWeek, "anthropic-ratelimit-unified-7d-utilization", "anthropic-ratelimit-unified-7d-reset"},
 }
 
 // limitKind is what a provider says of a limit, the weightiest first.
@@ -179,7 +196,11 @@ var providers = map[string]providerTraits{
 		addon:   &bridge,
 		saved:   func(home string) string { return filepath.Join(bridgeDir(home), ".credentials.json") },
 		limit:   bridgeLimit,
+		limits:  unifiedLimits,
+		plan:    true,
 	},
+	// with an account; with a key it does not send them
+	"anthropic": {limits: unifiedLimits},
 }
 
 // keyVars are the variables of the environment that give Pi each provider, as
@@ -268,6 +289,18 @@ func providerEnv(home string) string {
 	for name, p := range providers {
 		if p.env != nil {
 			out[name] = p.env(home)
+		}
+	}
+	b, _ := json.Marshal(out) // only strings: it cannot fail
+	return string(b)
+}
+
+// limitsEnv is the value of limitsVar.
+func limitsEnv() string {
+	out := map[string][]string{}
+	for name, p := range providers {
+		for _, h := range p.limits {
+			out[name] = append(out[name], h.used, h.resets)
 		}
 	}
 	b, _ := json.Marshal(out) // only strings: it cannot fail

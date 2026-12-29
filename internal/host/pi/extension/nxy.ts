@@ -58,6 +58,66 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => summing(ctx.model, ctx));
 	pi.on("model_select", (event, ctx) => summing(event.model, ctx));
 
+	// For what was spent: whether the model is used with the account of a plan
+	// and, if Pi has no price of it, that of the same model in another provider.
+	// One that runs here or is free has none. No credential is read.
+	const here = /^(localhost|127\..*|0\.0\.0\.0|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|.*\.local|[^.:\[]+)$/;
+	const local = (url: unknown) => {
+		try {
+			return here.test(new URL(String(url)).hostname);
+		} catch {
+			return false;
+		}
+	};
+	const pricing = (model: any, ctx: any) => {
+		try {
+			if (!model) return;
+			const has = (cost: any) => cost?.input > 0 && cost?.output > 0;
+			const told: Record<string, unknown> = { model: `${model.provider}/${model.id}` };
+			if (ctx.modelRegistry?.isUsingOAuth?.(model) === true) told.plan = true;
+			if (local(model.baseUrl) || model.id.endsWith(":free")) told.free = true;
+			else if (!has(model.cost)) {
+				const name = (id: string) => id.slice(id.lastIndexOf("/") + 1);
+				const same = (ctx.modelRegistry?.getAll() ?? []).filter((one: any) => name(one.id) === name(model.id) && has(one.cost));
+				// that of who makes it, if the id says who
+				const cost = (same.find((one: any) => model.id.startsWith(`${one.provider}/`)) ?? same[0])?.cost;
+				if (cost) told.price = { input: cost.input, output: cost.output, cacheRead: cost.cacheRead, cacheWrite: cost.cacheWrite };
+			}
+			// The key is reserved: nxy takes it as the price of the model.
+			ctx.ui.setStatus("nxy:precio", JSON.stringify(told));
+		} catch {
+			// nxy shows no estimate
+		}
+	};
+	pi.on("session_start", (_event, ctx) => pricing(ctx.model, ctx));
+	pi.on("model_select", (event, ctx) => pricing(event.model, ctx));
+
+	// The limits of the plan come in the headers of the responses. nxy names
+	// those of each provider: only they are sent, and only when they change.
+	let limitHeaders: Record<string, string[]> = {};
+	try {
+		limitHeaders = JSON.parse(process.env.NXY_LIMITS || "{}");
+	} catch {
+		limitHeaders = {};
+	}
+	let limitsSent = "";
+	pi.on("after_provider_response", (event, ctx) => {
+		try {
+			const provider = ctx.model?.provider;
+			const names = limitHeaders[provider ?? ""];
+			if (!Array.isArray(names)) return;
+			const found = names.filter((name) => typeof event.headers?.[name] === "string");
+			if (found.length === 0) return;
+			const told = JSON.stringify({ provider, headers: Object.fromEntries(found.map((name) => [name, event.headers[name]])) });
+			if (told === limitsSent) return;
+			// The key is reserved: nxy takes it as the limits of the plan.
+			ctx.ui.setStatus("nxy:limites", told);
+			limitsSent = told;
+		} catch {
+			// the chat goes on without them
+		}
+	});
+
 	// What the chat knows from the start, from nxy. It goes in its own section,
 	// the same in every turn so that the cache of the provider holds.
 	const brief = process.env.NXY_BRIEF;
@@ -140,7 +200,7 @@ export default function (pi: ExtensionAPI) {
 		tools = [];
 	}
 	// the failure each tool tells without a clear answer
-	const unclear: Record<string, string> = { nxy_ask: "unasked", nxy_tasks: "unlisted", nxy_recall: "unsearched" };
+	const unclear: Record<string, string> = { nxy_ask: "unasked", nxy_tasks: "unlisted", nxy_recall: "unsearched", nxy_output: "unread", nxy_locate: "unlocated" };
 	for (const tool of tools) {
 		pi.registerTool({
 			...tool,
@@ -410,6 +470,23 @@ export default function (pi: ExtensionAPI) {
 		}
 		web ??= ["web_search", "source_check", "fetch_content", "get_search_content"].includes(event.toolName) ? "search" : undefined;
 		if (web && web !== "enable") return { content: [{ type: "text", text: say("webData") }, ...event.content] };
+		// The output of a command goes to nxy, which may leave of it what matters.
+		// Without a clear answer it stays as it is. A call another tool made is for
+		// that tool to read whole.
+		if (event.toolName === "bash") {
+			if ((event as { parentToolCallId?: string }).parentToolCallId) return undefined;
+			try {
+				const output = event.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+				const file = (event.details as { fullOutputPath?: string } | undefined)?.fullOutputPath;
+				const request = JSON.stringify({ id: event.toolCallId, input: event.input, output, failed: event.isError, file });
+				// The title is reserved: nxy takes it as the output of a command.
+				const reply = JSON.parse((await ctx.ui.input("nxy:recorte", request, { signal: ctx.signal })) ?? "");
+				if (typeof reply?.text !== "string") return undefined;
+				return { content: [{ type: "text", text: reply.text }] };
+			} catch {
+				return undefined;
+			}
+		}
 		if (event.toolName !== "grep" || event.isError) return undefined;
 		// It must not throw: Pi would then hand the model what was found.
 		let text: string | undefined;

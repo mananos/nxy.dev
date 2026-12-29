@@ -161,7 +161,7 @@ func TestAskTool(t *testing.T) {
 					t.Errorf("%+v", tool)
 				}
 			}
-			want := []string{"nxy_ask", "nxy_tasks"}
+			want := []string{"nxy_ask", "nxy_tasks", "nxy_output", "nxy_locate"}
 			if o.Memory != nil {
 				want = append(want, "nxy_learn", "nxy_rule", "nxy_recall")
 			}

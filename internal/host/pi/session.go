@@ -72,9 +72,20 @@ type Options struct {
 	Trust *bool
 	// Memory is what the tools of the memory work on; nil leaves Pi without them.
 	Memory Memory
+	// Trim says if the long output of a command reaches the model trimmed. It is
+	// asked at each output, aside; nil trims.
+	Trim func() bool
+	// Condense cuts a long output with a filter made by someone else; nil leaves
+	// it to nxy alone. It is called aside and never changes the command.
+	Condense func(filter, output string) (string, bool)
+	// Locator is what nxy_locate searches with; nil leaves it unable to.
+	Locator Locator
 	// Said is what the person said in the conversation that is gone on with: their
 	// messages as they wrote them, their answers and what they refused.
 	Said []chat.Said
+	// Outputs are the whole of those of the conversation that is gone on with
+	// which the model got trimmed, for nxy_output.
+	Outputs []chat.Kept
 	// Words are of the language of what the events say; nil is English.
 	Words *words.Words
 	// Told is shared by the Sessions that say a thing only once among them; nil
@@ -91,6 +102,9 @@ type Options struct {
 	timeout time.Duration
 	grace   time.Duration // instead of stopGrace
 	prepare time.Duration // for a launched Pi to be ready
+	seek    time.Duration // for a search of places
+	// noSavers opens without the tools that spend less: the "before" of the measure.
+	noSavers bool
 	// extension is loaded instead of the one of permissions
 	extension []byte
 }
@@ -113,12 +127,14 @@ type Session struct {
 	// counts those under way
 	memorized   chan remembered
 	remembering sync.WaitGroup
-	calling     chan callRequest
-	readies     chan chan error
-	quit        chan struct{} // closed by Close
-	done        chan struct{} // closed once no process is left
-	events      chan chat.Event
-	closing     sync.Once
+	// trimmed brings the outputs of commands looked at aside
+	trimmed chan trimDone
+	calling chan callRequest
+	readies chan chan error
+	quit    chan struct{} // closed by Close
+	done    chan struct{} // closed once no process is left
+	events  chan chat.Event
+	closing sync.Once
 
 	// Of the controls of the providers that have their own. closed ends with
 	// Close; atOpen are the ones started by Open, which alone writes it and
@@ -169,8 +185,14 @@ type Session struct {
 	// told of those of the web
 	blocked map[string]*chat.Web
 	// written are the lines of the writes let run and that did not end yet
-	written  map[string]edit
-	stuck    stuck  // the steps of the turn that repeat
+	written map[string]edit
+	stuck   stuck // the steps of the turn that repeat
+	// cuts are the outputs trimmed of the steps that did not end yet; outputs
+	// keeps the whole of the trimmed ones for nxy_output
+	cuts    map[string]*cutOutput
+	outputs keptOutputs
+	// located are the places found of the steps that did not end yet
+	located  map[string][]chat.Place
 	home     string // folder of nxy
 	provider string // of the last Model event
 	// sees says of each model, by provider/id, if it takes images; one Pi did
@@ -178,8 +200,12 @@ type Session struct {
 	sees map[string]bool
 	// limit is the one the provider told of and that is still to be said; nil if
 	// none.
-	limit  *limitNote
-	listed string // the providers Pi told, until the response of who asked
+	limit *limitNote
+	// Of the limits of the plan: the last ones told, and the warnings of the provider held for the end of the
+	// turn, in case its headers come.
+	planLimits *chat.PlanLimits
+	warnings   []limitNote
+	listed     string // the providers Pi told, until the response of who asked
 	// compaction is the last one the extension told; zero if none
 	compaction compaction
 
@@ -310,6 +336,9 @@ func Open(o Options) (*Session, error) {
 	if o.timeout == 0 {
 		o.timeout = replyTimeout
 	}
+	if o.seek == 0 {
+		o.seek = replyTimeout
+	}
 	if o.prepare == 0 {
 		o.prepare = replyTimeout
 	}
@@ -318,6 +347,7 @@ func Open(o Options) (*Session, error) {
 	}
 	s := &Session{
 		memorized: make(chan remembered),
+		trimmed:   make(chan trimDone),
 		grants:    grants{mode: o.Mode, dir: o.Dir},
 		sends:     make(chan sendRequest),
 		stops:     make(chan chan chat.Pending),
@@ -341,6 +371,9 @@ func Open(o Options) (*Session, error) {
 	}
 	for _, h := range o.Said {
 		s.said.heard = append(s.said.heard, heard{text: h.Text, about: h.About, refused: h.Refused})
+	}
+	for _, k := range o.Outputs {
+		s.outputs.add(k.ID, k.Text)
 	}
 	if err := s.launch(); err != nil {
 		return nil, err
@@ -486,7 +519,12 @@ func (s *Session) loop() {
 			s.grants.mode = m
 		case done := <-s.memorized:
 			if done.from == s.proc { // one that is gone waits for nothing
+				s.found(done)
 				s.tell(done.id, done.reply)
+			}
+		case done := <-s.trimmed:
+			if done.from == s.proc {
+				s.shortened(done)
 			}
 		case req := <-s.calling:
 			if quit == nil {
@@ -547,7 +585,7 @@ func (s *Session) launch() error {
 	}
 	// on Windows a bare name is looked for in the folder of the child before
 	// PATH: without this a rg.exe or fd.exe of the project would run unasked
-	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home),
+	env := append(slices.Clone(s.opts.Env), providersVar+"="+providerEnv(s.home), limitsVar+"="+limitsEnv(),
 		wordsVar+"="+extensionWords(s.opts.Words), noCurrentDir,
 		// a variable cannot hold a NUL: Pi would not start
 		briefVar+"="+strings.ReplaceAll(s.opts.Brief, "\x00", ""), toolsVar+"="+s.toolsValue())
@@ -560,7 +598,7 @@ func (s *Session) launch() error {
 	p.tr.words = s.opts.Words
 	s.proc = p
 	s.said.waiting = nil // what an earlier one held is lost
-	s.reviews, s.unpaid, s.underway = nil, nil, nil
+	s.reviews, s.unpaid, s.underway, s.cuts, s.located = nil, nil, nil, nil, nil
 	s.prepare()
 	go s.read(p)
 	return nil
@@ -730,6 +768,19 @@ func (s *Session) receive(in incoming, closing bool) {
 						e.Lines, e.Changes = n.lines, n.changes
 					}
 					delete(s.written, e.ID)
+					// the person gets the whole of what the model got trimmed
+					if c := s.cuts[e.ID]; c != nil {
+						e.Text, e.Output = c.whole, &c.lines
+						delete(s.cuts, e.ID)
+					}
+					// a search of places shows them, and how many
+					if at, ok := s.located[e.ID]; ok {
+						if !e.Failed {
+							n := len(at)
+							e.Places, e.Count = at, &n
+						}
+						delete(s.located, e.ID)
+					}
 					s.markFixed(&e)
 					s.web.ended(e.ID, e.Text, e.Failed)
 					s.stuck.end(e.ID, e.Failed, e.Text)
@@ -846,7 +897,7 @@ func (s *Session) emit(e chat.Event) {
 		s.running = true
 		s.turns++
 		s.stuck = stuck{}
-		s.underway = nil
+		s.underway, s.cuts, s.located = nil, nil, nil
 	case chat.TurnEnded:
 		if !s.running {
 			return

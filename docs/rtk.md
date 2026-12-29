@@ -1,5 +1,7 @@
 # El filtro de comandos (rtk)
 
+Esta página es del plugin de Claude Code. En `nxy shell` rtk se usa de otra manera: recorta la salida ya hecha y no cambia el comando ([En nxy shell](#en-nxy-shell)).
+
 nxy le pasa los comandos de consola de Claude por [rtk](https://github.com/rtk-ai/rtk), que recorta la salida a lo que sirve: unos cientos de caracteres en vez de miles.
 
 ## Para qué sirve
@@ -103,6 +105,10 @@ Casi siempre, nada. Los casos:
 | `NXY_RTK_PATH` · `NXY_REWRITE_CACHE=0` · `NXY_RAW=1` | — | Ruta a rtk, saltear la cache, no filtrar este comando |
 
 Detalle de cada clave y de las variables: [Configuración](configuracion.md).
+
+## En nxy shell
+
+La shell recorta sola las salidas largas, sin rtk. Si rtk está, además le pasa la salida de un comando que ya corrió (`rtk pipe`): **el comando no se reescribe**, así que los permisos, el modo Auto y los bloqueos ven lo mismo que se ejecuta. La shell sólo recorta comandos que se sabe que hacen ruido ([cuáles](shell.md#salidas-largas)); de esos, rtk se usa en los tests, builds y revisores de código que sabe recortar (`go test`, `go build`, `cargo test`, `pytest`, `tsc`, `vitest`, `ruff`, `mypy` y algunos más). El recorte de rtk se usa sólo si ocupa al menos un cuarto menos que el de nxy y conserva cada error con su detalle. Es una vara alta a propósito: con rtk 1.3.0 y las salidas de prueba de `go test`, `cargo test`, `pytest` y `tsc`, quedó siempre el de nxy, porque el de rtk perdía errores o casi no recortaba; si rtk falla o tarda más de 5 segundos, queda el de nxy. El código de salida lo agrega nxy. `modules.filter` en `false` o `filter.engine` en `off` dejan a rtk afuera.
 
 ## Relacionados
 

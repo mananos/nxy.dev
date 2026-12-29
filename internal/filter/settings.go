@@ -20,3 +20,6 @@ type EngineInfo struct {
 	RtkHookDetected bool
 	ResolvedAt      int64
 }
+
+// Off tells whether the person turned the filter off.
+func (s Settings) Off() bool { return !s.Enabled || s.Engine == "off" }

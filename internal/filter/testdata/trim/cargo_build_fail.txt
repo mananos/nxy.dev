@@ -1,0 +1,9 @@
+   Compiling shop v0.1.0 (C:\work\shop)
+error[E0425]: cannot find value `missing` in this scope
+ --> src\lib.rs:3:13
+  |
+3 |     p * q + missing
+  |             ^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `shop` (lib) due to 1 previous error

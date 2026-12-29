@@ -1,0 +1,113 @@
+✔ cart total case 1 (0.8383ms)
+✔ cart total case 2 (0.0517ms)
+✖ cart total case 3 (0.3997ms)
+✔ cart total case 4 (0.0403ms)
+✔ cart total case 5 (0.0294ms)
+✔ cart total case 6 (0.028ms)
+✔ cart total case 7 (0.0198ms)
+✔ cart total case 8 (0.0207ms)
+✔ cart total case 9 (0.0357ms)
+✔ cart total case 10 (0.0477ms)
+✔ cart total case 11 (0.0339ms)
+✔ cart total case 12 (0.0224ms)
+✔ cart total case 13 (0.0162ms)
+✔ cart total case 14 (0.0277ms)
+✔ cart total case 15 (0.0161ms)
+✔ cart total case 16 (0.0084ms)
+✔ cart total case 17 (0.0077ms)
+✔ cart total case 18 (0.0069ms)
+✔ cart total case 19 (0.0068ms)
+✔ cart total case 20 (0.0069ms)
+✖ cart total case 21 (0.0684ms)
+✔ cart total case 22 (0.0128ms)
+✔ cart total case 23 (0.0072ms)
+✔ cart total case 24 (0.0096ms)
+✔ cart total case 25 (0.0067ms)
+✔ cart total case 26 (0.0068ms)
+✔ cart total case 27 (0.0124ms)
+✔ cart total case 28 (0.2998ms)
+✔ cart total case 29 (0.0148ms)
+✔ cart total case 30 (0.0068ms)
+✔ cart total case 31 (0.0066ms)
+✔ cart total case 32 (0.0062ms)
+✔ cart total case 33 (0.0061ms)
+✔ cart total case 34 (0.0061ms)
+✔ cart total case 35 (0.0066ms)
+✔ cart total case 36 (0.0061ms)
+✔ cart total case 37 (0.0062ms)
+✖ cart total case 38 (0.0539ms)
+✔ cart total case 39 (0.0093ms)
+✔ cart total case 40 (0.0065ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 37
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 40.3735
+
+✖ failing tests:
+
+test at test\fail.test.js:4:1
+✖ cart total case 3 (0.3997ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  6 !== 7
+  
+      at TestContext.<anonymous> (C:\work\shop\test\fail.test.js:4:40)
+      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+      at Test.run (node:internal/test_runner/test:1447:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+      at Test.postRun (node:internal/test_runner/test:1587:19)
+      at Test.run (node:internal/test_runner/test:1512:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 6,
+    expected: 7,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\fail.test.js:22:1
+✖ cart total case 21 (0.0684ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  42 !== 43
+  
+      at TestContext.<anonymous> (C:\work\shop\test\fail.test.js:22:41)
+      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+      at Test.run (node:internal/test_runner/test:1447:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+      at Test.postRun (node:internal/test_runner/test:1587:19)
+      at Test.run (node:internal/test_runner/test:1512:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 42,
+    expected: 43,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\fail.test.js:39:1
+✖ cart total case 38 (0.0539ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  76 !== 77
+  
+      at TestContext.<anonymous> (C:\work\shop\test\fail.test.js:39:41)
+      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)
+      at Test.run (node:internal/test_runner/test:1447:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1019:18)
+      at Test.postRun (node:internal/test_runner/test:1587:19)
+      at Test.run (node:internal/test_runner/test:1512:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 76,
+    expected: 77,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

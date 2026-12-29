@@ -1,6 +1,6 @@
 # Ver en qué se gasta
 
-La statusline, `/nxy:stats`, `/nxy:trend` te muestran cuánto cuesta cada sesión, por qué, y cuándo conviene cortar.
+La statusline, `/nxy:stats`, `/nxy:trend` te muestran cuánto cuesta cada sesión, por qué, y cuándo conviene cortar. Eso es en Claude Code; en `nxy shell`, mirá [el gasto de la shell](shell.md#gasto).
 
 ## Para qué sirve
 

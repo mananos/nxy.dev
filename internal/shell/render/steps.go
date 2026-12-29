@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ var verbs = map[chat.Action]struct{ past, present string }{
 	chat.ActionRun:    {"shell.step.ran", "shell.step.running"},
 	chat.ActionEdit:   {"shell.step.edited", "shell.step.editing"},
 	chat.ActionNote:   {"shell.step.noted", "shell.step.noting"},
+	chat.ActionLocate: {"shell.step.located", "shell.step.locating"},
 	// a search of the web is not here: its verb is longer than the others and
 	// would move where all of them start
 	chat.ActionWebRead: {"shell.step.web_read", "shell.step.web_reading"},
@@ -26,7 +28,13 @@ var verbs = map[chat.Action]struct{ past, present string }{
 // column is where what a verb is about starts: the same for every one of them.
 func column(w *words.Words) int {
 	col := 0
-	for _, v := range verbs {
+	for action, v := range verbs {
+		// while it goes on, a search of places is told with a longer verb than the
+		// others: it does not move where all of them start
+		if action == chat.ActionLocate {
+			col = max(col, Width(w.Say(v.past)))
+			continue
+		}
 		col = max(col, Width(w.Say(v.past)), Width(w.Say(v.present)))
 	}
 	return col + 2
@@ -80,7 +88,7 @@ func (s step) joins() bool {
 
 // found reports whether it is a search with something to show.
 func (s step) found() bool {
-	return s.Action == chat.ActionSearch && (s.Count == nil || *s.Count != 0) && len(lines(s.Text)) > 0
+	return len(placesOf(s.Item)) > 0 || s.Action == chat.ActionSearch && (s.Count == nil || *s.Count != 0) && len(lines(s.Text)) > 0
 }
 
 // card reports whether it is an edit that is shown with the lines it changed.
@@ -180,6 +188,11 @@ func (s step) about(w *words.Words) []span {
 	if s.ofWeb() {
 		return s.webAbout(w)
 	}
+	// what is looked for in the code is told as it was asked
+	var asked struct{ Query string }
+	if s.Action == chat.ActionLocate && json.Unmarshal(s.Input, &asked) == nil && asked.Query != "" {
+		return []span{{summed(asked.Query), plain}}
+	}
 	// the memory is searched by words, and a file tree by a pattern
 	var in struct{ Pattern, Query, Path string }
 	if s.Action != chat.ActionSearch || json.Unmarshal(s.Input, &in) != nil || in.Pattern == "" && in.Query == "" {
@@ -210,8 +223,12 @@ func (s step) results(w *words.Words) []string {
 		return nil
 	}
 	var out []string
-	switch {
+	switch o := unread(s.Item); {
+	case o != nil: // also of one that failed
+		out = append(out, w.Say("shell.step.trimmed", "n", o.Total, "read", o.Read))
 	case s.Failed:
+	case s.Action == chat.ActionLocate && s.Count != nil:
+		out = append(out, w.Say("shell.step.places", "n", *s.Count))
 	case s.Action == chat.ActionRead && s.Count != nil:
 		out = append(out, w.Say("shell.step.lines", "n", *s.Count))
 	case s.Action == chat.ActionSearch && s.Count != nil:
@@ -292,6 +309,9 @@ func oneStep(s scene, i int, t step) []line {
 	if t.ofWeb() {
 		return append([]line{stepRow(s, t)}, webOutput(s, t, open)...)
 	}
+	if places := placesOf(t.Item); len(places) > 0 {
+		return append([]line{stepRow(s, t)}, placeLines(s, places, open)...)
+	}
 	printed, first := stepPrinted(t)
 	return append([]line{stepRow(s, t)}, stepOutput(s, t, open, printed, first)...)
 }
@@ -322,7 +342,7 @@ func stepHead(w *words.Words, t step) (head string, said []span) {
 		key = verb.present
 	}
 	head = w.Say(key)
-	head += strings.Repeat(" ", column(w)-Width(head))
+	head += strings.Repeat(" ", max(column(w)-Width(head), 2))
 	return head, t.about(w)
 }
 
@@ -353,7 +373,7 @@ func stepRow(s scene, t step) line {
 	w := s.words
 	col := column(w)
 	head, said := stepHead(w, t)
-	if t.ofWeb() { // its verb may be wider than the column
+	if t.ofWeb() || t.Action == chat.ActionLocate { // its verb may be wider than the column
 		col = max(col, Width(head))
 	}
 	row := line{spans: append(append([]span{{head, dim}}, said...), stepStatus(w, t)), hang: col, right: right(t.results(w))}
@@ -385,7 +405,7 @@ func stepPrinted(t step) (printed []string, first bool) {
 	case t.denied:
 		printed = lines(t.answer.Value)
 	case t.held || t.answer.Cancelled:
-	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionEdit || t.Action == chat.ActionNote:
+	case t.Action == chat.ActionRead || t.Action == chat.ActionSearch || t.Action == chat.ActionLocate || t.Action == chat.ActionEdit || t.Action == chat.ActionNote:
 		switch {
 		case t.Failed || t.Blocked && !t.cancelled:
 			printed = lines(t.Text)
@@ -398,8 +418,17 @@ func stepPrinted(t step) (printed []string, first bool) {
 	return printed, first
 }
 
+// unread is the count of an output the model did not read whole, nil if it did.
+func unread(it chat.Item) *chat.Output {
+	if o := it.Output; o != nil && o.Total > o.Read {
+		return o
+	}
+	return nil
+}
+
 // stepOutput draws what a step wrote under its row: a few lines of it, and a
-// notice of those left out.
+// notice of those left out. Of an output the model got trimmed, those that tell
+// the most and how many it did not read.
 func stepOutput(s scene, t step, open bool, printed []string, first bool) []line {
 	var out []line
 	w, running, col := s.words, t.running(), column(s.words)
@@ -416,6 +445,13 @@ func stepOutput(s scene, t step, open bool, printed []string, first bool) []line
 		hidden = 0
 	}
 	more := func(said string) { add(s.long(said), false) }
+	if o := unread(t.Item); o != nil && !open {
+		for _, l := range lines(strings.Join(o.Shown, "\n")) {
+			add(l, true)
+		}
+		more(w.Say("shell.tool.more", "n", o.Total-o.Read))
+		return out
+	}
 	switch {
 	case hidden <= 0:
 	case first:
@@ -429,6 +465,44 @@ func stepOutput(s scene, t step, open bool, printed []string, first bool) []line
 	}
 	if first && hidden > 0 {
 		more(w.Say("shell.tool.more", "n", hidden))
+	}
+	return out
+}
+
+// placesOf are the places to be shown under a search of them: none while it goes
+// on or if it could not.
+func placesOf(it chat.Item) []chat.Place {
+	if it.Action != chat.ActionLocate || it.Open || it.Failed {
+		return nil
+	}
+	return it.Places
+}
+
+// placeLines draws the places of a search under its row, in two columns: where
+// and what there is. Folded, the first ones and a notice of the rest.
+func placeLines(s scene, places []chat.Place, open bool) []line {
+	hidden := len(places) - outputLines
+	if open || hidden == 1 { // one left takes the row of its notice
+		hidden = 0
+	}
+	if hidden > 0 {
+		places = places[:outputLines]
+	}
+	wide := 0
+	at := make([]string, len(places))
+	for i, p := range places {
+		at[i] = oneLine(p.Path) + ":" + strconv.Itoa(p.Line)
+		wide = max(wide, Width(at[i]))
+	}
+	var out []line
+	add := func(said string, cut bool) {
+		out = append(out, line{spans: []span{{"  " + said, dim}}, hang: 2, lead: 2, cut: cut})
+	}
+	for i, p := range places {
+		add(at[i]+strings.Repeat(" ", wide-Width(at[i])+columnGap)+oneLine(p.What), true)
+	}
+	if hidden > 0 {
+		add(s.long(s.words.Say("shell.tool.more", "n", hidden)), false)
 	}
 	return out
 }

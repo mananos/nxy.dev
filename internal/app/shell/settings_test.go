@@ -274,6 +274,14 @@ func TestSettingsPart(t *testing.T) {
 		w.shows("está roto")
 	})
 
+	t.Run("the trimming is turned off under what is spent", func(t *testing.T) {
+		c := &configured{list: []Setting{{ID: "shell.trim", Value: true, Options: []any{true, false}}}}
+		w := startWith(t, newEngine(), Config{Settings: c, Project: "tienda"})
+		w.type_("/config\r")
+		w.shows("Gasto", "Recortar salidas largas")
+		rowOf(w, "Recortar salidas largas", "sí", "de fábrica")
+	})
+
 	t.Run("without a configuration it says so", func(t *testing.T) {
 		w := startWith(t, newEngine(), Config{Project: "tienda"})
 		w.type_("/config\r")

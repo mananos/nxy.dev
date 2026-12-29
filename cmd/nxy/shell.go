@@ -29,6 +29,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/store/sessions"
 	"github.com/mananos/nxy.dev/v2/internal/terminal"
+	"github.com/mananos/nxy.dev/v2/internal/tools"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -227,7 +228,7 @@ func converse(stdin io.Reader, stdout, stderr io.Writer, f shellFlags, said *wor
 		}
 	}
 	held := &shellSessions{
-		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noWeb: !web, told: &pi.Told{}, words: said, install: &install,
+		store: sessions.New(filepath.Join(user, "sessions"), said), dir: dir, noWeb: !web, told: pi.NewTold(user), words: said, install: &install,
 		memory: shellMemory(dir), trust: trust.flag, unattended: plain != nil,
 	}
 	root, ok := platform.GitRoot(dir)
@@ -356,6 +357,30 @@ func showShell(out *os.File, config shell.Config) (err error) {
 func shellAnimation(dir string) bool {
 	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
 	return section["animation"] != false
+}
+
+// shellTrim reports whether shell.trim of the config, of the user or of the repo
+// of dir, lets the long outputs reach the model trimmed.
+func shellTrim(dir string) bool {
+	section, _ := platform.LoadConfig(dir, os.Getenv)["shell"].(map[string]any)
+	return section["trim"] != false
+}
+
+// shellCondense cuts outputs with rtk, if it is installed and the config of the
+// user or of the repo of dir did not turn the filter off. rtk is looked for once,
+// at the first output it could cut.
+func shellCondense(dir string) func(name, output string) (string, bool) {
+	rtk := sync.OnceValue(func() string {
+		path, _, _ := tools.FindRtk(os.Getenv)
+		return path
+	})
+	return func(name, output string) (string, bool) {
+		settings := platform.LoadFilterSettings(dir, os.Getenv)
+		if settings.Off() || rtk() == "" {
+			return "", false
+		}
+		return tools.RtkPipe(rtk(), name, output)
+	}
 }
 
 // shellSound reports whether shell.sound of the config, of the user or of the
@@ -597,7 +622,7 @@ func openingMode(asked chat.Mode, trusted bool, defaults string) chat.Mode {
 // in lack.
 func launchPi(mode chat.Mode, noWeb, unattended bool, trust *bool, install *pi.Install, told *pi.Told, said *words.Words, held brief.Memory, lack *lacking) conversation.Launch {
 	return func(o conversation.Options) (conversation.Engine, error) {
-		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Searcher: savedSearcher(o.Dir), Trust: trust, Told: told, Words: said, Brief: o.Brief, Said: o.Said, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install})
+		s, err := pi.Open(pi.Options{Dir: o.Dir, Model: o.Model, Effort: o.Effort, Session: o.Session, Mode: mode, NoWeb: noWeb, Unattended: unattended, Searchers: webAnswers(), Searcher: savedSearcher(o.Dir), Trust: trust, Told: told, Words: said, Brief: o.Brief, Said: o.Said, Outputs: o.Outputs, Memory: toolMemory(held, o.Dir), CheckLogin: true, Install: install, Trim: func() bool { return shellTrim(o.Dir) }, Condense: shellCondense(o.Dir), Locator: shellPlaceFinder()})
 		if err != nil {
 			return nil, err
 		}

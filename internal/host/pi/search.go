@@ -2,13 +2,17 @@ package pi
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mananos/nxy.dev/v2/internal/chat"
+	"github.com/mananos/nxy.dev/v2/internal/platform"
 	"github.com/mananos/nxy.dev/v2/internal/words"
 )
 
@@ -19,8 +23,19 @@ const searchStatus = "nxy:faltan"
 // Told is what was already said once to the person. The Sessions of one shell
 // share it; its zero value has said nothing.
 type Told struct {
-	mu   sync.Mutex
-	said map[string]bool
+	// File keeps, for every shell, until when each window of a limit was warned
+	// of; empty keeps it only here.
+	File string
+
+	mu     sync.Mutex
+	warned map[string]time.Time // until when each window was warned of
+	said   map[string]bool
+}
+
+// NewTold has said nothing in this shell, and keeps in the folder of nxy the
+// warnings of limits given by any.
+func NewTold(home string) *Told {
+	return &Told{File: filepath.Join(home, "shell", "warned.json")}
 }
 
 // news returns the names that were not said yet, and takes them as said.
@@ -38,6 +53,37 @@ func (t *Told) news(names []string) []string {
 		}
 	}
 	return out
+}
+
+// firstWarning notes that window, which renews at until, is warned of, and says
+// if it was not yet. A time that was only guessed gives way to an earlier one.
+// A File that cannot be read or written does not keep anything from going on.
+func (t *Told) firstWarning(window string, now, until time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.warned == nil {
+		t.warned = map[string]time.Time{}
+	}
+	// another shell may have warned since
+	var kept map[string]time.Time
+	if b, err := os.ReadFile(t.File); t.File != "" && err == nil && json.Unmarshal(b, &kept) == nil {
+		for w, at := range kept {
+			if old := t.warned[w]; at.After(now) && (!old.After(now) || at.Before(old)) {
+				t.warned[w] = at
+			}
+		}
+	}
+	old := t.warned[window]
+	first := !now.Before(old)
+	if !first && !until.Before(old) {
+		return false
+	}
+	t.warned[window] = until
+	if t.File != "" && os.MkdirAll(filepath.Dir(t.File), 0o700) == nil {
+		b, _ := json.Marshal(t.warned) // times of this century: it cannot fail
+		_ = platform.WriteAtomic(t.File, b)
+	}
+	return first
 }
 
 // searchProgram is one that a tool of Pi runs: the key of what does not work

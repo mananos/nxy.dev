@@ -532,7 +532,17 @@ func reckoned(it chat.Item, width int, thought, long bool) int {
 		}
 		head = 1
 	case chat.KindTool:
+		if places := placesOf(it); len(places) > 0 { // its row and them
+			shown := len(places)
+			if !long && shown > outputLines+1 {
+				shown = outputLines + 1 // with the notice of the rest
+			}
+			return 1 + shown
+		}
 		if !long {
+			if o := unread(it); o != nil { // its row, the lines shown and the notice
+				return 2 + len(o.Shown)
+			}
 			return 1
 		}
 		head = 1

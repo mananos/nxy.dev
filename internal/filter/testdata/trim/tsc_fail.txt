@@ -1,0 +1,13 @@
+
+> shop@1.0.0 build
+> tsc --noEmit
+
+src/broken.ts(2,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(3,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(4,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(5,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(6,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(7,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(8,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(9,7): error TS2322: Type 'number' is not assignable to type 'string'.
+src/broken.ts(10,21): error TS2304: Cannot find name 'missing'.

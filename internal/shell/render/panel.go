@@ -22,7 +22,7 @@ type section []row
 // One without data is not there.
 func panelSections(v View, width int, noColor bool) []section {
 	return slices.DeleteFunc([]section{modelSection(v, width, noColor), chatSection(v, width, noColor),
-		tasksSection(v, width, noColor)},
+		planSection(v, width, noColor), tasksSection(v, width, noColor)},
 		func(s section) bool { return len(s) == 0 })
 }
 
@@ -51,12 +51,6 @@ func dogRows(panel, free int, live, noColor bool) []row {
 	return nil
 }
 
-var weekdays = [...]string{
-	time.Sunday: "shell.day.sunday", time.Monday: "shell.day.monday", time.Tuesday: "shell.day.tuesday",
-	time.Wednesday: "shell.day.wednesday", time.Thursday: "shell.day.thursday", time.Friday: "shell.day.friday",
-	time.Saturday: "shell.day.saturday",
-}
-
 // agoWords says how long ago then was: in minutes or hours for a day, then
 // yesterday, the day of the week and at last the date.
 func agoWords(w *words.Words, now, then time.Time) string {
@@ -79,7 +73,7 @@ func agoWords(w *words.Words, now, then time.Time) string {
 	case days <= 1:
 		return w.Say("shell.ago.yesterday")
 	case days < 7:
-		return w.Say(weekdays[then.Weekday()])
+		return w.Weekday(then.Weekday())
 	}
 	return then.Format(time.DateOnly)
 }
@@ -156,7 +150,8 @@ func chatSection(v View, width int, noColor bool) section {
 	if window != nil && *window <= 0 {
 		window = nil
 	}
-	if title == "" && used == nil && window == nil && v.Chat.Reviewing == nil {
+	cache := cacheWords(v.Words, v.Chat.Cache)
+	if title == "" && used == nil && window == nil && v.Chat.Reviewing == nil && cache == "" {
 		return nil
 	}
 
@@ -197,22 +192,41 @@ func chatSection(v View, width int, noColor bool) section {
 	if len(since) > 0 || len(rest) > 0 {
 		out = append(out, ends(since, rest, width)...)
 	}
-	if said := reviewingWords(v.Words, v.Chat.Reviewing); said != "" {
-		out = append(out, canvas.Truncate(canvas.Cells(said, faint), width))
+	var estimated string
+	if u := v.Chat.Usage; u.Estimated && spentWords(v.Words, u) != "" {
+		estimated = v.Words.Say("shell.panel.estimated")
+	}
+	for _, said := range []string{cache, estimated, reviewingWords(v.Words, v.Chat.Reviewing, v.Chat.Usage.Plan)} {
+		if said != "" {
+			out = append(out, canvas.Truncate(canvas.Cells(said, faint), width))
+		}
 	}
 	return out
 }
 
+// cacheWords says what part of what was sent came from the cache; "" if it was
+// not reported.
+func cacheWords(w *words.Words, c chat.CacheUse) string {
+	if c.Sent == nil || c.Cached == nil || *c.Sent <= 0 {
+		return ""
+	}
+	percent := int(int64(*c.Cached) * 100 / int64(*c.Sent))
+	if c.Partial {
+		return w.Say("shell.panel.cached_at_least", "percent", percent)
+	}
+	return w.Say("shell.panel.cached", "percent", percent)
+}
+
 // reviewingWords says what reviewing cost, of all that was spent: in tokens if
-// no cost was reported. It is "" if nothing was reviewed.
-func reviewingWords(w *words.Words, s *chat.Spend) string {
+// no cost was reported or there is a plan. It is "" if nothing was reviewed.
+func reviewingWords(w *words.Words, s *chat.Spend, plan bool) string {
 	switch {
 	case s == nil:
 		return ""
-	case s.Cost != nil && s.Partial:
-		return w.Say("shell.panel.reviewing_at_least", "cost", money(*s.Cost))
-	case s.Cost != nil:
-		return w.Say("shell.panel.reviewing", "cost", money(*s.Cost))
+	case s.Cost != nil && !plan && s.Partial:
+		return w.Say("shell.panel.reviewing_at_least", "cost", costWords(w, *s))
+	case s.Cost != nil && !plan:
+		return w.Say("shell.panel.reviewing", "cost", costWords(w, *s))
 	}
 	if n, known := spentTokens(*s); known {
 		return w.Say("shell.panel.reviewing_tokens", "tokens", tokens(w, n))

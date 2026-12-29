@@ -198,6 +198,7 @@ func TestTranslate(t *testing.T) {
 			Turn: chat.Turn{Result: chat.Done},
 			// without an api a cacheWrite of 0 says nothing: the sum is partial
 			Usage:  chat.Spend{Input: ptr(310), Output: ptr(25), CacheRead: ptr(30), CacheWrite: ptr(40), Cost: ptr(0.75), Partial: true},
+			Cache:  chat.CacheUse{Sent: ptr(380), Cached: ptr(30), Partial: true},
 			Effort: "high",
 		}
 		if !reflect.DeepEqual(got, want) {

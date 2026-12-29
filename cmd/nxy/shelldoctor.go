@@ -20,6 +20,7 @@ import (
 	"github.com/mananos/nxy.dev/v2/internal/shell/canvas"
 	"github.com/mananos/nxy.dev/v2/internal/store/sqlite"
 	"github.com/mananos/nxy.dev/v2/internal/terminal"
+	"github.com/mananos/nxy.dev/v2/internal/tools"
 	"github.com/mananos/nxy.dev/v2/internal/update"
 	"github.com/mananos/nxy.dev/v2/internal/version"
 	"github.com/mananos/nxy.dev/v2/internal/words"
@@ -46,12 +47,13 @@ var healthMarks = [...]struct {
 
 // checkup is what nxy doctor says of one thing.
 type checkup struct {
-	health health
-	name   string // key of the catalog
-	detail string
-	shared string // what is copied instead of detail, empty for the same
-	fix    string // how it is fixed; empty with nothing to fix
-	prose  bool   // fix is a sentence, and not a command, which is not split
+	health   health
+	name     string // key of the catalog
+	detail   string
+	shared   string // what is copied instead of detail, empty for the same
+	fix      string // how it is fixed; empty with nothing to fix
+	prose    bool   // fix is a sentence, and not a command, which is not split
+	optional bool   // fix adds something the shell works without
 }
 
 // The smallest window the screens of the shell are made for.
@@ -92,6 +94,7 @@ func runDoctor(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	found, _ := pi.Missing()
 	checks = append(checks, checkNode(said, found), checkPi(said, found), checkSaved(said),
 		checkSearch(said, dir), checkMemory(said), checkGit(said), checkTerminal(said, cols, rows, level))
+	checks = append(checks, checkRtk(said), checkRg(said), checkCodegraph(said, dir))
 
 	paint := func(text string, style canvas.Style) string {
 		if !colored {
@@ -193,6 +196,9 @@ func doctorLines(said *words.Words, checks []checkup, width int, shared bool, pa
 			continue
 		}
 		label := said.Say("shell.doctor.fix")
+		if c.optional {
+			label = said.Say("shell.doctor.add")
+		}
 		limit := 0
 		if c.prose {
 			limit = width
@@ -452,6 +458,38 @@ func checkTerminal(said *words.Words, cols, rows int, level canvas.Level) checku
 	}
 	if fix != "" {
 		c.health, c.fix, c.prose = warned, fix, true
+	}
+	return c
+}
+
+// optionalCheck is the check of a program the shell works without: one that is
+// missing is no warning.
+func optionalCheck(said *words.Words, name, missing string, p optionalProgram) checkup {
+	c := checkup{name: name, optional: true}
+	v, ok := p.look()
+	if !ok {
+		c.health, c.detail, c.fix = untold, said.Say(missing), addCommand(p)
+		return c
+	}
+	c.detail = cmp.Or(v, said.Say("shell.doctor.optional.there"))
+	return c
+}
+
+func checkRtk(said *words.Words) checkup {
+	return optionalCheck(said, "shell.doctor.name.rtk", "shell.doctor.optional.rtk", rtkProgram)
+}
+
+func checkRg(said *words.Words) checkup {
+	return optionalCheck(said, "shell.doctor.name.ripgrep", "shell.doctor.optional.ripgrep", rgProgram)
+}
+
+// checkCodegraph also says when the project of dir has no index, without which
+// codegraph is not used.
+func checkCodegraph(said *words.Words, dir string) checkup {
+	c := optionalCheck(said, "shell.doctor.name.codegraph", "shell.doctor.optional.codegraph", codegraphProgram)
+	if c.fix == "" && !tools.HasIndex(dir, os.Getenv) {
+		c.health, c.fix = untold, indexCommand
+		c.detail = said.Say("shell.doctor.codegraph.no_index", "version", c.detail)
 	}
 	return c
 }

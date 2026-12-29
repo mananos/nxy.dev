@@ -460,6 +460,18 @@ func fakeShellPi() {
 		}
 		switch c.Type {
 		case "extension_ui_response":
+			if c.ID == "recorte" { // without a value the output stays as it is
+				said := "enteras"
+				if c.Value != "" {
+					said = "recortadas"
+				}
+				say(map[string]any{"type": "tool_execution_end", "toolCallId": "larga", "toolName": "bash",
+					"result": map[string]any{"content": "salida"}, "isError": false})
+				answer("llegan " + said)
+				say(map[string]any{"type": "agent_settled", "aborted": false})
+				running = false
+				continue
+			}
 			if c.ID == "color" {
 				answer("elegido:" + c.Value)
 				say(map[string]any{"type": "agent_settled", "aborted": false})
@@ -632,6 +644,18 @@ func fakeShellPi() {
 					say(map[string]any{"type": "extension_ui_request", "id": c.Message, "method": "input",
 						"title": "nxy:memoria", "placeholder": string(asked)})
 					running = true // messages wait
+					continue
+				}
+				// "recorta" runs a command of a long output and sends it to nxy,
+				// as the extension does
+				if c.Message == "recorta" {
+					running = true
+					args := map[string]string{"command": "make"}
+					say(map[string]any{"type": "tool_execution_start", "toolCallId": "larga", "toolName": "bash", "args": args})
+					output, _ := json.Marshal(map[string]any{"id": "larga", "input": args,
+						"output": "ERROR no compila\n" + strings.Repeat("un paso de la construcción\n", 300)})
+					say(map[string]any{"type": "extension_ui_request", "id": "recorte", "method": "input",
+						"title": "nxy:recorte", "placeholder": string(output)})
 					continue
 				}
 				if c.Message == "repite" {
