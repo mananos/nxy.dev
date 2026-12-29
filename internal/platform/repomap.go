@@ -21,7 +21,10 @@ type RepoMapFiles struct {
 
 // RepoMapPaths is <runtime dir>/index/{repomap.tsv,repomap.meta.json}.
 func RepoMapPaths(cwd string) RepoMapFiles {
-	dir := filepath.Join(RuntimeDir(cwd), "index")
+	return repoMapFilesIn(filepath.Join(RuntimeDir(cwd), "index"))
+}
+
+func repoMapFilesIn(dir string) RepoMapFiles {
 	return RepoMapFiles{Dir: dir, Map: filepath.Join(dir, "repomap.tsv"), Meta: filepath.Join(dir, "repomap.meta.json")}
 }
 
@@ -80,11 +83,19 @@ type BuildResult struct {
 // BuildRepoMap builds or refreshes the repo map of cwd and writes the map and its meta. Unchanged
 // files are reused from the previous meta unless force is set. now is the clock (nil: time.Now).
 func BuildRepoMap(cwd string, force bool, now func() time.Time) (BuildResult, error) {
+	return buildRepoMap(cwd, RepoMapPaths(cwd), force, now)
+}
+
+// BuildRepoMapIn is BuildRepoMap of the sources of root with the map in indexDir.
+func BuildRepoMapIn(root, indexDir string, force bool, now func() time.Time) (BuildResult, error) {
+	return buildRepoMap(root, repoMapFilesIn(indexDir), force, now)
+}
+
+func buildRepoMap(cwd string, paths RepoMapFiles, force bool, now func() time.Time) (BuildResult, error) {
 	if now == nil {
 		now = time.Now
 	}
 	started := now()
-	paths := RepoMapPaths(cwd)
 	files := ListSourceFiles(cwd)
 	prev := map[string]repomap.Entry{}
 	if !force {
@@ -130,10 +141,18 @@ type Info struct {
 // RepoMapInfo reads the index stats without rebuilding; nil when there is no index (or its meta
 // cannot be read). now is the clock (nil: time.Now).
 func RepoMapInfo(cwd string, now func() time.Time) *Info {
+	return repoMapInfo(RepoMapPaths(cwd), now)
+}
+
+// RepoMapInfoIn is RepoMapInfo of the map in indexDir.
+func RepoMapInfoIn(indexDir string, now func() time.Time) *Info {
+	return repoMapInfo(repoMapFilesIn(indexDir), now)
+}
+
+func repoMapInfo(paths RepoMapFiles, now func() time.Time) *Info {
 	if now == nil {
 		now = time.Now
 	}
-	paths := RepoMapPaths(cwd)
 	if _, err := os.Stat(paths.Map); err != nil {
 		return nil
 	}
@@ -176,7 +195,16 @@ func RepoMapInfo(cwd string, now func() time.Time) *Info {
 // QueryRepoMap queries the map of cwd without a model; without a map the result is the 1.x
 // {ok: false, reason: "no-index"}.
 func QueryRepoMap(cwd, query string, opts repomap.Opts) repomap.Result {
-	raw, err := os.ReadFile(RepoMapPaths(cwd).Map)
+	return queryRepoMap(RepoMapPaths(cwd), query, opts)
+}
+
+// QueryRepoMapIn is QueryRepoMap of the map in indexDir.
+func QueryRepoMapIn(indexDir, query string, opts repomap.Opts) repomap.Result {
+	return queryRepoMap(repoMapFilesIn(indexDir), query, opts)
+}
+
+func queryRepoMap(paths RepoMapFiles, query string, opts repomap.Opts) repomap.Result {
+	raw, err := os.ReadFile(paths.Map)
 	if err != nil {
 		return repomap.Result{Reason: "no-index", Rows: []repomap.Row{}}
 	}

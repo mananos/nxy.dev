@@ -54,6 +54,7 @@ func doctorWorld(t *testing.T) (w *shellWorld, agent string) {
 	t.Helper()
 	noKeys(t)
 	w = newShellWorld(t)
+	optionalTools(t, "1.3.0", "16.0.0", "0.9.1")
 	t.Setenv(shellTestVar, "1") // the node of the fake Pi says its version
 	agent = os.Getenv("PI_CODING_AGENT_DIR")
 	mustWrite(t, filepath.Join(agent, "auth.json"), `{"anthropic":{"type":"oauth","access":"token-secreto"}}`)

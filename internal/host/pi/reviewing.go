@@ -152,10 +152,7 @@ func (s *Session) paid(id string, m *piMessage) {
 		return
 	}
 	delete(s.unpaid, id)
-	spend := &chat.Spend{} // what was not reported leaves the cost partial
-	if told := spent(m); len(told) > 0 {
-		spend = told[0].Usage
-	}
+	spend := s.proc.tr.spend(m) // what was not reported leaves the cost partial
 	spend.Review = true
 	s.emit(chat.Event{Type: chat.Usage, Usage: spend})
 }

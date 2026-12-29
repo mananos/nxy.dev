@@ -174,7 +174,8 @@ Salen en el idioma elegido, no en las palabras del proveedor, y una sola vez: si
 
 | Ves | Qué significa | Qué hacés |
 | --- | --- | --- |
-| `Llevás usado el <n> % del límite <de 5 horas \| semanal \| …>.` | Desde el 80 % del límite de tu plan; por debajo no se avisa | Nada; para estirarlo, elegí un modelo más chico con `/model` |
+| `Llevás el <n> % del límite <de 5 horas \| semanal>. Se renueva <a las … \| el … a las …>.` | Desde el 80 % del límite de tu plan, una vez por ventana hasta que se renueva | Nada; para estirarlo, elegí un modelo más chico con `/model` |
+| `Llevás usado el <n> % del límite <de 5 horas \| semanal \| …>.` | Lo mismo, si el proveedor avisa sin decir cuándo se renueva; por debajo del 80 % no se avisa | Nada; para estirarlo, elegí un modelo más chico con `/model` |
 | `Límite de uso` y `Se llegó al límite <…> de tu plan. Se repone: <hora>.` | El proveedor no toma más pedidos hasta esa hora | Esperá o elegí otro modelo con `/model` |
 | `Se llegó al límite <…> de tu plan: los pedidos ahora se cobran como uso extra.` | La charla sigue, pagando aparte | Si no querés pagarlo, elegí otro modelo con `/model` |
 | `Se llegó al límite de uso o de saldo del proveedor.` | El proveedor no dijo cuál ni hasta cuándo | Esperá, revisá tu saldo o elegí otro modelo con `/model` |

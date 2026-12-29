@@ -68,7 +68,8 @@ func init() {
 		Field{ID: "shell.sound_after", Path: []string{"shell", "sound_after"}, Options: []any{5.0, 10.0, 30.0, 60.0}},
 		// percent of the chat in use; 0 turns the notice off
 		Field{ID: "shell.context_notice", Path: []string{"shell", "context_notice"}, Options: []any{0.0, 70.0, 80.0, 90.0}},
-		Field{ID: "shell.searcher", Path: []string{"shell", "searcher"}, Options: toAny(Searchers), UserOnly: true})
+		Field{ID: "shell.searcher", Path: []string{"shell", "searcher"}, Options: toAny(Searchers), UserOnly: true},
+		Field{ID: "shell.trim", Path: []string{"shell", "trim"}, Options: []any{true, false}})
 }
 
 func toAny(s []string) []any {

@@ -1,0 +1,98 @@
+FAIL jtest/cart.test.js
+  √ cart total case 1 (1 ms)
+  √ cart total case 2
+  × cart total case 3 (1 ms)
+  √ cart total case 4
+  √ cart total case 5 (1 ms)
+  √ cart total case 6
+  √ cart total case 7
+  √ cart total case 8
+  √ cart total case 9
+  √ cart total case 10
+  √ cart total case 11
+  √ cart total case 12
+  √ cart total case 13
+  √ cart total case 14
+  √ cart total case 15
+  √ cart total case 16
+  √ cart total case 17
+  √ cart total case 18
+  √ cart total case 19
+  √ cart total case 20
+  × cart total case 21
+  √ cart total case 22
+  √ cart total case 23
+  √ cart total case 24
+  √ cart total case 25
+  √ cart total case 26
+  √ cart total case 27
+  √ cart total case 28
+  √ cart total case 29
+  √ cart total case 30
+  √ cart total case 31
+  √ cart total case 32
+  √ cart total case 33
+  √ cart total case 34 (1 ms)
+  √ cart total case 35
+  √ cart total case 36
+  √ cart total case 37
+  × cart total case 38
+  √ cart total case 39
+  √ cart total case 40
+
+  ● cart total case 3
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 7
+    Received: 6
+
+    [0m [90m 1 |[39m test([32m'cart total case 1'[39m[33m,[39m () [33m=>[39m expect([35m1[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m2[39m))[33m;[39m
+     [90m 2 |[39m test([32m'cart total case 2'[39m[33m,[39m () [33m=>[39m expect([35m2[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m4[39m))[33m;[39m
+    [31m[1m>[22m[39m[90m 3 |[39m test([32m'cart total case 3'[39m[33m,[39m () [33m=>[39m expect([35m3[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m7[39m))[33m;[39m
+     [90m   |[39m                                               [31m[1m^[22m[39m
+     [90m 4 |[39m test([32m'cart total case 4'[39m[33m,[39m () [33m=>[39m expect([35m4[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m8[39m))[33m;[39m
+     [90m 5 |[39m test([32m'cart total case 5'[39m[33m,[39m () [33m=>[39m expect([35m5[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m10[39m))[33m;[39m
+     [90m 6 |[39m test([32m'cart total case 6'[39m[33m,[39m () [33m=>[39m expect([35m6[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m12[39m))[33m;[39m[0m
+
+      at Object.toBe (jtest/cart.test.js:3:47)
+
+  ● cart total case 21
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 43
+    Received: 42
+
+    [0m [90m 19 |[39m test([32m'cart total case 19'[39m[33m,[39m () [33m=>[39m expect([35m19[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m38[39m))[33m;[39m
+     [90m 20 |[39m test([32m'cart total case 20'[39m[33m,[39m () [33m=>[39m expect([35m20[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m40[39m))[33m;[39m
+    [31m[1m>[22m[39m[90m 21 |[39m test([32m'cart total case 21'[39m[33m,[39m () [33m=>[39m expect([35m21[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m43[39m))[33m;[39m
+     [90m    |[39m                                                 [31m[1m^[22m[39m
+     [90m 22 |[39m test([32m'cart total case 22'[39m[33m,[39m () [33m=>[39m expect([35m22[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m44[39m))[33m;[39m
+     [90m 23 |[39m test([32m'cart total case 23'[39m[33m,[39m () [33m=>[39m expect([35m23[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m46[39m))[33m;[39m
+     [90m 24 |[39m test([32m'cart total case 24'[39m[33m,[39m () [33m=>[39m expect([35m24[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m48[39m))[33m;[39m[0m
+
+      at Object.toBe (jtest/cart.test.js:21:49)
+
+  ● cart total case 38
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 77
+    Received: 76
+
+    [0m [90m 36 |[39m test([32m'cart total case 36'[39m[33m,[39m () [33m=>[39m expect([35m36[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m72[39m))[33m;[39m
+     [90m 37 |[39m test([32m'cart total case 37'[39m[33m,[39m () [33m=>[39m expect([35m37[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m74[39m))[33m;[39m
+    [31m[1m>[22m[39m[90m 38 |[39m test([32m'cart total case 38'[39m[33m,[39m () [33m=>[39m expect([35m38[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m77[39m))[33m;[39m
+     [90m    |[39m                                                 [31m[1m^[22m[39m
+     [90m 39 |[39m test([32m'cart total case 39'[39m[33m,[39m () [33m=>[39m expect([35m39[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m78[39m))[33m;[39m
+     [90m 40 |[39m test([32m'cart total case 40'[39m[33m,[39m () [33m=>[39m expect([35m40[39m [33m*[39m [35m2[39m)[33m.[39mtoBe([35m80[39m))[33m;[39m
+     [90m 41 |[39m[0m
+
+      at Object.toBe (jtest/cart.test.js:38:49)
+
+Test Suites: 1 failed, 1 total
+Tests:       3 failed, 37 passed, 40 total
+Snapshots:   0 total
+Time:        0.225 s
+Ran all test suites matching /jtest/i.

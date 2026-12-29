@@ -109,6 +109,8 @@ curl -fsSL https://raw.githubusercontent.com/mananos/nxy.dev/main/install/nxy.sh
 
 La shell busca en la web y lee páginas y PDF con cualquier proveedor, sin clave, y pide un sí antes de la primera búsqueda ([cómo](docs/shell.md#buscar-en-la-web)).
 
+Recorta las salidas largas de pruebas, builds e instalaciones antes de mandarlas al modelo, sin perder errores ([cómo, y cuánto ahorra o no](docs/shell.md#salidas-largas)), y muestra lo que va gastando la charla o, con un plan, [sus límites](docs/shell.md#plan).
+
 Hay cuatro modos, Manual (el de fábrica), Dinámico, Auto (un modelo revisa cada acción antes de que corra) y Yolo, que dicen cuánto pregunta: [qué corre y qué se pregunta en cada uno](docs/shell.md#modos).
 
 La primera vez que la abrís, si falta Node o Pi te ofrece instalar su propia copia, sin tocar la tuya. Qué instala, la beta y cómo sacarla: [La shell instalada](docs/shell.md).

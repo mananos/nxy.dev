@@ -28,7 +28,7 @@ type shellSettings struct {
 
 // shellOptions are the fields of the config that /config can show.
 var shellOptions = []string{"shell.sound", "shell.sound_done", "shell.sound_failed", "shell.sound_waiting",
-	"shell.sound_after", "shell.context_notice", "shell.updates", "shell.animation", "shell.web", "shell.lang", "shell.searcher"}
+	"shell.sound_after", "shell.context_notice", "shell.updates", "shell.animation", "shell.trim", "shell.web", "shell.lang", "shell.searcher"}
 
 // List gives each with the value that rules. With a broken file of the person
 // they come with the fault that says so.

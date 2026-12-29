@@ -86,6 +86,8 @@ type Engines struct {
 	// Explore and Relations ask codegraph.
 	Explore   func(question string) CodeResult
 	Relations func(kind, symbol string) CodeResult
+	// Hidden says which files Places never shows; nil hides none.
+	Hidden func(path string) bool
 }
 
 // SearchOpts are the options of Search.

@@ -40,6 +40,8 @@ type Item struct {
 	Changes   []Change        `json:"changes,omitempty"` // see Event.Changes
 	Count     *int            `json:"count,omitempty"`   // see Event.Count
 	Web       *Web            `json:"web,omitempty"`     // see Event.Web
+	Output    *Output         `json:"output,omitempty"`  // see Event.Output
+	Places    []Place         `json:"places,omitempty"`  // see Event.Places
 	Failed    bool            `json:"failed,omitempty"`
 	Blocked   bool            `json:"blocked,omitempty"`   // of a tool that was not let run
 	Cancelled bool            `json:"cancelled,omitempty"` // the turn ended first
@@ -80,6 +82,7 @@ type Chat struct {
 	Usage Spend   `json:"usage"` // added up over the conversation
 	// Reviewing is the part of Usage that reviews spent; nil if none did.
 	Reviewing  *Spend   `json:"reviewing,omitempty"`
+	Cache      CacheUse `json:"cache"`
 	Model      string   `json:"model,omitempty"`
 	Effort     string   `json:"effort,omitempty"`
 	Retry      *Attempt `json:"retry,omitempty"`
@@ -91,6 +94,8 @@ type Chat struct {
 	// Tasks is the last list of the model. One that is all done goes when the
 	// next turn starts.
 	Tasks []Task `json:"tasks,omitempty"`
+	// Limits are the last ones of the plan reported; nil if none was.
+	Limits *PlanLimits `json:"limits,omitempty"`
 }
 
 // LastReply is the last thing the model answered, as it wrote it: its text since
@@ -180,6 +185,8 @@ func (c *Chat) apply(e Event, at time.Time) int {
 		c.Brief = e.Text
 	case Tasks:
 		c.Tasks = e.Tasks
+	case Limits:
+		c.Limits = e.Limits
 	}
 	return len(c.Items)
 }
@@ -258,7 +265,7 @@ func (c *Chat) tool(e Event, at time.Time) int {
 	changed := it.put(e)
 	if e.Type == ToolEnded {
 		it.Open, it.Failed, it.Blocked, it.Lines = false, e.Failed, e.Blocked, e.Lines
-		it.Count, it.Changes, it.Web = e.Count, e.Changes, e.Web
+		it.Count, it.Changes, it.Web, it.Output, it.Places = e.Count, e.Changes, e.Web, e.Output, e.Places
 		it.Ended = at
 		changed = true
 	}
@@ -305,6 +312,7 @@ func (c *Chat) spend(s *Spend) {
 		return
 	}
 	c.Usage.add(*s)
+	c.Cache.add(*s)
 	if s.Review {
 		var reviewing Spend // a new one: snapshots share the old one
 		if c.Reviewing != nil {
@@ -319,12 +327,32 @@ func (c *Chat) spend(s *Spend) {
 func (u *Spend) add(s Spend) {
 	// what is shown as partial is the money: a count of tokens that was not
 	// reported, as that of the cache by some providers, leaves it whole
-	u.Partial = u.Partial || s.Partial || s.Cost == nil
+	// what a plan covers has no price to be missing
+	u.Partial = u.Partial || s.Partial || s.Cost == nil && !s.Plan
+	u.Estimated = u.Estimated || s.Estimated
+	u.Plan = s.Plan
 	u.Input = plus(u.Input, s.Input)
 	u.Output = plus(u.Output, s.Output)
 	u.CacheRead = plus(u.CacheRead, s.CacheRead)
 	u.CacheWrite = plus(u.CacheWrite, s.CacheWrite)
 	u.Cost = plus(u.Cost, s.Cost)
+}
+
+// CacheUse is what was sent to the models over the conversation and how much of
+// it came from the cache; nil if it was not reported.
+type CacheUse struct {
+	Sent   *int `json:"sent,omitempty"`
+	Cached *int `json:"cached,omitempty"`
+	// Partial: some call did not report the cache, so what came from it is at
+	// least that much.
+	Partial bool `json:"partial,omitempty"`
+}
+
+func (c *CacheUse) add(s Spend) {
+	// the input of a call is what did not go through the cache
+	c.Sent = plus(plus(plus(c.Sent, s.Input), s.CacheRead), s.CacheWrite)
+	c.Cached = plus(c.Cached, s.CacheRead)
+	c.Partial = c.Partial || s.CacheRead == nil
 }
 
 // plus adds what was reported. It gives a new value: snapshots share the old one.

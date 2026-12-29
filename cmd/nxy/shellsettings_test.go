@@ -66,6 +66,24 @@ func TestShellSettings(t *testing.T) {
 		t.Error("going back to the factory made a file")
 	}
 
+	// the trimming is on, and what is turned off counts from the next output
+	trims := func(want bool, origin shell.SettingOrigin) {
+		t.Helper()
+		is("shell.trim", want, origin)
+		if shellTrim(repo) != want {
+			t.Errorf("shellTrim: want %v", want)
+		}
+	}
+	trims(true, shell.FactorySetting)
+	if err := store.Set("shell.trim", false); err != nil {
+		t.Fatal(err)
+	}
+	trims(false, shell.OwnSetting)
+	if err := store.Reset("shell.trim"); err != nil {
+		t.Fatal(err)
+	}
+	trims(true, shell.FactorySetting)
+
 	mustWrite(t, user, `{"other":{"a":1},"shell":{"lang":"es"}}`)
 	if err := store.Set("shell.sound_after", 30.0); err != nil {
 		t.Fatal(err)

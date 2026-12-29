@@ -16,6 +16,8 @@ type Locator struct {
 	Text  TextSearch
 	Code  CodeExplorer
 	Clock Clock
+	// Hidden says which files of dir Places never shows; nil hides none.
+	Hidden func(dir, path string) bool
 }
 
 // LocateResult is a report and how long it took.
@@ -79,6 +81,15 @@ func (l Locator) Locate(ctx context.Context, dir, question string, opts scout.Se
 	start := l.now()
 	r := scout.Search(question, opts, l.engines(ctx, dir))
 	return LocateResult{Report: r, Ms: l.now().Sub(start).Milliseconds()}
+}
+
+// Places answers the few places to read for a question or a symbol.
+func (l Locator) Places(ctx context.Context, dir, query string, opts scout.SearchOpts) scout.Found {
+	e := l.engines(ctx, dir)
+	if l.Hidden != nil {
+		e.Hidden = func(path string) bool { return l.Hidden(dir, path) }
+	}
+	return scout.Places(query, opts, e)
 }
 
 // Relations answers who calls a symbol, what it calls or what breaks if it changes (kind: callers,

@@ -47,12 +47,12 @@ jobs:
         run: npm install --prefix ${{ runner.temp }}/web-access --ignore-scripts --legacy-peer-deps --no-audit --no-fund pi-web-access@0.49.0
       # No model nor account: the tests use the RPC commands bash and get_messages, and a
       # provider of testdata that calls nothing.
-      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images, trusts the folder or not, asks with options, takes a message out of its queue, searches the web without going out and reviews in Auto
+      - name: the real Pi leaves nothing behind, resumes a session, asks for permission, searches, keeps the folder of Claude, lists who to sign in to, sums up, has the memory, takes images, trusts the folder or not, asks with options, takes a message out of its queue, searches the web without going out, reviews in Auto, trims a long output, locates code and measures what is sent before and after
         timeout-minutes: 10
         env:
           NXY_PI_TREE: "1"
           NXY_WEB_ACCESS: ${{ runner.temp }}/web-access
-        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages|TestPiAsk|TestPiWeb|TestPiQueue|TestPiReview' -count=1 -v
+        run: go test ./internal/host/pi/ -run 'TestPiTree|TestPiResume|TestPiPermissions|TestPiSearch|TestPiProviders|TestPiLogin|TestPiLevels|TestPiCompact|TestPiMemory|TestPiTrust|TestPiImages|TestPiAsk|TestPiWeb|TestPiQueue|TestPiReview|TestPiTrim|TestPiLocate|TestPiSavings' -count=1 -v
       - name: the shell holds a conversation with the real Pi
         timeout-minutes: 10
         env:
@@ -199,6 +199,27 @@ jobs:
             if ($out) { Write-Error "expected no output, got: $out (for: $p)"; exit 1 }
             if ((Test-Path $errFile) -and (Select-String -Path $errFile -Pattern '^nxy:' -Quiet)) { Write-Error "the shim reported a failure: $(Get-Content $errFile -Raw)"; exit 1 }
           }
+
+  # The tests of the shell that look at texts, again with a system in Spanish
+  # (go test ./... above runs with one in English). Apart, so that it runs at the
+  # same time and adds nothing to the wait.
+  spanish:
+    runs-on: ubuntu-latest
+    env:
+      LANG: es_ES.UTF-8
+      LC_ALL: es_ES.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+      - name: NXY_HOME in the runner's temp folder
+        run: echo "NXY_HOME=$RUNNER_TEMP/nxy-home" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: the shell, with the system in Spanish
+        timeout-minutes: 10
+        run: |
+          go test ./internal/app/shell/ ./internal/shell/... ./internal/words/ -count=1
+          go test ./cmd/nxy/ -run 'TestShell|TestPaste|TestDoctor|TestCondenseShell' -count=1
 
   # A machine without Pi nor Claude Code: nxy shell installs Node, Pi and the
   # bridge for real, lists the providers and signs in to none. The test takes Node

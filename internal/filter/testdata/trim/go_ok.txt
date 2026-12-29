@@ -1,0 +1,83 @@
+=== RUN   TestCase02
+    cart_test.go:11: case 02
+--- PASS: TestCase02 (0.00s)
+=== RUN   TestCase03
+    cart_test.go:13: case 03
+--- PASS: TestCase03 (0.00s)
+=== RUN   TestCase04
+    cart_test.go:15: case 04
+--- PASS: TestCase04 (0.00s)
+=== RUN   TestCase05
+    cart_test.go:17: case 05
+--- PASS: TestCase05 (0.00s)
+=== RUN   TestCase06
+    cart_test.go:19: case 06
+--- PASS: TestCase06 (0.00s)
+=== RUN   TestCase07
+    cart_test.go:21: case 07
+--- PASS: TestCase07 (0.00s)
+=== RUN   TestCase08
+    cart_test.go:23: case 08
+--- PASS: TestCase08 (0.00s)
+=== RUN   TestCase09
+    cart_test.go:25: case 09
+--- PASS: TestCase09 (0.00s)
+=== RUN   TestCase10
+    cart_test.go:27: case 10
+--- PASS: TestCase10 (0.00s)
+=== RUN   TestCase11
+    cart_test.go:29: case 11
+--- PASS: TestCase11 (0.00s)
+=== RUN   TestCase12
+    cart_test.go:31: case 12
+--- PASS: TestCase12 (0.00s)
+=== RUN   TestCase13
+    cart_test.go:33: case 13
+--- PASS: TestCase13 (0.00s)
+=== RUN   TestCase14
+    cart_test.go:35: case 14
+--- PASS: TestCase14 (0.00s)
+=== RUN   TestCase15
+    cart_test.go:37: case 15
+--- PASS: TestCase15 (0.00s)
+=== RUN   TestCase16
+    cart_test.go:39: case 16
+--- PASS: TestCase16 (0.00s)
+=== RUN   TestCase17
+    cart_test.go:41: case 17
+--- PASS: TestCase17 (0.00s)
+=== RUN   TestCase18
+    cart_test.go:43: case 18
+--- PASS: TestCase18 (0.00s)
+=== RUN   TestCase19
+    cart_test.go:45: case 19
+--- PASS: TestCase19 (0.00s)
+=== RUN   TestCase21
+    cart_test.go:53: case 21
+--- PASS: TestCase21 (0.00s)
+=== RUN   TestCase22
+    cart_test.go:55: case 22
+--- PASS: TestCase22 (0.00s)
+=== RUN   TestCase23
+    cart_test.go:57: case 23
+--- PASS: TestCase23 (0.00s)
+=== RUN   TestCase24
+    cart_test.go:59: case 24
+--- PASS: TestCase24 (0.00s)
+=== RUN   TestCase25
+    cart_test.go:61: case 25
+--- PASS: TestCase25 (0.00s)
+=== RUN   TestCase26
+    cart_test.go:63: case 26
+--- PASS: TestCase26 (0.00s)
+=== RUN   TestCase27
+    cart_test.go:65: case 27
+--- PASS: TestCase27 (0.00s)
+=== RUN   TestCase28
+    cart_test.go:67: case 28
+--- PASS: TestCase28 (0.00s)
+=== RUN   TestCase29
+    cart_test.go:69: case 29
+--- PASS: TestCase29 (0.00s)
+PASS
+ok  	shop/cart	0.042s

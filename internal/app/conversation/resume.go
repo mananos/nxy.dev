@@ -74,6 +74,7 @@ func relaunch(c Config, saved session.Replayed) (Engine, string, error) {
 		o.Session = saved.Chat.Session
 	}
 	o.Said = said(saved.Records)
+	o.Outputs = kept(saved.Chat.Items)
 	now := time.Now
 	if c.Now != nil {
 		now = c.Now
@@ -129,6 +130,17 @@ func said(records []session.Record) []chat.Said {
 			case q.Kind == chat.AskPermission && no, q.Kind == chat.AskStuck && (no || a.Confirmed == nil && a.Value != ""):
 				out = append(out, chat.Said{Text: a.Value, About: q.Title + " " + q.Message, Refused: true})
 			}
+		}
+	}
+	return out
+}
+
+// kept are the whole outputs of the saved steps that the model got trimmed.
+func kept(items []chat.Item) []chat.Kept {
+	var out []chat.Kept
+	for _, it := range items {
+		if it.Output != nil && it.Output.ID != "" {
+			out = append(out, chat.Kept{ID: it.Output.ID, Text: it.Text})
 		}
 	}
 	return out

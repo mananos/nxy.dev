@@ -96,12 +96,18 @@ func (s *Session) extensionUI(line []byte) {
 		s.webFailed(r.StatusText)
 	case r.Method == "setStatus" && r.StatusKey == compactionStatus:
 		s.summing(r.StatusText)
+	case r.Method == "setStatus" && r.StatusKey == priceStatus:
+		s.proc.tr.priced(r.StatusText)
 	case r.Method == "setStatus" && r.StatusKey == spendStatus:
 		s.spentLate(r.StatusText)
+	case r.Method == "setStatus" && r.StatusKey == limitsStatus:
+		s.limitsTold(r.StatusText)
 	case kind == chat.AskInput && r.Title == reviewTitle:
 		s.reviewAnswered(r)
 	case kind == chat.AskInput && r.Title == permissionsTitle:
 		s.permission(r)
+	case kind == chat.AskInput && r.Title == trimTitle:
+		s.shorten(r)
 	case kind == chat.AskInput && r.Title == searchTitle:
 		s.searched(r)
 	case kind == chat.AskInput && r.Title == memoryTitle:
@@ -111,12 +117,22 @@ func (s *Session) extensionUI(line []byte) {
 	}
 }
 
-// toolOfNxy runs a tool of nxy: one of the work or one of the memory.
+// toolOfNxy runs a tool of nxy: one of the work, nxy_output, nxy_locate or one
+// of the memory.
 func (s *Session) toolOfNxy(r uiRequest) {
 	var p struct {
 		Tool string `json:"tool"`
 	}
-	if json.Unmarshal([]byte(r.Placeholder), &p) == nil && workTool(p.Tool) {
+	read := json.Unmarshal([]byte(r.Placeholder), &p) == nil
+	if read && p.Tool == outputTool {
+		s.output(r)
+		return
+	}
+	if read && p.Tool == locateTool {
+		s.locate(r)
+		return
+	}
+	if read && workTool(p.Tool) {
 		s.work(r)
 		return
 	}

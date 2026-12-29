@@ -58,6 +58,7 @@ var settingGroups = []struct {
 	{"shell.config.permissions", []settingRow{{"shell.mode", "shell.config.mode"}}},
 	{"shell.config.web", []settingRow{{"shell.web", "shell.config.next_opening"}, {"shell.searcher", ""},
 		{searchRow, "shell.config.install"}}},
+	{"shell.config.spend", []settingRow{{"shell.trim", "shell.config.next_command"}}},
 	{"shell.config.screen", []settingRow{{"shell.animation", ""}}},
 	{"shell.config.update", []settingRow{{"shell.channel", ""}}},
 }

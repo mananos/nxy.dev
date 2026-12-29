@@ -5,6 +5,7 @@
   "shell": {
     "updates": true,
     "animation": true,
+    "trim": true,
     "web": true,
     "sound": true,
     "sound_done": "soft",

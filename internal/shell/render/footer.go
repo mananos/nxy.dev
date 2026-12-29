@@ -522,9 +522,9 @@ func spentSaid(w *words.Words, c chat.Chat) string {
 	var review string
 	switch n, known := spentTokens(*r); {
 	case r.Cost != nil && r.Partial:
-		review = w.Say("shell.footer.at_least", "cost", money(*r.Cost))
+		review = w.Say("shell.footer.at_least", "cost", costWords(w, *r))
 	case r.Cost != nil:
-		review = money(*r.Cost)
+		review = costWords(w, *r)
 	case known:
 		review = w.Say("shell.footer.tokens", "tokens", tokens(w, n))
 	default:
@@ -533,11 +533,21 @@ func spentSaid(w *words.Words, c chat.Chat) string {
 	return w.Say("shell.footer.spent_reviewing", "spent", spent, "review", review)
 }
 
+// costWords is the cost of s, marked if it is estimated.
+func costWords(w *words.Words, s chat.Spend) string {
+	if s.Estimated {
+		return w.Say("shell.footer.estimated", "cost", money(*s.Cost))
+	}
+	return money(*s.Cost)
+}
+
+// spentWords is the price of what was spent: "" if none is known, or with a
+// plan.
 func spentWords(w *words.Words, s chat.Spend) string {
-	if s.Cost == nil {
+	if s.Cost == nil || s.Plan {
 		return ""
 	}
-	cost := money(*s.Cost)
+	cost := costWords(w, s)
 	if s.Partial {
 		return w.Say("shell.footer.spent_at_least", "cost", cost)
 	}

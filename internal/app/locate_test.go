@@ -100,3 +100,16 @@ func TestLocatorStatus(t *testing.T) {
 		t.Errorf("empty status\n%s", got)
 	}
 }
+
+func TestLocatorPlaces(t *testing.T) {
+	idx := &fakeIndex{rows: []repomap.Row{{Path: "a.go", Line: 3, Kind: "func", Name: "CancelBooking"}, {Path: "keys.go", Line: 1, Kind: "func", Name: "CancelBooking"}}}
+	txt := &fakeText{on: true, res: scout.RgResult{OK: true, Rows: []scout.RgRow{{Path: "b.go", Line: 9, Text: "CancelBooking()"}}}}
+	l := Locator{Index: idx, Text: txt, Hidden: func(dir, path string) bool { return dir == "/p" && path == "keys.go" }}
+	f := l.Places(context.Background(), "/p", "CancelBooking", scout.SearchOpts{Codegraph: true})
+	if len(f.Places) != 2 || f.Places[0].Path != "a.go" || f.Places[1].Path != "b.go" {
+		t.Fatalf("places = %+v", f.Places)
+	}
+	if len(idx.built) != 1 || idx.built[0] || f.Codegraph != "not-installed" {
+		t.Errorf("builds = %v codegraph = %s", idx.built, f.Codegraph)
+	}
+}

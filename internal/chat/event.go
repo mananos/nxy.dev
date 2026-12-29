@@ -1,6 +1,9 @@
 package chat
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Type says what an Event reports.
 type Type string
@@ -32,8 +35,33 @@ const (
 	// Briefed says with what text the engine was launched, in Text: what the
 	// chat knows from the start.
 	Briefed Type = "briefed"
-	Tasks   Type = "tasks" // Tasks, the whole list
+	Tasks   Type = "tasks"  // Tasks, the whole list
+	Limits  Type = "limits" // Limits, the last ones of the plan
 )
+
+// NearLimit is the used part of a limit of the plan, in percent, from which it
+// is close.
+const NearLimit = 80
+
+// The windows of the limits of a plan.
+const (
+	WindowFiveHours = "five_hour"
+	WindowWeek      = "seven_day"
+)
+
+// LimitWindow is how much of a limit is used until it renews. A nil field was
+// not reported, or made no sense.
+type LimitWindow struct {
+	Window  string     `json:"window"`
+	Percent *int       `json:"percent,omitempty"`
+	Resets  *time.Time `json:"resets,omitempty"`
+}
+
+// PlanLimits are the limits of the plan of a provider, as it told them.
+type PlanLimits struct {
+	Provider string        `json:"provider"`
+	Windows  []LimitWindow `json:"windows,omitempty"`
+}
 
 // TaskState is how far a task is.
 type TaskState string
@@ -96,7 +124,8 @@ const (
 	ActionSearch Action = "search"
 	ActionEdit   Action = "edit"
 	ActionRun    Action = "run"
-	ActionNote   Action = "note" // it saves something in the memory
+	ActionNote   Action = "note"   // it saves something in the memory
+	ActionLocate Action = "locate" // it finds where something is in the code
 	// ActionWebSearch searches the web and ActionWebRead reads a page of it.
 	ActionWebSearch Action = "web_search"
 	ActionWebRead   Action = "web_read"
@@ -216,6 +245,35 @@ type Event struct {
 	// be what the engine made of it. It is empty in one an extension put in.
 	Person string `json:"person,omitempty"`
 	Tasks  []Task `json:"tasks,omitempty"` // the list as it is now
+	// Output is of a command that ended and whose output the model got trimmed:
+	// Text has the whole of it. Nil if it was not trimmed.
+	Output *Output `json:"output,omitempty"`
+	// Places are those a search of places that ended found.
+	Places []Place     `json:"places,omitempty"`
+	Limits *PlanLimits `json:"limits,omitempty"`
+}
+
+// Place is somewhere in the code: the file, the line and what there is there.
+type Place struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	What string `json:"what,omitempty"`
+}
+
+// Output counts the lines of an output the model did not get whole.
+type Output struct {
+	// ID is what the engine keeps the whole of it by; empty in those saved before.
+	ID    string `json:"id,omitempty"`
+	Total int    `json:"total"`
+	Read  int    `json:"read"`
+	// Shown are the lines that tell the most.
+	Shown []string `json:"shown,omitempty"`
+}
+
+// Kept is the whole of an output the model did not get whole.
+type Kept struct {
+	ID   string
+	Text string
 }
 
 // ContextUse is how full the conversation is, in tokens. A nil field is not
@@ -421,6 +479,11 @@ type Spend struct {
 	// Partial: it is a sum and some part did not report its cost, so the Cost
 	// there is at least that much.
 	Partial bool `json:"partial,omitempty"`
+	// Estimated: the provider did not tell the Cost, or that of some part of a
+	// sum, and it was worked out from a known price.
+	Estimated bool `json:"estimated,omitempty"`
+	// Plan: a plan covers it, so it has no price. A sum says it of its last part.
+	Plan bool `json:"plan,omitempty"`
 	// Review: a review spent it.
 	Review bool `json:"review,omitempty"`
 	// Model is the one that was chosen and Responded the one that answered. A

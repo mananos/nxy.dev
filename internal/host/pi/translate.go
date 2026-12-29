@@ -106,6 +106,16 @@ type translator struct {
 	// many calls are.
 	answering bool
 	tools     int
+	// price is what the extension told of the chosen model.
+	price priceTold
+}
+
+// spentEvents is the event of what a message says it used, if it says it.
+func (t *translator) spentEvents(m *piMessage) []chat.Event {
+	if m.Usage == nil {
+		return nil
+	}
+	return one(chat.Event{Type: chat.Usage, Usage: t.spend(m)})
 }
 
 // busy says that Pi is in the middle of a response or of a tool: it is not
@@ -242,6 +252,8 @@ func actionOf(tool string) chat.Action {
 	switch tool {
 	case "read", "ls":
 		return chat.ActionRead
+	case locateTool:
+		return chat.ActionLocate
 	case "grep", "find", recallTool:
 		return chat.ActionSearch
 	case learnTool, ruleTool:
@@ -417,7 +429,7 @@ func (t *translator) ended(m *piMessage) []chat.Event {
 			}
 		}
 	}
-	return append(out, spent(m)...)
+	return append(out, t.spentEvents(m)...)
 }
 
 func (t *translator) settled(aborted bool) chat.Event {
@@ -445,7 +457,7 @@ func (t *translator) compacted(r record) []chat.Event {
 		}
 		return out
 	}
-	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), spent(&piMessage{Usage: r.Result.Usage})...)
+	return append(one(chat.Event{Type: chat.Compacted, Text: r.Result.Summary}), t.spentEvents(&piMessage{Usage: r.Result.Usage})...)
 }
 
 // spent is what a message says it used. Pi puts a 0 in what the provider did

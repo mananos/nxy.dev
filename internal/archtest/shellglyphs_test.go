@@ -17,7 +17,7 @@ import (
 // well on cmd (conhost), and the letters and marks of Spanish. The quadrant
 // blocks come out as "?" there.
 const cmdGlyphs = "áéíóúüñÁÉÍÓÚÜÑ¿¡«»" +
-	"·×…—→←↑↓‹›" +
+	"·×…—→←↑↓‹›≈" +
 	"─━│┃┘┛├┣┤┫╭╮╰╯┬" +
 	"▀▄█▌▐" +
 	"○●✓"

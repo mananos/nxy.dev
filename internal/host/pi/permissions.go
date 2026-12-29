@@ -46,6 +46,10 @@ func extensionWords(w *words.Words) string {
 		"unasked": w.Say("pi.ask.unanswered"),
 		// of nxy_tasks
 		"unlisted": w.Say("pi.tasks.unanswered"),
+		// of nxy_output
+		"unread": w.Say("pi.trim.unanswered"),
+		// of nxy_locate
+		"unlocated": w.Say("pi.places.unanswered"),
 		// said before what a tool of the web brought
 		"webData": w.Say("pi.web.data"),
 	})
@@ -234,6 +238,13 @@ func (s *Session) consult(request string, p permissionRequest, read bool) {
 	}
 	// what was already brought, and turning the tools on, reach nothing
 	if read && s.stopping == nil && (p.Web == webStored || p.Web == webEnable) {
+		s.ran(p)
+		s.decide(request, verdict{Allow: true})
+		return
+	}
+	// an output nxy kept is of a command that already ran, and a search of places
+	// only reads, with what holds keys left out of what it finds
+	if read && s.stopping == nil && (p.Tool == outputTool || p.Tool == locateTool) {
 		s.ran(p)
 		s.decide(request, verdict{Allow: true})
 		return
